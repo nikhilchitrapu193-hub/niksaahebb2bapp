@@ -123,7 +123,7 @@ function start() {
 
   // The delivery sheet: a required POD photo, the customer's 4-digit OTP, and any items
   // refused at the door. complete_delivery re-totals, takes the stock back and
-  // records COD cash. The order has a code only if the trip was dispatched; this app never receives
+  // records COD cash. Every order out for delivery has a code (migration 030); this app never receives
   // the code (migration 029): the driver types what the customer says and the database compares.
   function completeSheet(order) {
     if (!order) return;
@@ -132,7 +132,8 @@ function start() {
     const { el, close } = openModal(html`
       <form id="pod" class="stack" novalidate>
         <div><strong>${order.order_number}</strong> · ${order.restaurant_name}</div>
-        <label class="field"><span class="label">Delivery code (ask the customer)</span><input class="input" name="otp" inputmode="numeric" maxlength="4" placeholder="4 digits"></label>
+        <label class="field"><span class="label">Delivery code (ask the customer)</span><input class="input" name="otp" inputmode="numeric" maxlength="4" placeholder="4 digits" required pattern="[0-9]{4}">
+          <span class="hint">The customer sees it in their app under My orders. If they cannot find it, they can call us and we read it out.</span></label>
         <div class="field">
           <span class="label">Photo of delivered items <span class="muted">(required)</span></span>
           <div class="row" style="gap:var(--space-2);align-items:center">
@@ -171,6 +172,7 @@ function start() {
 
     $('#pod', el).onsubmit = async (event) => {
       event.preventDefault();
+      if (!/^[0-9]{4}$/.test(event.target.elements.otp.value.trim())) { $('#pod-error', el).textContent = 'Enter the 4-digit delivery code the customer gives you.'; return; }
       if (!photoPath) { $('#pod-error', el).textContent = 'Please take a photo of the delivered items first.'; return; }
       const picks = new Map(lines.filter((l) => Number(l.ret) > 0).map((l) => [l.id, l.ret]));
       const { lines: returns, error } = buildReturns(order.order_items, picks);

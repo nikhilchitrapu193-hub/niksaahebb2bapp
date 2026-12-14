@@ -465,8 +465,8 @@ entries:
       - "delivery code"
       - "otp"
       - "code for the driver"
-    cause: "The code is created when the trip is dispatched and is shown to the customer in their app; the SMS copy needs an SMS provider."
-    fix: "Customer app: Orders, open the order while it is Out for delivery. An order assigned without a trip has no code: the driver leaves the field empty."
+    cause: "Every order gets a code when it goes out for delivery; it is shown to the customer in their app and to order staff, never to the driver. The SMS copy needs an SMS provider."
+    fix: "Customer app: My orders, the order card or detail. If the customer cannot find it, a super admin or order staff reads it from Orders in the admin app."
     features:
       - "restaurant-orders"
       - "delivery-app"
