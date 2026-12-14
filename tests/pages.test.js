@@ -2453,3 +2453,31 @@ test('admin: order staff see the delivery code of an order that is out for deliv
   (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
   assert.equal((await waitFor(() => document.querySelector('[data-delivery-code]'))).textContent, '7310');
 });
+
+test('admin: the Orders list shows the delivery code of an order that is out for delivery', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { orders: [{ ...ORDER, status: 'out_for_delivery', order_delivery_codes: { code: '5566' } }, { ...ORDER, id: 'o2', order_number: 'ORD-1002' }], order_status_history: [] }, rpc: ADMIN_RPC,
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  const row = await waitFor(() => document.querySelector('[data-order="o1"]'));
+  assert.match(row.querySelector('[data-list-code]').textContent, /Code 5566/);
+  assert.equal(document.querySelector('[data-order="o2"] [data-list-code]'), null);
+});
+
+test('delivery: the driver cannot submit a delivery without a 4-digit code', async () => {
+  const order = { ...ORDER, id: 'od9', order_number: 'ORD-2009', status: 'out_for_delivery', assigned_to: 'u-d',
+    order_items: [{ id: 'oi1', product_id: 'p1', product_name: 'Tomato', unit: 'kg', unit_price: 32, quantity: 10, line_total: 320 }] };
+  const { document, fake } = setup({
+    session: { user: { id: 'u-d', email: 'd@x.com' } }, profile: DRIVER, tables: { orders: [order] },
+    rpc: { complete_delivery: () => { throw new Error('must not be called'); } },
+  });
+  await importFresh('web/js/pages/delivery/main.js');
+  (await waitFor(() => document.querySelector('[data-done="od9"]'))).click();
+  const form = await waitFor(() => document.querySelector('#pod'));
+  form.querySelector('[name=otp]').value = '12';
+  form.onsubmit({ preventDefault() {}, target: form });
+  assert.match(document.querySelector('#pod-error').textContent, /4-digit delivery code/);
+  assert.ok(!fake.calls.some((c) => c.name === 'complete_delivery'));
+});

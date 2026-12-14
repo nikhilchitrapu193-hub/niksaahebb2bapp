@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 326
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 328
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -309,7 +309,27 @@ begin
   exception when others then
     v_res := v_res || jsonb_build_array('PASS T13c driver cannot place orders');
   end;
-  perform public.set_order_status((v_o1 ->> 'id')::uuid, 'delivered', 'handed to chef');
+  -- 030: the order went out with the status button (no trip), so it has a code all the same; the driver
+  -- cannot read it and cannot finish with set_order_status, only with complete_delivery and the right code.
+  select count(*) into v_n from public.order_delivery_codes;
+  begin
+    perform public.set_order_status((v_o1 ->> 'id')::uuid, 'delivered', 'handed to chef');
+    v_txt := 'delivered without the code';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  select code into v_otp from public.order_delivery_codes where order_id = (v_o1 ->> 'id')::uuid;
+  v_res := v_res || jsonb_build_array(case when v_otp ~ '^[0-9]{4}$' and v_n = 0 and v_txt like 'Use Complete delivery%'
+    then 'PASS T72a an order sent out without a trip has a delivery code; the driver cannot read it or skip it' else 'FAIL T72a ' || coalesce(v_txt, '') || ' code ' || coalesce(v_otp, 'none') end);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.complete_delivery((v_o1 ->> 'id')::uuid, null, null, 'no code');
+    v_res := v_res || jsonb_build_array('FAIL T72b delivered with no code');
+  exception when others then
+    v_res := v_res || jsonb_build_array('PASS T72b a delivery without the customer''s code is refused');
+  end;
+  perform public.complete_delivery((v_o1 ->> 'id')::uuid, v_otp, null, 'handed to chef');
   v_res := v_res || jsonb_build_array('PASS T13d driver marked delivered');
   reset role;
 

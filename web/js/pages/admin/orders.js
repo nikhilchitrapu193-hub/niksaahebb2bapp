@@ -78,7 +78,7 @@ export async function renderOrders(container, me) {
               <td class="nowrap">${formatDate(o.delivery_date)}<div class="muted tiny">${DELIVERY_SLOTS[o.delivery_slot]?.label ?? ''}</div></td>
               <td class="right money">${formatINR(o.total_amount)}</td>
               <td><span class="badge ${o.payment_status === 'paid' ? 'approved' : 'pending'}">${o.payment_status === 'paid' ? 'Paid' : PAYMENT_METHODS[o.payment_method]?.label ?? 'Unpaid'}</span></td>
-              <td>${o.approval_status === 'pending' ? html`<span class="badge pending" title="The customer's approver has not signed this off yet">Awaiting approval</span> ` : ''}${statusBadge(o.status)}</td></tr>`)}
+              <td>${o.approval_status === 'pending' ? html`<span class="badge pending" title="The customer's approver has not signed this off yet">Awaiting approval</span> ` : ''}${statusBadge(o.status)}${o.status === 'out_for_delivery' && deliveryCode(o) ? html`<div class="muted tiny nowrap" data-list-code>Code ${deliveryCode(o)}</div>` : ''}</td></tr>`)}
         </tbody></table></div></div>`);
 
     container.querySelectorAll('[data-filter]').forEach((select) => {
@@ -180,7 +180,7 @@ async function showOrder(order, drivers, me, refresh) {
 
     mount(el, html`
       <div class="spread">${statusBadge(order.status)}<span class="muted small">${formatDateTime(order.created_at)}</span></div>
-      ${order.status === 'out_for_delivery' && deliveryCode(order) ? html`<div class="banner info" style="margin-top:var(--space-3)">Delivery code: <strong class="num" data-delivery-code>${deliveryCode(order)}</strong>. Read it out only to the customer; the driver must get it from them.</div>` : ''}
+      ${order.status === 'out_for_delivery' && deliveryCode(order) ? html`<div class="banner info" style="margin-top:var(--space-3)">Delivery code: <strong class="num" data-delivery-code>${deliveryCode(order)}</strong>. If the customer cannot find it in their app, read it out to them. Never give it to the driver.</div>` : ''}
       ${order.approval_status === 'pending' ? html`<div class="banner warn" style="margin-top:var(--space-3)">Awaiting the customer's approval (their owner / approver signs off in their app). It can be cancelled but not confirmed until then.</div>` : ''}
       ${order.approval_status === 'rejected' ? html`<div class="banner info" style="margin-top:var(--space-3)">Rejected by the customer's approver.</div>` : ''}
       <dl class="kv" style="margin:var(--space-4) 0">
