@@ -36,7 +36,8 @@ back to stock, and a COD order's cash is recorded against the driver. Finance **
 | `driver_cash` | COD cash a driver collected, one row per order |
 | `cash_settlements` | cash handed back / banked, by driver |
 | `delivery_charge_rules` | per city + slot: a fee and a free-above threshold; most specific active rule wins |
-| orders (new columns) | `delivered_at`, `pod_photo_path`, `pod_otp`, `pod_note`, `return_total` |
+| orders (new columns) | `delivered_at`, `pod_photo_path`, `pod_note`, `return_total` (the delivery code moved to `order_delivery_codes` in migration 029; `pod_otp` is gone) |
+| order_delivery_codes (029) | `order_id`, `code`: the 4-digit code the customer gives the driver. Readable by the customer's account and by staff with orders:view in scope; never by drivers |
 | Storage | private bucket `delivery-pod` (JPEG/PNG/WebP, 8 MB): staff with fulfilment:view read via signed links; the driver app uploads |
 
 ## Functions

@@ -2252,10 +2252,10 @@ test('admin: Knowledge Base nav link is hidden for roles without knowledge_base:
 // =============================================================================
 
 test('restaurant: an order that is out for delivery shows the delivery code on the card and in the detail', async () => {
-  const order = { ...ORDER, id: 'dc1', order_number: 'ORD-3001', status: 'out_for_delivery', pod_otp: '4821', restaurant_id: 'r1' };
+  const order = { ...ORDER, id: 'dc1', order_number: 'ORD-3001', status: 'out_for_delivery', order_delivery_codes: { code: '4821' }, restaurant_id: 'r1' };
   const { document, location } = setup({
     session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
-    tables: { products: PRODUCTS, restaurants: [RESTAURANT], orders: [order, { ...ORDER, id: 'dc2', order_number: 'ORD-3002', pod_otp: null }] },
+    tables: { products: PRODUCTS, restaurants: [RESTAURANT], orders: [order, { ...ORDER, id: 'dc2', order_number: 'ORD-3002', order_delivery_codes: null }] },
     rpc: { my_order_terms: () => ({ delivers: true }), my_price_list: () => [], get_order_history: () => [] },
   });
   location.hash = '#orders';
@@ -2440,4 +2440,16 @@ test('appatlas guard: /appatlas/ is served only to a session with knowledge_base
     assert.equal(await allowed.text(), 'secret docs');
     assert.equal(allowed.headers.get('Cache-Control'), 'private, no-store');
   } finally { globalThis.fetch = origFetch; }
+});
+
+test('admin: order staff see the delivery code of an order that is out for delivery (to read out to the customer)', async () => {
+  const out = { ...ORDER, status: 'out_for_delivery', order_delivery_codes: [{ code: '7310' }] };
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { orders: [out], order_status_history: [] }, rpc: ADMIN_RPC,
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  assert.equal((await waitFor(() => document.querySelector('[data-delivery-code]'))).textContent, '7310');
 });

@@ -10,7 +10,7 @@
 import { html, mount, on, $, formatINR, formatQty, withBusy, formatDateTime, formatDate, statusBadge, openModal,
          confirmDialog, reportError, toast, STATUS_LABELS } from '../../core/ui.js';
 import { listOrders, getOrderHistory, setOrderStatus, assignDelivery, listDrivers, listCities, listSectors, setPackedQuantities,
-         placeOrderFor, listRestaurants, listProducts } from '../../core/api.js';
+         placeOrderFor, listRestaurants, listProducts, deliveryCode } from '../../core/api.js';
 import { receiptDialog } from './payments.js';
 import { DELIVERY_SLOTS, PAYMENT_METHODS, webRoot } from '../../core/config.js';
 import { can } from '../../core/permissions.js';
@@ -180,6 +180,7 @@ async function showOrder(order, drivers, me, refresh) {
 
     mount(el, html`
       <div class="spread">${statusBadge(order.status)}<span class="muted small">${formatDateTime(order.created_at)}</span></div>
+      ${order.status === 'out_for_delivery' && deliveryCode(order) ? html`<div class="banner info" style="margin-top:var(--space-3)">Delivery code: <strong class="num" data-delivery-code>${deliveryCode(order)}</strong>. Read it out only to the customer; the driver must get it from them.</div>` : ''}
       ${order.approval_status === 'pending' ? html`<div class="banner warn" style="margin-top:var(--space-3)">Awaiting the customer's approval (their owner / approver signs off in their app). It can be cancelled but not confirmed until then.</div>` : ''}
       ${order.approval_status === 'rejected' ? html`<div class="banner info" style="margin-top:var(--space-3)">Rejected by the customer's approver.</div>` : ''}
       <dl class="kv" style="margin:var(--space-4) 0">

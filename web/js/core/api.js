@@ -55,7 +55,15 @@ export function photoUrl(path) {
 
 // ---------- Orders (restaurant + delivery + admin) ---------------------------
 
-const ORDER_SELECT = '*, order_items(*), outlets(name)';   // outlets: migration 020
+// outlets: migration 020. order_delivery_codes: migration 029 — RLS returns the code to the customer's own
+// account and to order staff only, so for a driver it is simply absent.
+const ORDER_SELECT = '*, order_items(*), outlets(name), order_delivery_codes(code)';
+
+/** The 4-digit delivery code of an order row loaded with ORDER_SELECT, or null (not dispatched yet, or not yours to see). */
+export function deliveryCode(order) {
+  const row = order?.order_delivery_codes;
+  return (Array.isArray(row) ? row[0]?.code : row?.code) ?? null;
+}
 
 /** Filters are optional: { status, cityId, sectorCode }. RLS limits rows to the caller's scope. */
 export async function listOrders({ status, cityId, sectorCode, approvalStatus } = {}) {

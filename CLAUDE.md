@@ -172,6 +172,7 @@ runner cannot reach Supabase; page tests use the fake client.
 | 20261030000003_atlas_access.sql | `knowledge_base` module in `role_permissions` (rewritten 14 Dec 2026; the first version could not run). Applied live 14 Dec 2026 |
 | 20261214000002_ops_fixes.sql | `fulfilment:assign` action, `list_drivers()`, `support_channels()` SEO fields back, `reset_test_data()` repaired and keeps the audit log. Applied live 14 Dec 2026 |
 | 20261214000003_delivery_hold.sql | Delivery hold per outlet: `outlets.hold_orders` / `hold_dispatch` / `hold_reason`, `set_outlet_hold()` (super admin), trigger `orders_enforce_outlet_hold`. Applied live 14 Dec 2026 |
+| 20261214000004_delivery_code_private.sql | Delivery code moved from `orders.pod_otp` (dropped) to `order_delivery_codes`, which drivers cannot read; `dispatch_trip`, `complete_delivery`, `notify_order_status` updated. Load it with `ORDER_SELECT` and `deliveryCode(order)` in `api.js`. Applied live 14 Dec 2026 |
 
 ### Key DB function signatures (call these exactly)
 ```sql

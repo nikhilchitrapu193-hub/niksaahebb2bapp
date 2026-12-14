@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 324
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 326
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -1167,12 +1167,16 @@ begin
   insert into public.vehicles (city_id, registration, label) values (v_city, 'AP39-TRIP', 'Tempo') returning id into v_veh;
   v_trip := public.create_trip(v_drv2, v_veh, v_ddate, 'morning', array[(v_oc ->> 'id')::uuid], 'morning run');
   v_json := public.dispatch_trip((v_trip ->> 'id')::uuid);
-  select status, pod_otp into v_txt, v_otp from public.orders where id = (v_oc ->> 'id')::uuid;
+  select status into v_txt from public.orders where id = (v_oc ->> 'id')::uuid;
+  select code into v_otp from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid;
   v_res := v_res || jsonb_build_array(case when (v_json ->> 'dispatched')::int = 1 and v_txt = 'out_for_delivery' and v_otp is not null
     then 'PASS T51a ' || (v_trip ->> 'trip_number') || ' dispatched: order out for delivery with a POD OTP' else 'FAIL T51a ' || v_txt || '/' || coalesce(v_otp, 'no otp') end);
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub', v_drv2, 'role', 'authenticated')::text, true);
   set local role authenticated;
+  select count(*) into v_n from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid;
+  v_res := v_res || jsonb_build_array(case when v_n = 0 and (select count(*) from public.orders where id = (v_oc ->> 'id')::uuid) = 1
+    then 'PASS T71a the driver sees the assigned order but cannot read its delivery code (029)' else 'FAIL T71a the driver read the code' end);
   begin
     perform public.complete_delivery((v_oc ->> 'id')::uuid, '0000', null, 'x');
     v_res := v_res || jsonb_build_array('FAIL T51b wrong OTP accepted');
@@ -1191,6 +1195,16 @@ begin
   v_res := v_res || jsonb_build_array(case when v_txt = 'delivered/paid' then 'PASS T51d the order is delivered and the COD order is paid' else 'FAIL T51d ' || v_txt end);
   select amount into v_num from public.driver_cash where order_id = (v_oc ->> 'id')::uuid;
   v_res := v_res || jsonb_build_array(case when v_num = 251 then 'PASS T51e the driver''s cash for the order is recorded (251)' else 'FAIL T51e cash ' || coalesce(v_num::text, 'none') end);
+  select count(*) into v_n from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid and code = v_otp;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_rc, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_res := v_res || jsonb_build_array(case when v_n = 1 and (select count(*) from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid and code = v_otp) = 1
+      and (select count(*) from public.order_delivery_codes) = 1
+    then 'PASS T71b order staff and the customer''s own account read the code; a customer sees only their own' else 'FAIL T71b' end);
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
   select count(*) into v_n from public.delivery_returns where order_id = (v_oc ->> 'id')::uuid and qty = 2;
   v_res := v_res || jsonb_build_array(case when v_n = 1 then 'PASS T51f the doorstep return is on record' else 'FAIL T51f return rows ' || v_n end);
   reset role;
