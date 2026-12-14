@@ -226,6 +226,8 @@
 .modal-foot { padding: var(--space-4) var(--space-5); border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: var(--space-3); flex-wrap: wrap; }
 .icon-btn { appearance: none; border: 0; background: none; cursor: pointer; font-size: 1.4rem; line-height: 1; padding: 6px 10px; border-radius: var(--radius-sm); color: var(--ink-muted); }
 .icon-btn:hover { background: var(--surface-sunk); color: var(--ink); }
+/* Back in the app header: first thing in the bar, a full-size touch target on phones. */
+.nav-back { flex-shrink: 0; min-width: 40px; min-height: 40px; margin-left: calc(-1 * var(--space-2)); }
 
 .line { display: flex; gap: var(--space-3); align-items: flex-start; justify-content: space-between; padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .line:last-child { border-bottom: 0; }
@@ -272,9 +274,12 @@
   .header-user { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-width: 720px) {
-  .app-header { padding: 0 var(--space-3); gap: var(--space-2); }
+  /* Phones: the menu gets its own full-width row under the bar, so several tabs show at once and the
+     rest scroll sideways; Back, the brand and Sign out stay on the first row. */
+  .app-header { padding: 0 var(--space-3); gap: var(--space-2); height: auto; min-height: var(--header-h); flex-wrap: wrap; row-gap: 0; }
   .brand-sub, .header-user { display: none; }
-  .app-nav { margin-left: 0; }
+  .app-nav { order: 3; flex: 0 0 100%; margin-left: 0; padding-bottom: var(--space-2); -webkit-overflow-scrolling: touch; }
+  .nav-link { flex-shrink: 0; }
   .page { padding: var(--space-4) var(--space-3); }
   .form-grid { grid-template-columns: 1fr; }
   .form-grid .span-2 { grid-column: auto; }

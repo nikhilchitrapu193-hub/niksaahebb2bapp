@@ -9,6 +9,9 @@ import { html, mount, $, on, withBusy } from '../core/ui.js';
 import { updatePassword, getSession } from '../core/auth.js';
 import { supabase } from '../core/supabase.js';
 import { ROLE_LOGIN } from '../core/config.js';
+import { wireBack } from '../core/back.js';
+
+wireBack();   // Back works even when this page was opened in a new tab (back.js)
 
 // Invitees arrive with ?role=…; send them to the matching login afterwards.
 const role = new URLSearchParams(location.search).get('role');
@@ -27,7 +30,8 @@ function render(message = '') {
         <span class="hint">At least 8 characters.</span></label>
       <button class="btn primary block" type="submit">Save password</button>
       <p class="form-error" id="error" role="alert">${message}</p>
-    </form>`);
+    </form>
+    <p class="small muted" style="margin-top:var(--space-4)"><a href="${nextLogin}">← Back to sign in</a></p>`);
 }
 
 on(root, 'submit', '#form', async (event, form) => {

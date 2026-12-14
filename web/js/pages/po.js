@@ -9,6 +9,9 @@ import { loadCurrentUser, loginFor } from '../core/auth.js';
 import { getPurchaseOrder, getCompanySettings } from '../core/api.js';
 import { PO_STATUSES } from '../core/config.js';
 import { poTotals } from '../core/procurement.js';
+import { wireBack } from '../core/back.js';
+
+wireBack();   // Back works even when this page was opened in a new tab (back.js)
 
 const root = $('#invoice');
 const poId = new URLSearchParams(location.search).get('po');

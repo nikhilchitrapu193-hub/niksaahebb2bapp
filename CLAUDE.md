@@ -100,7 +100,7 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
 web/index.html                 public landing page
 web/<role>/login.html          per-role login (shared module web/js/pages/login.js)
 web/<role>/index.html          app shell; routes in web/js/pages/<role>/main.js
-web/js/core/                   config, supabase client, auth, api, ui, shell/router, permissions, csv, csv-import, pricing, catalogue, procurement, fulfilment, launch, receivables
+web/js/core/                   config, supabase client, auth, api, ui (openModal / closeOnBack: Back closes a pop-up), back (Back on pages opened in a new tab), shell/router, permissions, csv, csv-import, pricing, catalogue, procurement, fulfilment, launch, receivables
 web/js/pages/<role>/*.js       one module per screen (admin: …006/009/010; buying-list, purchase-orders, grn, rate-cards in 011; fulfilment, trips, driver-cash, delivery-charges, slots, issues in 012/013; launch in 014; payments in 015; restaurant: product page, order edit/cancel/issue, payments; delivery: POD completion); web/js/pages/po.js + web/po.html print a PO; statement.js + statement.html print an account statement
 web/css/                       base.css (tokens), components.css, landing.css
 supabase/migrations/           schema → … → procurement (011) → fulfilment (012) → orders + (013) → launch control (014) → payments & credit (015) → customer access (016) → customer edit window (017), in order

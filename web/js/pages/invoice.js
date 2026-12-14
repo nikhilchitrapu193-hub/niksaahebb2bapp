@@ -8,6 +8,9 @@ import { html, mount, $, formatINR, formatQty, formatDate, formatDateTime } from
 import { loadCurrentUser, loginFor } from '../core/auth.js';
 import { getOrder, getCompanySettings } from '../core/api.js';
 import { PAYMENT_METHODS, DELIVERY_SLOTS } from '../core/config.js';
+import { wireBack } from '../core/back.js';
+
+wireBack();   // the page opens in a new tab: Back closes it (back.js)
 
 const root = $('#invoice');
 const orderId = new URLSearchParams(location.search).get('order');

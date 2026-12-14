@@ -24,7 +24,7 @@
   </style>
 </head>
 <body>
-  <div class="print-bar"><button class="btn" onclick="history.back()">Back</button><button class="btn primary" onclick="print()">Print / Save as PDF</button></div>
+  <div class="print-bar"><button class="btn" type="button" data-back>← Back</button><button class="btn primary" onclick="print()">Print / Save as PDF</button></div>
   <main class="invoice" id="invoice"><div class="loading"><span class="spinner"></span> Loading…</div></main>
   <script src="vendor/supabase.js"></script>
   <script type="module" src="js/pages/invoice.js"></script>

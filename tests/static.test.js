@@ -86,3 +86,18 @@ test('the appatlas guard points at the same Supabase project as config.js', () =
   }
   assert.ok(!/service_role|sb_secret_/.test(guard), 'no secret key in the guard');
 });
+
+// Pages that open in a new tab (invoice, statement, purchase order) have no history: a plain
+// history.back() leaves a phone user stuck. They must use the shared Back (web/js/core/back.js).
+test('stand-alone pages have a working Back: data-back wired by back.js, never a bare history.back()', () => {
+  for (const page of ['invoice', 'po', 'statement']) {
+    const markup = readFileSync(join(WEB, `${page}.html`), 'utf8');
+    assert.ok(/data-back/.test(markup), `${page}.html has no Back button`);
+    assert.ok(!/history\.back\(\)/.test(markup), `${page}.html still calls history.back() directly`);
+    assert.ok(/wireBack\(\)/.test(readFileSync(join(WEB, `js/pages/${page}.js`), 'utf8')), `${page}.js does not wire Back`);
+  }
+  for (const page of ['page', 'reset']) {
+    assert.ok(/wireBack\(\)/.test(readFileSync(join(WEB, `js/pages/${page}.js`), 'utf8')), `${page}.js does not wire Back`);
+  }
+  assert.ok(/id="nav-back"/.test(readFileSync(join(WEB, 'js/core/shell.js'), 'utf8')), 'the app header has no Back button');
+});

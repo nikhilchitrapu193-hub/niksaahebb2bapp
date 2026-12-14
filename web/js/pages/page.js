@@ -8,6 +8,9 @@
 import { html, mount, $, formatDate } from '../core/ui.js';
 import { getContentPage, listContentPages, getSupportChannels } from '../core/api.js';
 import { telHref, whatsappHref } from '../core/notify.js';
+import { wireBack } from '../core/back.js';
+
+wireBack();   // Back works even when this page was opened in a new tab (back.js)
 
 /** Plain text → headings ("## ") and paragraphs (blank-line separated). Exported for the unit test. */
 export function renderBody(text) {
@@ -44,7 +47,7 @@ async function main() {
   document.title = `${page.title} — Fresh Supply`;
   // A sector page (slug sector-<code>, migration 020) ends with a register button that pre-selects the sector.
   const sectorCode = slug.startsWith('sector-') ? slug.slice(7) : null;
-  mount(root, html`<h1>${page.title}</h1>${renderBody(page.body)}
+  mount(root, html`<p><a href="./" data-back>← Back</a></p><h1>${page.title}</h1>${renderBody(page.body)}
     ${sectorCode ? html`<p style="margin-top:var(--space-5)"><a class="btn primary large" href="restaurant/login.html#register&sector=${sectorCode}">Register your business</a> <a class="btn large" href="restaurant/login.html">Partner login</a></p>` : ''}
     <p class="updated">Last updated ${formatDate(page.updated_at)}</p>`);
 }

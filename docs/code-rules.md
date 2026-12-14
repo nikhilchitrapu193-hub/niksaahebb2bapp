@@ -60,6 +60,17 @@ stock only through the stock functions · orders snapshot prices · no framework
 `npm test` green and `security_test.sql` all PASS before finishing · docs and ADRs updated in the
 same change.
 
+## 6a. Every screen has a way back
+
+Added on 14 Dec 2026 after invoices opened on a phone left people stuck. Three rules:
+
+* **App screens:** the header's Back button (`shell.js`) is always there; do not build a screen outside the shell.
+* **Pop-ups and side panels:** open them with `openModal()`, or call `closeOnBack(shut)` for a custom panel, so the
+  phone's back button closes the pop-up instead of leaving the screen behind it.
+* **Pages that open in a new tab** (anything linked with `target="_blank"` inside the site): give them a
+  `data-back` button and call `wireBack()` from `back.js`. Never a bare `history.back()`: a new tab has no history.
+  `tests/static.test.js` checks the stand-alone pages.
+
 ## 7. A change lands everywhere the thing appears (consistency sweep)
 
 Added on 15 Oct 2026 after the sign-up form offered two of the five sectors: migration 006 seeded
