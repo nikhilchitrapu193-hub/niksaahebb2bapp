@@ -8,6 +8,9 @@
 import { html, mount, $, formatINR, formatDate, formatDateTime } from '../core/ui.js';
 import { loadCurrentUser, loginFor } from '../core/auth.js';
 import { getCustomerStatement, getCompanySettings } from '../core/api.js';
+import { wireBack } from '../core/back.js';
+
+wireBack();   // Back works even when this page was opened in a new tab (back.js)
 
 const root = $('#statement');
 const params = new URLSearchParams(location.search);

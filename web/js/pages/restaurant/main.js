@@ -6,7 +6,7 @@
 // switched off under Settings → Launch (migration 014) cannot order.
 // =============================================================================
 
-import { html, mount, $, on, formatINR, reportError, toast, withBusy } from '../../core/ui.js';
+import { html, mount, $, on, formatINR, reportError, toast, withBusy, closeOnBack } from '../../core/ui.js';
 import { requireRole } from '../../core/auth.js';
 import { renderShell, startRouter } from '../../core/shell.js';
 import { listProducts, listCategories, placeOrder, getMyOrderTerms, getCompanySettings, getMyPriceList, listOutlets } from '../../core/api.js';
@@ -107,7 +107,9 @@ async function start() {
     const overlay = document.createElement('div');
     overlay.className = 'overlay';
     document.body.append(overlay);
-    const close = () => { overlay.remove(); unsubscribe(); };
+    const shut = () => { overlay.remove(); unsubscribe(); };
+    const release = closeOnBack(shut);           // the phone's back button closes the cart
+    const close = () => { shut(); release(); };
     const unsubscribe = onCartChange(draw);
     overlay.addEventListener('click', (e) => { if (e.target === overlay || e.target.closest('[data-close]')) close(); });
 

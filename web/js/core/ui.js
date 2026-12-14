@@ -134,9 +134,46 @@ export function reportError(error) {
 
 // ---------- Modal & confirm --------------------------------------------------
 
+// Pop-ups that are open, oldest first. Each has a history entry stamped with its number (state.fsModal).
+const openModals = [];
+let modalSeq = 0;
+const listening = new WeakSet();   // windows that already have the popstate listener (one per page; one per test)
+function listenForBack() {
+  if (listening.has(window)) return;
+  listening.add(window);
+  // After any move through history, a pop-up newer than the entry we landed on is no longer "ahead" of
+  // the page: shut it. (Landing on a pop-up's own entry keeps that pop-up and closes the ones above it.)
+  window.addEventListener('popstate', () => {
+    const current = history.state?.fsModal ?? 0;
+    while (openModals.length && openModals[openModals.length - 1].id > current) openModals.pop().shut();
+  });
+}
+
+/**
+ * Back closes a pop-up (modal, drawer): call this when it opens, with the function that removes it.
+ * Opening adds one history entry; Back (the phone's button, a swipe, the browser's arrow) pops that
+ * entry and runs `shut` for the top pop-up instead of leaving the screen behind it.
+ * Returns release(): call it when the pop-up is closed any other way (×, Escape, after saving).
+ */
+export function closeOnBack(shut) {
+  const entry = { id: ++modalSeq, hash: location.hash, shut };
+  try { listenForBack(); history.pushState({ ...(history.state ?? {}), fsModal: entry.id }, ''); openModals.push(entry); } catch { /* no history (file://) */ }
+  return function release() {
+    const at = openModals.indexOf(entry);
+    if (at === -1) return;                       // already closed by Back
+    openModals.splice(at, 1);
+    // Drop our history entry too, unless the caller has navigated in the meantime (close(); location.hash = …).
+    setTimeout(() => {
+      try {
+        if (history.state?.fsModal === entry.id && location.hash === entry.hash) history.back();
+      } catch { /* the page is gone */ }
+    }, 0);
+  };
+}
+
 /**
  * Open a modal dialog. `content` is html``. Returns { el, close }.
- * Closes on Escape or backdrop click.
+ * Closes on Escape, a backdrop click, the × button, or Back (the phone's back button included).
  */
 export function openModal(content, { title = '', wide = false } = {}) {
   const overlay = document.createElement('div');
@@ -151,7 +188,9 @@ export function openModal(content, { title = '', wide = false } = {}) {
     </div>`.toString();
   document.body.append(overlay);
 
-  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+  const shut = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+  const release = closeOnBack(shut);
+  const close = () => { shut(); release(); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
   overlay.addEventListener('click', (e) => {

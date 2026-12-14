@@ -29,7 +29,7 @@
       <input class="input small" type="date" name="from" aria-label="From"><span class="muted small">to</span><input class="input small" type="date" name="to" aria-label="To">
       <button class="btn small" type="submit">Show</button>
     </form>
-    <button class="btn" onclick="history.back()">Back</button><button class="btn primary" onclick="print()">Print / Save as PDF</button>
+    <button class="btn" type="button" data-back>← Back</button><button class="btn primary" onclick="print()">Print / Save as PDF</button>
   </div>
   <main class="statement" id="statement"><div class="loading"><span class="spinner"></span> Loading…</div></main>
   <script src="vendor/supabase.js"></script>

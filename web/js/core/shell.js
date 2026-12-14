@@ -15,6 +15,7 @@ import { config } from './config.js';
 export function renderShell({ me, subtitle, links = [], extra = '' }) {
   const host = $('#app-header');
   mount(host, html`
+    <button class="icon-btn nav-back" id="nav-back" type="button" aria-label="Back" title="Back">←</button>
     <a class="brand" href="./">
       <span class="brand-mark">F</span>
       <span>${config.appName}</span>
@@ -29,6 +30,8 @@ export function renderShell({ me, subtitle, links = [], extra = '' }) {
       <button class="btn small" id="sign-out">Sign out</button>
     </div>`);
   on(host, 'click', '#sign-out', () => signOut(me.profile.role));
+  // Back: the previous screen; with nothing to go back to, this app's first screen.
+  on(host, 'click', '#nav-back', () => { if (history.length > 1) history.back(); else location.assign('./'); });
 
   return {
     setActive(href) {

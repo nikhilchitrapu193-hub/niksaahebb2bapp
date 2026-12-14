@@ -2481,3 +2481,42 @@ test('delivery: the driver cannot submit a delivery without a 4-digit code', asy
   assert.match(document.querySelector('#pod-error').textContent, /4-digit delivery code/);
   assert.ok(!fake.calls.some((c) => c.name === 'complete_delivery'));
 });
+
+// =============================================================================
+// A way back everywhere: header Back button, pop-ups close on Back, print pages opened in a new tab
+// =============================================================================
+
+test('every app header has a Back button; a pop-up closes when the browser goes Back', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { orders: [ORDER], order_status_history: [] }, rpc: ADMIN_RPC,
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  assert.ok(document.querySelector('#app-header #nav-back[aria-label="Back"]'), 'Back button in the header');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  await waitFor(() => document.querySelector('.modal'));
+  assert.ok(document.defaultView.history.state?.fsModal, 'opening a pop-up adds a history entry');
+  document.defaultView.history.back();
+  await waitFor(() => !document.querySelector('.modal'));
+  assert.equal(document.querySelector('.modal'), null, 'Back closed the pop-up');
+  assert.match(location.hash, /#orders/, 'and stayed on the screen');
+});
+
+test('back.js: steps back when there is history; in a fresh tab it closes the tab, or opens the fallback if the browser refuses', async () => {
+  const { goBack } = await import('../web/js/core/back.js');
+  const calls = [];
+  const win = (length, closes) => ({
+    closed: false,
+    history: { length, back: () => calls.push('back') },
+    close() { calls.push('close'); this.closed = closes; },
+    setTimeout: (fn) => fn(),
+    location: { assign: (url) => calls.push(`assign ${url}`) },
+  });
+  assert.equal(goBack('/home', win(3, true)), 'history');
+  assert.deepEqual(calls.splice(0), ['back']);
+  goBack('/home', win(1, true));
+  assert.deepEqual(calls.splice(0), ['close'], 'a tab opened for the invoice closes');
+  goBack('/home', win(1, false));
+  assert.deepEqual(calls.splice(0), ['close', 'assign /home'], 'a tab the browser will not close goes to the fallback');
+});
