@@ -9,8 +9,8 @@
 // Scope: a city or warehouse here limits WHICH rows the person sees.
 // =============================================================================
 
-import { html, mount, on, $, formatDate, reportError, toast, withBusy } from '../../core/ui.js';
-import { listUsers, setTeamMember, inviteStaff, listTeamRoles, listCities, listWarehouses } from '../../core/api.js';
+import { html, mount, on, $, formatDate, reportError, toast, withBusy, openModal } from '../../core/ui.js';
+import { listUsers, setTeamMember, inviteStaff, listTeamRoles, listCities, listWarehouses, changeUserEmail, setUserPassword } from '../../core/api.js';
 import { can } from '../../core/permissions.js';
 
 const ROLES = ['admin', 'restaurant', 'delivery'];
@@ -35,9 +35,10 @@ export async function renderTeam(container, me) {
         <label class="field"><span class="label">App</span><select class="select" name="role">
           <option value="admin">Admin app</option><option value="delivery">Delivery app</option></select></label>
         <label class="field"><span class="label">Team role</span><select class="select" name="teamRole">${teamRoleOptions('support')}</select></label>
-        <button class="btn primary" type="submit">Send invite</button>
+        <label class="field"><span class="label">Password (optional)</span><input class="input" name="password" type="text" minlength="8" maxlength="72" autocomplete="off" placeholder="skip the email"></label>
+        <button class="btn primary" type="submit">Add</button>
       </div>
-      <p class="muted small" style="margin-top:var(--space-2)">They receive an email link, choose a password, and sign in at their app's login page. Set their city / warehouse below once they appear.</p>
+      <p class="muted small" style="margin-top:var(--space-2)">With a password: the login works at once and no email is sent; tell them the password and they sign in at their app's login page. Without: they receive an email link and choose a password. Set their city / warehouse below once they appear.</p>
       <p class="form-error" id="invite-error" role="alert"></p>
     </form>` : ''}
     <div class="card"><div class="table-wrap"><table class="table">
@@ -47,11 +48,12 @@ export async function renderTeam(container, me) {
         const locked = self || !editable;
         const isStaff = u.role !== 'restaurant';
         return html`<tr data-row="${u.id}">
-          <td><strong>${u.full_name || u.email}</strong><div class="muted small">${u.email}${u.restaurant_name ? ` · ${u.restaurant_name}` : ''}</div></td>
+          <td><strong>${u.full_name || u.email}</strong><div class="muted small">${u.email}${u.restaurant_name ? ` · ${u.restaurant_name}` : ''}</div>
+            ${superAdmin ? html`<div class="row" style="margin-top:var(--space-1)"><button class="btn small" data-email="${u.email}">Change email</button><button class="btn small" data-password="${u.email}">Set password</button></div>` : ''}</td>
           <td><select class="select small" data-role ${locked ? 'disabled' : ''} aria-label="App">
             ${ROLES.map((r) => html`<option value="${r}" ${r === u.role ? 'selected' : ''}>${r}</option>`)}</select></td>
-          <td>${isStaff ? html`<select class="select small" data-team-role ${locked || u.role === 'delivery' ? 'disabled' : ''} aria-label="Team role">
-            ${u.role === 'delivery' ? html`<option value="driver" selected>Driver</option>` : teamRoleOptions(u.team_role)}</select>` : html`<span class="muted small">Customer</span>`}</td>
+          <td><select class="select small" data-team-role ${locked || u.role !== 'admin' ? 'disabled' : ''} aria-label="Team role">
+            ${teamRoleOptions(u.team_role ?? 'support')}</select></td>
           <td>${isStaff ? html`<select class="select small" data-city ${locked ? 'disabled' : ''} aria-label="City scope">
             <option value="">All cities</option>${cities.map((c) => html`<option value="${c.id}" ${c.id === u.city_id ? 'selected' : ''}>${c.name}</option>`)}</select>` : ''}</td>
           <td>${isStaff ? html`<select class="select small" data-warehouse ${locked ? 'disabled' : ''} aria-label="Warehouse scope">
@@ -67,11 +69,64 @@ export async function renderTeam(container, me) {
     error.textContent = '';
     if (!form.checkValidity()) { error.textContent = 'Enter a valid email address.'; return; }
     const v = Object.fromEntries(new FormData(form));
+    if (v.password && v.password.length < 8) { error.textContent = 'The password needs at least 8 characters (or leave it empty to send an email invite).'; return; }
     try {
-      await withBusy($('button[type="submit"]', form), () => inviteStaff({ email: v.email, role: v.role, fullName: v.fullName, teamRole: v.role === 'delivery' ? 'driver' : v.teamRole }));
-      toast(`Invite sent to ${v.email}`, 'success');
+      await withBusy($('button[type="submit"]', form), () => inviteStaff({ email: v.email, role: v.role, fullName: v.fullName, teamRole: v.role === 'delivery' ? 'driver' : v.teamRole, password: v.password }));
+      toast(v.password ? `${v.email} can sign in now with that password` : `Invite sent to ${v.email}`, 'success');
       renderTeam(container, me);
     } catch (err) { error.textContent = err.message; }
+  });
+
+  // The team role belongs to admin-app users only: a driver is always 'driver', a customer has none.
+  on(container, 'change', '[data-role]', (_e, select) => {
+    $('[data-team-role]', select.closest('tr')).disabled = select.value !== 'admin';
+  });
+
+  // Super admin: correct a mistyped or dead email address. No email has to arrive for it to work.
+  on(container, 'click', '[data-email]', (_e, button) => {
+    const userId = button.closest('tr').dataset.row;
+    const { el, close } = openModal(html`
+      <form id="email-form" novalidate>
+        <p class="muted small">Current: ${button.dataset.email}. The person signs in with the new address and the same password.</p>
+        <label class="field"><span class="label">New email</span><input class="input" name="email" type="email" required autocomplete="off"></label>
+        <p class="form-error" id="email-error" role="alert"></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Change email</button></div>
+      </form>`, { title: 'Change email address' });
+    on(el, 'submit', '#email-form', async (event, form) => {
+      event.preventDefault();
+      const error = $('#email-error', el);
+      error.textContent = '';
+      if (!form.checkValidity()) { error.textContent = 'Enter a valid email address.'; return; }
+      try {
+        await withBusy($('button[type="submit"]', form), () => changeUserEmail(userId, form.elements.email.value.trim()));
+        close();
+        toast('Email changed', 'success');
+        renderTeam(container, me);
+      } catch (err) { error.textContent = err.message; }
+    });
+  });
+
+  // Super admin: set a password to pass on by phone or WhatsApp (also confirms the email).
+  on(container, 'click', '[data-password]', (_e, button) => {
+    const userId = button.closest('tr').dataset.row;
+    const { el, close } = openModal(html`
+      <form id="password-form" novalidate>
+        <p class="muted small">For ${button.dataset.password}. Tell them the password yourself; ask them to change it under their profile after signing in.</p>
+        <label class="field"><span class="label">New password (8 characters or more)</span><input class="input" name="password" type="text" required minlength="8" maxlength="72" autocomplete="off"></label>
+        <p class="form-error" id="password-error" role="alert"></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Set password</button></div>
+      </form>`, { title: 'Set a password' });
+    on(el, 'submit', '#password-form', async (event, form) => {
+      event.preventDefault();
+      const error = $('#password-error', el);
+      error.textContent = '';
+      if (form.elements.password.value.length < 8) { error.textContent = 'The password needs at least 8 characters.'; return; }
+      try {
+        await withBusy($('button[type="submit"]', form), () => setUserPassword(userId, form.elements.password.value));
+        close();
+        toast('Password set. They can sign in with it now.', 'success');
+      } catch (err) { error.textContent = err.message; }
+    });
   });
 
   on(container, 'click', '[data-save]', async (_e, button) => {
@@ -81,7 +136,7 @@ export async function renderTeam(container, me) {
       await withBusy(button, () => setTeamMember(row.dataset.row, {
         role,
         isActive: $('[data-active]', row).checked,
-        teamRole: role === 'restaurant' ? null : $('[data-team-role]', row)?.value,
+        teamRole: role === 'admin' ? $('[data-team-role]', row).value : role === 'delivery' ? 'driver' : null,
         cityId: $('[data-city]', row)?.value,
         warehouseId: $('[data-warehouse]', row)?.value,
       }));

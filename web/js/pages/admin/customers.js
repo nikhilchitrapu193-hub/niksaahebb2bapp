@@ -18,7 +18,7 @@
 import { html, mount, on, $, formatDate, formatDateTime, formatINR, statusBadge, reportError, toast, confirmDialog, openModal, withBusy } from '../../core/ui.js';
 import { listRestaurants, setRestaurantStatus, listOutstandingBalances, saveCustomerTerms, listSectors, listCities, listWarehouses,
          listCustomerLogins, customerAccess, uploadCustomerDocument, customerDocumentUrl, listOutlets, listCustomerUsersOf, setCustomerUser,
-         inviteCustomerUser, saveOutlet } from '../../core/api.js';
+         inviteCustomerUser, saveOutlet, setOutletHold } from '../../core/api.js';
 import { CUSTOMER_DOCUMENTS, CUSTOMER_ROLES, DELIVERY_SLOTS } from '../../core/config.js';
 import { can } from '../../core/permissions.js';
 import { downloadCsv } from '../../core/csv.js';
@@ -78,7 +78,7 @@ export async function renderCustomers(container, me, onPendingChange) {
   const refresh = () => renderCustomers(container, me, onPendingChange);
 
   // Account (migration 020): the customer's outlets and members; staff with customers:edit add outlets / invite members.
-  on(container, 'click', '[data-account]', (_e, b) => accountDialog(restaurants.find((r) => r.id === b.dataset.account), { cities, warehouses, canEdit }));
+  on(container, 'click', '[data-account]', (_e, b) => accountDialog(restaurants.find((r) => r.id === b.dataset.account), { cities, warehouses, canEdit, superAdmin: me.profile.team_role === 'super_admin' }));
 
   // Documents (migration 019): view opens a short-lived signed link; upload asks which document it is.
   on(container, 'click', '[data-view-doc]', async (event, link) => {
@@ -246,8 +246,39 @@ function accessDialog(customer, login, onChanged) {
 }
 
 
+/** What a delivery hold stops (outlets.hold_orders / hold_dispatch, migration 028). */
+function holdLabel(outlet) {
+  if (outlet.hold_orders && outlet.hold_dispatch) return 'No new orders, no dispatch';
+  return outlet.hold_orders ? 'No new orders' : 'No dispatch';
+}
+
+/** Super admin: hold deliveries to one outlet (new orders, dispatch, or both) or release the hold. */
+function holdDialog(outlet, refresh) {
+  const { el, close } = openModal(html`
+    <form id="hold-form" novalidate class="stack">
+      <p class="muted small">Only this location is affected; the customer's other outlets carry on. Untick both to release.</p>
+      <label class="check"><input type="checkbox" name="holdOrders" ${outlet.hold_orders ? 'checked' : ''}> <span>Stop <strong>new orders</strong> for this location</span></label>
+      <label class="check"><input type="checkbox" name="holdDispatch" ${outlet.hold_dispatch ? 'checked' : ''}> <span>Stop <strong>dispatch</strong> of orders already placed</span></label>
+      <label class="field"><span class="label">Reason (the customer sees it)</span><input class="input" name="reason" maxlength="300" value="${outlet.hold_reason ?? ''}" placeholder="Payment pending for invoice ORD-…"></label>
+      <p class="form-error" id="hold-error" role="alert"></p>
+      <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Save</button></div>
+    </form>`, { title: `Delivery hold: ${outlet.name}` });
+  on(el, 'submit', '#hold-form', async (event, form) => {
+    event.preventDefault();
+    const error = $('#hold-error', el);
+    error.textContent = '';
+    const f = form.elements;
+    try {
+      await withBusy($('button[type="submit"]', form), () => setOutletHold(outlet.id, { holdOrders: f.holdOrders.checked, holdDispatch: f.holdDispatch.checked, reason: f.reason.value.trim() }));
+      close();
+      toast(f.holdOrders.checked || f.holdDispatch.checked ? 'Hold saved' : 'Hold released', 'success');
+      refresh();
+    } catch (err) { error.textContent = err.message; }
+  });
+}
+
 /** Outlets and members of one customer account (migration 020). */
-async function accountDialog(customer, { cities, warehouses, canEdit }) {
+async function accountDialog(customer, { cities, warehouses, canEdit, superAdmin }) {
   const { el, close } = openModal(html`<div class="loading"><span class="spinner"></span></div>`, { title: `Account: ${customer.name}`, wide: true });
   const cityName = Object.fromEntries(cities.map((c) => [c.id, c.name]));
   const warehouseName = Object.fromEntries(warehouses.map((w) => [w.id, w.name]));
@@ -256,11 +287,13 @@ async function accountDialog(customer, { cities, warehouses, canEdit }) {
     mount(el, html`<div class="stack">
       <div class="spread"><h3>Outlets</h3>${canEdit ? html`<button class="btn small" id="acc-add-outlet">Add an outlet</button>` : ''}</div>
       <div class="table-wrap"><table class="table">
-        <thead><tr><th>Outlet</th><th>Address</th><th>Warehouse</th><th>Slot</th></tr></thead>
+        <thead><tr><th>Outlet</th><th>Address</th><th>Warehouse</th><th>Slot</th><th>Delivery hold</th></tr></thead>
         <tbody>${outlets.map((o) => html`<tr><td><strong>${o.name}</strong>${o.is_primary ? html` <span class="badge confirmed">primary</span>` : ''}${o.is_active ? '' : html` <span class="badge inactive">off</span>`}</td>
           <td class="small">${o.address}<div class="muted tiny">${cityName[o.city_id] ?? ''}${o.pincode ? ` · ${o.pincode}` : ''}</div></td>
           <td class="small">${o.warehouse_id ? warehouseName[o.warehouse_id] : html`<span style="color:var(--danger)">none</span>`}</td>
-          <td class="small">${DELIVERY_SLOTS[o.default_slot]?.label ?? o.default_slot}</td></tr>`)}</tbody></table></div>
+          <td class="small">${DELIVERY_SLOTS[o.default_slot]?.label ?? o.default_slot}</td>
+          <td class="small">${o.hold_orders || o.hold_dispatch ? html`<span class="badge cancelled">${holdLabel(o)}</span><div class="muted tiny">${o.hold_reason ?? ''}</div>` : html`<span class="muted">none</span>`}
+            ${superAdmin ? html`<div><button class="btn small" data-hold="${o.id}">${o.hold_orders || o.hold_dispatch ? 'Change / release' : 'Hold'}</button></div>` : ''}</td></tr>`)}</tbody></table></div>
       <div class="spread"><h3>People who sign in</h3>${canEdit ? html`<button class="btn small" id="acc-invite">Invite a member</button>` : ''}</div>
       <div class="table-wrap"><table class="table">
         <thead><tr><th>Name</th><th>Role</th><th>Outlet</th><th>Active</th><th></th></tr></thead>
@@ -272,6 +305,8 @@ async function accountDialog(customer, { cities, warehouses, canEdit }) {
           <td class="right">${canEdit && m.role !== 'owner' ? html`<button class="btn ghost small" data-toggle-member="${m.user_id}" data-active="${m.is_active}">${m.is_active ? 'Disable' : 'Enable'}</button>` : ''}</td></tr>`)}</tbody></table></div>
       <p class="muted small">Approval before dispatch: <strong>${customer.needs_order_approval == null ? 'sector default' : customer.needs_order_approval ? 'required' : 'not required'}</strong> (change under Terms).</p>
       <div class="row" style="justify-content:flex-end"><button class="btn" data-close>Close</button></div></div>`);
+    el.querySelectorAll('[data-hold]').forEach((button) => button.addEventListener('click', () =>
+      holdDialog(outlets.find((o) => o.id === button.dataset.hold), draw)));
     el.querySelector('#acc-add-outlet')?.addEventListener('click', () => {
       const name = window.prompt('Outlet name'); if (!name) return;
       const address = window.prompt('Delivery address'); if (!address) return;

@@ -1,0 +1,15 @@
+# Cloudflare Pages response headers (security audit, 14 Dec 2026). One block per path pattern.
+# frame-ancestors / X-Frame-Options: only this site may frame its pages (the admin Knowledge Base
+# frames /appatlas/out/). No script or style policy yet: templates use inline style attributes and
+# Razorpay loads from its own host, so a full Content-Security-Policy needs testing screen by screen.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(self)
+  Strict-Transport-Security: max-age=31536000
+
+# Internal documentation: never in search results.
+/appatlas/*
+  X-Robots-Tag: noindex, nofollow

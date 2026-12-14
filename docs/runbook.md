@@ -252,6 +252,57 @@ At sign-up and under Account the customer can tap **Use my location** while stan
 driver's **Open map pin** then goes to that spot instead of searching the typed address. Staff see *Map pin / Find on
 map* on Customers. A pin is optional; the address still prints on the challan.
 
+## Logins without email (Team)
+
+Email is the part most likely to fail (limits, spam filters). None of these need an email to arrive; all are super admin only and audited.
+
+| Need | Do |
+|---|---|
+| A new staff member or driver | Team → fill the form **with a password** → Add. Tell them the password; they sign in at once. (Leave the password empty to send an email invite instead.) |
+| Someone forgot their password, or the reset email never came | Team → **Set password** on their row, and tell them the new one |
+| The address was typed wrong or the mailbox is gone | Team → **Change email** |
+| A customer cannot confirm their email | Customers → Access → Confirm email / Set a temporary password (customers:approve) |
+
+Ask people to change a password you set once they are in (their profile). A super admin can do this for another super
+admin too, so keep super admin to the owners.
+
+## Hold deliveries to one location until it is paid (Customers → Account)
+
+Super admin only. Customers → **Account** on the customer → the outlet's **Hold** button:
+
+* **Stop new orders** — nobody can place an order for that location (the customer, staff on their behalf, a standing order or an accepted quote). The customer sees a banner with your reason.
+* **Stop dispatch** — orders already placed stay in the warehouse: the trip will not dispatch and the status cannot move to *Out for delivery*. The dispatcher gets a message naming the order and the location; take it off the trip or get the hold released.
+* Tick both for a full stop. A reason is required and the customer sees it. Untick both to release.
+
+Only that location is affected. For the whole account use *Suspend*; to refuse credit but still take cash orders use
+Settings → Sectors → *Block credit when overdue*.
+
+## Chasing payments without a paid provider
+
+* The customer app already shows an overdue banner on every page and the open invoices under Payments.
+* Payments → the receivables list shows **Remind on WhatsApp** next to every overdue customer with a phone number. It opens WhatsApp with the message written (amount overdue, oldest due date, total outstanding); you tap Send. Nothing is sent by itself, and it costs nothing.
+* Automatic SMS / email reminders exist (`payment_due`, `payment_overdue`) but only go out once a provider and a scheduler are set (deployment.md, section 7). The free SMS route is an Android phone running httpSMS.
+
+## A full copy for another server (offline / self-hosted)
+
+Everything the app needs lives in four places. Copy all four; one without the others is not a working system.
+
+| What | Where it is | How to copy |
+|---|---|---|
+| Schema, functions, policies | `supabase/migrations/*.sql` in this repo (the live log's `customer_organisation_v2` row is an empty marker: there is no SQL outside the repo) | Already in git. To double-check against live: `supabase db dump --linked -f backup/schema.sql` |
+| Data | The live database | `supabase db dump --linked --data-only --use-copy -f backup/data.sql` |
+| Logins (emails, password hashes) | `auth` schema | `supabase db dump --linked --data-only --schema auth -f backup/auth.sql` — keep this file private; it holds password hashes |
+| Files | Storage buckets `product-photos`, `purchase-bills`, `delivery-pod`, `customer-documents`, `trip-photos` | Dashboard → Storage → download each bucket, or `supabase storage cp -r ss:///<bucket> backup/storage/<bucket> --experimental` |
+
+Also write down (names only; the values are in your provider dashboards): the Edge Function secrets
+(`supabase secrets list`), the Auth settings (Site URL, Redirect URLs, SMTP, rate limits) and the pg_cron job
+(`publish-due-prices`, every 5 minutes). `supabase link --project-ref bzxygscjhvcwahwqgqin` once before the commands;
+they need Docker Desktop running and the database password.
+
+To restore on a plain Postgres 16: run `supabase/tests/local_postgres_stub.sql`, then every migration in order, then
+`backup/auth.sql` and `backup/data.sql`. The browser app still needs something that speaks the Supabase API
+(self-hosted Supabase is the direct route); a plain Postgres alone runs the database and the security test, not the site.
+
 ## Backups and monitoring
 * **Database backups.** Supabase keeps daily backups on the free tier for 7 days (Project → Database → Backups; paid
   plans add point-in-time recovery). Once a week, also download a logical dump: Database → Backups → Download, or
@@ -323,6 +374,13 @@ settings, with the person and the old and new values. Filter by table or person;
 | "You do not have permission to publish prices" | The team role lacks `pricing:approve`; tick it under Settings → Roles & permissions. |
 | "Packed … is more than 10 % away from the ordered …" | The weighed quantity is outside the product's tolerance: raise it under Products → Edit, or split the difference with the customer. |
 | Customer says the cart price differs from the catalogue | Both come from `my_price_list()`; reload the page — a price list changed while they were browsing. |
+| Driver's screen asks for a delivery code and the customer does not have it | The code is made when the trip is **dispatched**. The customer sees it in their app: Orders → the order (card and detail) while it is *Out for delivery*. It is also sent by SMS once an SMS provider is set (Settings → Notifications). Staff with Orders: View see it on the order too and can read it out to the customer on the phone. The driver's app never receives the code (migration 029): the driver types what the customer says. An order assigned without a trip has no code: the driver leaves the field empty. |
+| A picker or dispatcher sees no drivers in the dropdown, or no dropdown | The role lacks **Fulfilment → Assign drivers** (Settings → Roles). The list no longer depends on the Team screen. |
+| "Choose a team role" when turning a customer login into staff | On Team, pick *admin* in the App column, then a team role in the next column, then Save. |
+| An invited person never gets the email, or typed the wrong address | Team → **Change email** (super admin) sets a working address without any email; then Customers → Access (customers) or a fresh invite. Gmail rejecting everything from the sending domain is a domain-reputation problem: see deployment.md, section 2. |
+| "Orders for … are on hold" when ordering, or "… cannot go out: deliveries to … are on hold" when dispatching | A super admin put that location on a delivery hold. Customers → Account → the outlet → Change / release. |
+| Knowledge Base says "not available" or "Sign in…" | The files under `/appatlas/` are served only to a signed-in role with Knowledge Base: View. Sign in again (the session expired) or ask a super admin for the tick. |
+| Customers get no SMS / email about orders or dues | Nothing sends until an SMS / email provider is set **and** a scheduler calls `send-notifications` every 5 minutes (deployment.md, section 7). Settings → Notifications → Check queue shows both. |
 | "Invalid login credentials" | Wrong password. |
 | "Your email is not confirmed yet" | The confirmation email was not used: the customer resends it from that page, or staff open Customers → **Access** (confirm, link or temporary password). |
 | Access says "The email service is rate-limited" | Supabase's built-in mailer allows a few emails an hour. Use Confirm email or Password link now; set up custom SMTP for good. |

@@ -9,7 +9,7 @@
 import { html, mount, $, on, formatINR, reportError, toast, withBusy } from '../../core/ui.js';
 import { requireRole } from '../../core/auth.js';
 import { renderShell, startRouter } from '../../core/shell.js';
-import { listProducts, listCategories, placeOrder, getMyOrderTerms, getCompanySettings, getMyPriceList } from '../../core/api.js';
+import { listProducts, listCategories, placeOrder, getMyOrderTerms, getCompanySettings, getMyPriceList, listOutlets } from '../../core/api.js';
 import { applyPriceList } from '../../core/catalogue.js';
 import { renderProduct } from './product.js';
 import { renderCatalogue } from './catalogue.js';
@@ -64,6 +64,8 @@ async function start() {
     // The customer's price list (city / sector) replaces the published price; the cart and
     // place_order then agree, because place_order charges customer_price() too.
     state.products = applyPriceList(state.products, myPrices);
+    // Locations on a delivery hold (migration 028); RLS returns this account's outlets only.
+    state.holds = (await listOutlets().catch(() => [])).filter((o) => o.hold_orders || o.hold_dispatch);
     state.byId = Object.fromEntries(state.products.map((p) => [p.id, p]));
     // Approvals (migration 020): the tab shows only for accounts that hold orders, with a count for approvers.
     const nav = document.querySelector('[data-href="#approvals"]');
@@ -78,6 +80,7 @@ async function start() {
     if (status !== 'approved') return html`<div class="banner warn">Your account is awaiting approval. You can browse the catalogue now and order as soon as we approve you.${state.me.restaurant?.fssai_doc_path ? '' : html` Uploading your FSSAI licence under <a href="#account">Account → Documents</a> speeds this up.`}</div>`;
     if (state.terms && state.terms.sector_active === false) return html`<div class="banner warn">We are not taking orders from ${state.terms.sector_name ?? 'your sector'} yet. You can browse the catalogue; we will let you know when ordering opens.</div>`;
     if (state.terms && !state.terms.delivers) return html`<div class="banner warn">We do not deliver to your pin code yet. Update it under <a href="#account">Account</a> or contact us.</div>`;
+    if (state.holds?.length) return html`<div class="banner warn">${state.holds.map((o) => html`<div data-hold-banner>${o.hold_orders && o.hold_dispatch ? 'Orders and deliveries' : o.hold_orders ? 'New orders' : 'Deliveries'} for <strong>${o.name}</strong> are on hold: ${o.hold_reason ?? ''}. Please contact us.</div>`)}</div>`;
     if (state.terms && Number(state.terms.overdue) > 0) return html`<div class="banner warn">You have overdue invoices of ${formatINR(state.terms.overdue)}. See <a href="#payments">Payments</a> to settle them.</div>`;
     return '';
   }

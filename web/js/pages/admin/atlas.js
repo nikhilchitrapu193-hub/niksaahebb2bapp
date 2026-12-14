@@ -16,7 +16,7 @@
 // =============================================================================
 
 import { html, mount } from '../../core/ui.js';
-import { getAtlasData } from '../../core/api.js';
+import { getAtlasData, getAtlasPageUrl } from '../../core/api.js';
 
 /**
  * Render the AppAtlas viewer.
@@ -35,8 +35,9 @@ export async function renderAtlas(container, me) {
   `);
 
   let meta;
+  let pageUrl;
   try {
-    meta = await getAtlasData();
+    [meta, pageUrl] = await Promise.all([getAtlasData(), getAtlasPageUrl()]);
   } catch (err) {
     mount(container, html`
       <div class="page-header">
@@ -44,7 +45,7 @@ export async function renderAtlas(container, me) {
         <p class="lead">The live codebase — every screen, function and database table, explained.</p>
       </div>
       <div class="card">
-        <strong>Atlas not built yet</strong>
+        <strong>Knowledge Base not available</strong>
         <p class="small muted">Run <code>npm run atlas</code> from the project root to generate it, then refresh this page.</p>
         <p class="small muted">${err.message}</p>
       </div>
@@ -86,7 +87,7 @@ export async function renderAtlas(container, me) {
     <div class="card" style="padding:0;overflow:hidden;border-radius:var(--r-lg)">
       <iframe
         id="atlas-frame"
-        src="/appatlas/out/index.html"
+        src="${pageUrl}"
         title="AppAtlas Knowledge Base"
         style="width:100%;height:calc(100vh - 260px);min-height:600px;border:none;display:block;"
         sandbox="allow-scripts allow-same-origin allow-popups allow-downloads"

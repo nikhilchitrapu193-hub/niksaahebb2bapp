@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 308
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering +), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 326
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -259,7 +259,7 @@ begin
   perform public.assign_delivery((v_o1 ->> 'id')::uuid, v_del);
   perform public.set_order_status((v_o1 ->> 'id')::uuid, 'out_for_delivery');
   begin
-    perform public.admin_set_user_role(v_admin, 'delivery', true);
+    perform public.admin_set_team_member(v_admin, 'delivery', true, 'driver');
     v_res := v_res || jsonb_build_array('FAIL T12f admin demoted self');
   exception when others then
     v_res := v_res || jsonb_build_array('PASS T12f admin cannot demote themselves');
@@ -1167,12 +1167,16 @@ begin
   insert into public.vehicles (city_id, registration, label) values (v_city, 'AP39-TRIP', 'Tempo') returning id into v_veh;
   v_trip := public.create_trip(v_drv2, v_veh, v_ddate, 'morning', array[(v_oc ->> 'id')::uuid], 'morning run');
   v_json := public.dispatch_trip((v_trip ->> 'id')::uuid);
-  select status, pod_otp into v_txt, v_otp from public.orders where id = (v_oc ->> 'id')::uuid;
+  select status into v_txt from public.orders where id = (v_oc ->> 'id')::uuid;
+  select code into v_otp from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid;
   v_res := v_res || jsonb_build_array(case when (v_json ->> 'dispatched')::int = 1 and v_txt = 'out_for_delivery' and v_otp is not null
     then 'PASS T51a ' || (v_trip ->> 'trip_number') || ' dispatched: order out for delivery with a POD OTP' else 'FAIL T51a ' || v_txt || '/' || coalesce(v_otp, 'no otp') end);
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub', v_drv2, 'role', 'authenticated')::text, true);
   set local role authenticated;
+  select count(*) into v_n from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid;
+  v_res := v_res || jsonb_build_array(case when v_n = 0 and (select count(*) from public.orders where id = (v_oc ->> 'id')::uuid) = 1
+    then 'PASS T71a the driver sees the assigned order but cannot read its delivery code (029)' else 'FAIL T71a the driver read the code' end);
   begin
     perform public.complete_delivery((v_oc ->> 'id')::uuid, '0000', null, 'x');
     v_res := v_res || jsonb_build_array('FAIL T51b wrong OTP accepted');
@@ -1191,6 +1195,16 @@ begin
   v_res := v_res || jsonb_build_array(case when v_txt = 'delivered/paid' then 'PASS T51d the order is delivered and the COD order is paid' else 'FAIL T51d ' || v_txt end);
   select amount into v_num from public.driver_cash where order_id = (v_oc ->> 'id')::uuid;
   v_res := v_res || jsonb_build_array(case when v_num = 251 then 'PASS T51e the driver''s cash for the order is recorded (251)' else 'FAIL T51e cash ' || coalesce(v_num::text, 'none') end);
+  select count(*) into v_n from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid and code = v_otp;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_rc, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_res := v_res || jsonb_build_array(case when v_n = 1 and (select count(*) from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid and code = v_otp) = 1
+      and (select count(*) from public.order_delivery_codes) = 1
+    then 'PASS T71b order staff and the customer''s own account read the code; a customer sees only their own' else 'FAIL T71b' end);
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
   select count(*) into v_n from public.delivery_returns where order_id = (v_oc ->> 'id')::uuid and qty = 2;
   v_res := v_res || jsonb_build_array(case when v_n = 1 then 'PASS T51f the doorstep return is on record' else 'FAIL T51f return rows ' || v_n end);
   reset role;
@@ -1913,10 +1927,15 @@ begin
   v_res := v_res || jsonb_build_array(case when (select address || '|' || phone from public.outlets where restaurant_id = v_rcid and is_primary) = '9 Dock Rd, Gate 2|9000000010'
       and (select phone from public.restaurants where id = v_rcid) = '9000000010'
     then 'PASS T65b account ↔ primary outlet stay in sync both ways' else 'FAIL T65b' end);
-  -- Members: an invited outlet manager and an approver join v_rc's account through the sign-up trigger.
+  -- Members: a sign-up that names an account in its own metadata is NOT attached (026: anyone can send that);
+  -- the customer-users Edge Function writes the member rows with the service role.
   insert into auth.users (id, aud, role, email, email_confirmed_at, raw_user_meta_data, created_at, updated_at) values
     (v_mgr,  'authenticated', 'authenticated', 'mgr@test.local',  now(), jsonb_build_object('full_name', 'Mess Manager', 'customer_user_of', v_rcid, 'customer_role', 'outlet_manager'), now(), now()),
     (v_appr, 'authenticated', 'authenticated', 'appr@test.local', now(), jsonb_build_object('full_name', 'Approving Officer', 'customer_user_of', v_rcid, 'customer_role', 'approver'), now(), now());
+  v_res := v_res || jsonb_build_array(case when (select count(*) from public.customer_users where restaurant_id = v_rcid) = 1
+      and not exists (select 1 from public.customer_users where user_id in (v_mgr, v_appr))
+    then 'PASS T68a a sign-up cannot join a customer account by naming it in its metadata' else 'FAIL T68a metadata attached a member' end);
+  insert into public.customer_users (user_id, restaurant_id, role) values (v_mgr, v_rcid, 'outlet_manager'), (v_appr, v_rcid, 'approver');
   v_res := v_res || jsonb_build_array(case when (select count(*) from public.customer_users where restaurant_id = v_rcid) = 3
       and (select count(*) from public.restaurants where owner_id in (v_mgr, v_appr)) = 0
     then 'PASS T65c invited members join the account (owner + manager + approver), no new account is created' else 'FAIL T65c' end);
@@ -2135,6 +2154,172 @@ begin
     then 'PASS T67a a non-super-admin admin role cannot view knowledge_base by default'
     else 'FAIL T67a non-super-admin should not see knowledge_base by default' end);
   reset role;
+
+  -- T68 security hardening (migration 026). T68a sits with the members above.
+  v_res := v_res || jsonb_build_array(case when not has_function_privilege('authenticated', 'public.admin_set_user_role(uuid, public.user_role, boolean)', 'execute')
+      and not has_function_privilege('anon', 'public.admin_set_user_role(uuid, public.user_role, boolean)', 'execute')
+    then 'PASS T68b nobody can call the old role setter (it had no super-admin guard)' else 'FAIL T68b admin_set_user_role is callable' end);
+  v_res := v_res || jsonb_build_array(case when not has_function_privilege('anon', 'public.reset_test_data()', 'execute')
+      and not has_function_privilege('anon', 'public.record_trip_departure(uuid, text)', 'execute')
+      and not has_function_privilege('anon', 'public.support_channels_legacy()', 'execute')
+      and not has_table_privilege('anon', 'public.content_pages', 'insert, update, delete, truncate')
+      and not has_table_privilege('authenticated', 'public.orders', 'truncate')
+    then 'PASS T68c no leftover grants: anon cannot call staff functions or write pages; nobody can TRUNCATE through the API' else 'FAIL T68c a leftover grant remains' end);
+  perform set_config('request.jwt.claims', '{}', true);
+  set local role anon;
+  select count(*) into v_n from (select name, price, in_stock from public.products) x;
+  select count(*) into v_num from (select code, name, min_order_value from public.sectors) x;
+  begin
+    perform stock_qty from public.products limit 1;
+    v_txt := 'read stock_qty';
+  exception when insufficient_privilege then
+    begin
+      perform credit_limit from public.sectors limit 1;
+      v_txt := 'read credit_limit';
+    exception when insufficient_privilege then v_txt := 'ok';
+    end;
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'ok' and v_n > 0 and v_num > 0
+    then 'PASS T68d a visitor reads the public catalogue and sector names, not stock counts or credit terms' else 'FAIL T68d ' || v_txt || ' ' || v_n || ' ' || v_num end);
+  -- Photos: the uploader and fulfilment staff read a delivery photo; another driver does not.
+  declare
+    v_del2 uuid := gen_random_uuid();
+  begin
+    insert into auth.users (id, aud, role, email, email_confirmed_at, raw_user_meta_data, created_at, updated_at)
+    values (v_del2, 'authenticated', 'authenticated', 'del2@test.local', now(), '{}'::jsonb, now(), now());
+    update public.profiles set role = 'delivery', team_role = 'driver' where id = v_del2;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    insert into storage.objects (bucket_id, name, owner, owner_id) values ('delivery-pod', '2026-12-14/t68.jpg', v_del, v_del::text);
+    insert into storage.objects (bucket_id, name, owner, owner_id) values ('trip-photos', '2026-12-14/t68.jpg', v_del, v_del::text);
+    select count(*) into v_n from storage.objects where name = '2026-12-14/t68.jpg';
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_del2, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    select count(*) into v_num from storage.objects where name = '2026-12-14/t68.jpg';
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    v_res := v_res || jsonb_build_array(case when v_n = 2 and v_num = 0 and (select count(*) from storage.objects where name = '2026-12-14/t68.jpg') = 2
+      then 'PASS T68e a driver reads only the delivery and loading photos they uploaded; fulfilment staff read all' else 'FAIL T68e own ' || v_n || ' other driver ' || v_num end);
+    reset role;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    insert into storage.objects (bucket_id, name, owner, owner_id) values ('product-photos', 't68.jpg', v_pick, v_pick::text);
+    v_res := v_res || jsonb_build_array('FAIL T68f a picker uploaded a catalogue photo');
+  exception when insufficient_privilege then
+    v_res := v_res || jsonb_build_array('PASS T68f catalogue photos need products:edit, not just the admin role');
+  end;
+  reset role;
+
+  -- T69 operations fixes (migration 027) and the Knowledge Base permission (025).
+  declare
+    v_oid uuid;
+  begin
+    select id into v_oid from public.orders where status not in ('delivered', 'cancelled') limit 1;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    perform public.assign_delivery(v_oid, v_del);
+    select count(*) into v_n from public.list_drivers() where id = v_del;
+    reset role;
+    v_res := v_res || jsonb_build_array(case when v_oid is not null and v_n = 1 and (select assigned_to from public.orders where id = v_oid) = v_del
+      then 'PASS T69a a picker with fulfilment:assign lists the drivers and assigns one (no team:view needed)' else 'FAIL T69a' end);
+    delete from public.role_permissions where team_role = 'picker' and module = 'fulfilment' and action = 'assign';
+    perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    begin
+      perform public.assign_delivery(v_oid, null);
+      v_res := v_res || jsonb_build_array('FAIL T69b a picker without the tick assigned a driver');
+    exception when insufficient_privilege then
+      v_res := v_res || jsonb_build_array('PASS T69b unticking Fulfilment: Assign drivers stops the picker assigning');
+    end;
+    reset role;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.list_drivers();
+    v_res := v_res || jsonb_build_array('FAIL T69c a customer listed the drivers');
+  exception when insufficient_privilege then
+    v_res := v_res || jsonb_build_array('PASS T69c customers cannot list the drivers');
+  end;
+  reset role;
+  insert into public.role_permissions (team_role, module, action) values ('picker', 'knowledge_base', 'view');
+  perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_res := v_res || jsonb_build_array(case when public.has_permission('knowledge_base', 'view')
+    then 'PASS T67b a super admin can grant Knowledge Base: View to a team role' else 'FAIL T67b' end);
+  reset role;
+  -- T70 delivery hold per location (migration 028). v_rc's second outlet (v_out2, Officers Mess).
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.set_outlet_hold(v_out2, true, false, 'unpaid');
+    v_res := v_res || jsonb_build_array('FAIL T70a a city manager held a location');
+  exception when insufficient_privilege then
+    v_res := v_res || jsonb_build_array('PASS T70a only a super admin can hold deliveries to a location');
+  end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.set_outlet_hold(v_out2, true, true, '  ');
+    v_res := v_res || jsonb_build_array('FAIL T70b a hold was saved without a reason');
+  exception when others then
+    v_res := v_res || jsonb_build_array('PASS T70b a hold needs a reason');
+  end;
+  perform public.set_outlet_hold(v_out2, true, false, 'Invoice unpaid');
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_rc, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 10)), null, null, 'morning', 'cod', null, v_out2);
+    v_txt := 'placed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  begin
+    v_oj := public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 10)), null, null, 'morning', 'cod');
+  exception when others then v_oj := jsonb_build_object('error', sqlerrm);
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt like 'Orders for Officers Mess are on hold: Invoice unpaid%' and (v_oj ->> 'id') is not null
+    then 'PASS T70c a location on hold takes no new order; the account''s other outlet still orders' else 'FAIL T70c ' || v_txt || ' / ' || v_oj::text end);
+  -- Dispatch hold: an order already placed for the outlet cannot go out for delivery; released, it can.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.set_outlet_hold(v_out2, false, true, 'Invoice unpaid');
+  reset role;
+  declare
+    v_held uuid;
+  begin
+    select id into v_held from public.orders where outlet_id = v_out2 and status not in ('delivered', 'cancelled', 'out_for_delivery') limit 1;
+    begin
+      update public.orders set status = 'out_for_delivery' where id = v_held;
+      v_txt := 'went out';
+    exception when others then v_txt := sqlerrm;
+    end;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    perform public.set_outlet_hold(v_out2, false, false, null);
+    reset role;
+    update public.orders set status = 'out_for_delivery' where id = v_held;
+    v_res := v_res || jsonb_build_array(case when v_held is not null and v_txt like '%deliveries to Officers Mess are on hold%'
+        and (select status from public.orders where id = v_held) = 'out_for_delivery'
+        and (select hold_reason is null and hold_set_by is null from public.outlets where id = v_out2)
+      then 'PASS T70d a dispatch hold keeps the order in the warehouse; releasing it lets the order go' else 'FAIL T70d ' || coalesce(v_txt, 'no order') end);
+  end;
+  -- Last, because it empties the transactional tables.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.reset_test_data();
+  reset role;
+  v_res := v_res || jsonb_build_array(case when (select count(*) from public.orders) = 0 and (select count(*) from public.stock_movements) = 0
+      and (select coalesce(sum(qty), 0) from public.warehouse_stock) = 0 and (select coalesce(sum(stock_qty), 0) from public.products) = 0
+      and (select count(*) from public.audit_log) > 0
+    then 'PASS T69d reset_test_data finishes: orders and stock cleared, audit log kept' else 'FAIL T69d' end);
 
   -- Abort on purpose so no test data is ever saved. The message IS the report.
   raise exception E'SECURITY TEST REPORT (rolled back, no data kept)\n%', jsonb_pretty(v_res);

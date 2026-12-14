@@ -19,7 +19,7 @@
 import { html, mount, $, on, withBusy } from '../core/ui.js';
 import { signIn, signUpRestaurant, signUpStaff, requestPasswordReset, resendConfirmation, loadCurrentUser, homeFor, loginFor } from '../core/auth.js';
 import { currentPosition } from '../core/geo.js';
-import { claimFirstAdmin, listCities, listSectors } from '../core/api.js';
+import { claimFirstAdmin, listCities, listPublicSectors } from '../core/api.js';
 import { supabase } from '../core/supabase.js';
 import { ROLE_LABELS, webRoot } from '../core/config.js';
 
@@ -255,7 +255,7 @@ async function redirectHome() {
     // Lists are public; if they fail the form still works (the database falls back to the first city).
     // Two named rules (both under Settings): the sector is live (is_active, Settings → Launch)
     // and allows self sign-up (can_self_register, Settings → Sectors). The database applies the same two.
-    try { [cities, sectors] = await Promise.all([listCities(), listSectors().then((all) => all.filter((x) => x.is_active && x.can_self_register))]); } catch (error) { console.error(error); }
+    try { [cities, sectors] = await Promise.all([listCities(), listPublicSectors().then((all) => all.filter((x) => x.is_active && x.can_self_register))]); } catch (error) { console.error(error); }
   }
   render();
 })();

@@ -20,6 +20,7 @@ import { can } from '../../core/permissions.js';
 import { RECEIPT_METHODS, webRoot, config } from '../../core/config.js';
 import { fifoAllocate, agingTotals } from '../../core/receivables.js';
 import { downloadCsv } from '../../core/csv.js';
+import { whatsappHref } from '../../core/notify.js';
 
 /** Tab strip shared by the two payments screens. */
 export function paymentsTabs(active) {
@@ -35,6 +36,13 @@ function today() {
 function monthStart() { return `${today().slice(0, 7)}-01`; }
 
 // ---------- Receivables -------------------------------------------------------
+
+/** The pre-filled WhatsApp reminder for an overdue account. Staff read it and tap Send: nothing goes out by itself. */
+export function reminderText(row) {
+  return `${config.appName}: a reminder that ${formatINR(row.overdue)} is overdue on the account of ${row.name}`
+    + `${row.oldest_due ? ` (oldest due date ${formatDate(row.oldest_due)})` : ''}. Total outstanding: ${formatINR(row.outstanding)}. `
+    + 'Please arrange the payment or send the cheque. Thank you.';
+}
 
 export async function renderReceivables(container, me) {
   let search = '';
@@ -68,7 +76,7 @@ export async function renderReceivables(container, me) {
             <td class="right bucket ${Number(r.d90_plus) > 0 ? 'overdue' : ''}">${formatINR(r.d90_plus)}</td>
             <td class="right num">${Number(r.unapplied_credit) > 0 ? formatINR(r.unapplied_credit) : html`<span class="muted">—</span>`}</td>
             <td class="right num">${r.credit_limit == null ? html`<span class="muted">none</span>` : formatINR(r.credit_limit)}</td>
-            <td class="right"><button class="btn small" data-open="${r.restaurant_id}">Open</button></td></tr>`)}
+            <td class="right nowrap">${Number(r.overdue) > 0 && whatsappHref(r.phone) ? html`<a class="btn small" data-remind target="_blank" rel="noopener" href="${whatsappHref(r.phone, reminderText(r))}">Remind on WhatsApp</a> ` : ''}<button class="btn small" data-open="${r.restaurant_id}">Open</button></td></tr>`)}
         </tbody>
         ${shown.length ? html`<tfoot><tr><td><strong>Total</strong></td><td class="right money">${formatINR(t.outstanding)}</td><td class="right num">${formatINR(t.current_due)}</td>
           <td class="right num">${formatINR(t.d1_30)}</td><td class="right num">${formatINR(t.d31_60)}</td><td class="right num">${formatINR(t.d61_90)}</td><td class="right num">${formatINR(t.d90_plus)}</td>
@@ -80,7 +88,10 @@ export async function renderReceivables(container, me) {
   }
 
   // The Open button and the row itself both open the account (closest() picks the button when it was clicked).
-  on(container, 'click', '[data-open], [data-customer]', (_e, el) => customerDrawer(el.dataset.open ?? el.dataset.customer, me, reload));
+  on(container, 'click', '[data-open], [data-customer]', (event, el) => {
+    if (event.target.closest('[data-remind]')) return;   // the WhatsApp link opens by itself
+    customerDrawer(el.dataset.open ?? el.dataset.customer, me, reload);
+  });
   on(container, 'click', '#new-receipt', async () => {
     try {
       const restaurants = (await listRestaurants()).filter((r) => r.status === 'approved');

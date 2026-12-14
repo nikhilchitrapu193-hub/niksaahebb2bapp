@@ -39,7 +39,7 @@ const TEAM_ROLES = [
 const PICKER = { id: 'u-pick', role: 'admin', team_role: 'picker', full_name: 'Pavan Picker', is_active: true };
 const PICKER_PERMISSIONS = [{ team_role: 'picker', module: 'orders', action: 'view' }, { team_role: 'picker', module: 'orders', action: 'edit' }];
 const RESTAURANT = { id: 'r1', owner_id: 'u-r', name: 'Spice Hut', status: 'approved', sector_code: 'restaurant', city_id: 'city-vz', warehouse_id: 'wh-1', pincode: '530001' };
-const ADMIN_RPC = { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [ADMIN] };
+const ADMIN_RPC = { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [ADMIN], list_drivers: () => [] };
 // Migration 009 fixtures: HSN codes, one global + one category rule, two benchmark sources, and
 // what price_board() returns for tomato (inputs + computed result, as the database builds it).
 const HSN = [{ code: '0702', description: 'Tomatoes, fresh', default_gst_rate: 0 }, { code: '0406', description: 'Paneer', default_gst_rate: 5 }];
@@ -237,7 +237,7 @@ test('admin: orders list opens detail and advances status via set_order_status',
     session: { user: { id: 'u-admin', email: 'a@x.com' } },
     profile: ADMIN,
     tables: { orders: [ORDER], order_status_history: [{ order_id: 'o1', to_status: 'placed', created_at: ORDER.created_at }] },
-    rpc: { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [], set_order_status: () => null },
+    rpc: { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [], list_drivers: () => [], set_order_status: () => null },
   });
   location.hash = '#orders';
   await importFresh('web/js/pages/admin/main.js');
@@ -269,7 +269,7 @@ test('admin: a delivered credit order offers "Record payment", pre-ticked to tha
     session: { user: { id: 'u-admin', email: 'a@x.com' } },
     profile: ADMIN,
     tables: { orders: [delivered], order_status_history: [] },
-    rpc: { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [],
+    rpc: { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [], list_drivers: () => [],
       customer_receivables: () => ({ name: 'Spice Hut', outstanding: 160, overdue: 0, unapplied_credit: 0, exposure: 160, credit_limit: null,
         open_items: [{ kind: 'order', id: 'o1', number: 'ORD-1001', item_date: '2026-10-06', due_date: '2026-10-13', amount: 160, allocated: 0, balance: 160, method: 'credit', days_overdue: 0 }], unapplied: [] }),
       record_payment: () => ({ receipt_number: 'RCT-1000', unallocated: 0 }) },
@@ -1241,7 +1241,7 @@ test('admin: build a trip from a confirmed order and dispatch it', async () => {
   const { document, location, fake } = setup({
     session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
     tables: { orders: [order], warehouses: [WAREHOUSE], vehicles: [{ id: 've1', city_id: 'city-vz', registration: 'AP39-1', is_active: true }] },
-    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, DRIVER], create_trip: () => ({ id: 't-new', trip_number: 'TRIP-1' }), dispatch_trip: () => ({ dispatched: 1 }) },
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, DRIVER], list_drivers: () => [DRIVER], create_trip: () => ({ id: 't-new', trip_number: 'TRIP-1' }), dispatch_trip: () => ({ dispatched: 1 }) },
   });
   location.hash = '#trips';
   await importFresh('web/js/pages/admin/main.js');
@@ -2188,12 +2188,15 @@ test('admin: Knowledge Base screen renders stat cards and iframe when the atlas 
   const atlasPayload = { meta: { generated: '2026-10-30T06:00:00.000Z', migrationsTotal: 25 }, health: { features: 42, answersFilled: 36, answersTotal: 60 } };
   // Stub globalThis.fetch so getAtlasData() resolves with the atlas payload.
   const origFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    if (String(url).includes('knowledge-graph.json')) return { ok: true, json: async () => atlasPayload };
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push({ url: String(url), authorization: options?.headers?.Authorization });
+    if (String(url).includes('knowledge-graph.json')) return { ok: true, status: 200, json: async () => atlasPayload };
+    if (String(url).includes('appatlas/out/index.html')) return { ok: true, status: 200, text: async () => '<!doctype html><title>Atlas</title>' };
     return origFetch ? origFetch(url) : { ok: false, status: 404, json: async () => ({}) };
   };
   try {
-    const { document, location } = setup({ session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ATLAS_SUPER_ADMIN,
+    const { document, location } = setup({ session: { access_token: 'tok-1', user: { id: 'u-admin', email: 'a@x.com' } }, profile: ATLAS_SUPER_ADMIN,
       tables: { role_permissions: ATLAS_PERMS }, rpc: ADMIN_RPC });
     location.hash = '#atlas';
     await importFresh('web/js/pages/admin/main.js');
@@ -2204,7 +2207,11 @@ test('admin: Knowledge Base screen renders stat cards and iframe when the atlas 
     // Iframe present and pointing at the atlas
     const iframe = document.querySelector('#atlas-frame');
     assert.ok(iframe, 'atlas iframe rendered');
-    assert.match(iframe.getAttribute('src'), /appatlas\/out\/index\.html/);
+    // The host serves /appatlas/ only to a session token with knowledge_base:view, so both files are
+    // fetched with the token and the page is handed to the iframe as a blob: URL.
+    assert.match(iframe.getAttribute('src'), /^blob:/);
+    assert.ok(sent.filter((r) => r.url.includes('/appatlas/out/')).every((r) => r.authorization === 'Bearer tok-1'), 'the session token is sent');
+    assert.equal(sent.filter((r) => r.url.includes('/appatlas/out/')).length, 2);
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -2237,4 +2244,212 @@ test('admin: Knowledge Base nav link is hidden for roles without knowledge_base:
   await waitFor(() => document.querySelector('nav'));
   const navLinks = [...document.querySelectorAll('nav a')].map((a) => a.getAttribute('href'));
   assert.ok(!navLinks.includes('#atlas'), 'Knowledge Base not in nav for restricted roles');
+});
+
+// =============================================================================
+// Migration 027 (operations fixes): delivery code for the customer, fulfilment:assign,
+// list_drivers, change email (user-email Edge Function)
+// =============================================================================
+
+test('restaurant: an order that is out for delivery shows the delivery code on the card and in the detail', async () => {
+  const order = { ...ORDER, id: 'dc1', order_number: 'ORD-3001', status: 'out_for_delivery', order_delivery_codes: { code: '4821' }, restaurant_id: 'r1' };
+  const { document, location } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    tables: { products: PRODUCTS, restaurants: [RESTAURANT], orders: [order, { ...ORDER, id: 'dc2', order_number: 'ORD-3002', order_delivery_codes: null }] },
+    rpc: { my_order_terms: () => ({ delivers: true }), my_price_list: () => [], get_order_history: () => [] },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/restaurant/main.js');
+  const card = await waitFor(() => document.querySelector('[data-order="dc1"]'));
+  assert.match(card.textContent, /Delivery code for the driver: 4821/);
+  assert.doesNotMatch(document.querySelector('[data-order="dc2"]').textContent, /Delivery code/, 'no code before dispatch');
+  card.click();
+  const code = await waitFor(() => document.querySelector('[data-delivery-code]'));
+  assert.equal(code.textContent, '4821');
+});
+
+test('admin: a picker with fulfilment:assign gets the driver dropdown from list_drivers (no team:view needed)', async () => {
+  const confirmed = { ...ORDER, status: 'confirmed' };
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-pick', email: 'p@x.com' } }, profile: PICKER,
+    tables: { orders: [confirmed], order_status_history: [], role_permissions: [...PICKER_PERMISSIONS, { team_role: 'picker', module: 'fulfilment', action: 'assign' }] },
+    rpc: { ...ADMIN_RPC, admin_list_users: () => { throw new Error('a picker may not list the team'); }, list_drivers: () => [DRIVER], assign_delivery: () => null },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  const select = await waitFor(() => document.querySelector('#driver'));
+  assert.ok([...select.options].some((o) => o.textContent === 'Dev Driver'));
+  select.value = 'u-d';
+  select.onchange();
+  await waitFor(() => fake.calls.some((c) => c.name === 'assign_delivery'));
+});
+
+test('admin: without fulfilment:assign the order detail offers no driver dropdown', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-pick', email: 'p@x.com' } }, profile: PICKER,
+    tables: { orders: [{ ...ORDER, status: 'confirmed' }], order_status_history: [] },
+    rpc: { ...ADMIN_RPC, list_drivers: () => { throw new Error('not asked for'); } },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  await waitFor(() => document.querySelector('[data-next], [data-cancel]'));
+  assert.equal(document.querySelector('#driver'), null);
+});
+
+test('admin: Roles shows "Assign drivers" for Fulfilment only', async () => {
+  const { document, location } = setup({ session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN, rpc: ADMIN_RPC });
+  location.hash = '#roles';
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('.matrix'));
+  assert.ok(document.querySelector('[data-module="fulfilment"][data-action="assign"]'));
+  assert.equal(document.querySelectorAll('[data-action="assign"]').length, 1);
+});
+
+test('admin: a super admin changes a login\'s email through user-login; a customer turned into staff is saved with a team role', async () => {
+  const customer = { id: 'u-c', role: 'restaurant', team_role: null, full_name: 'Casey', email: 'old@x.com', is_active: true, created_at: '2026-10-01T00:00:00Z' };
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, customer], 'user-login': (b) => ({ ok: true, email: b.email }), admin_set_team_member: () => null },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const row = await waitFor(() => document.querySelector('tr[data-row="u-c"]'));
+  const Event = document.defaultView.Event;
+
+  row.querySelector('[data-email]').click();
+  const form = await waitFor(() => document.querySelector('#email-form'));
+  form.querySelector('[name=email]').value = 'new@x.com';
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'user-login'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'user-login').body, { action: 'set_email', user_id: 'u-c', email: 'new@x.com' });
+
+  const fresh = await waitFor(() => document.querySelector('tr[data-row="u-c"] [data-save]'));
+  const tr = fresh.closest('tr');
+  assert.equal(tr.querySelector('[data-team-role]').disabled, true, 'a customer has no team role');
+  tr.querySelector('[data-role]').value = 'admin';
+  tr.querySelector('[data-role]').dispatchEvent(new Event('change', { bubbles: true }));
+  assert.equal(tr.querySelector('[data-team-role]').disabled, false);
+  tr.querySelector('[data-team-role]').value = 'picker';
+  fresh.click();
+  await waitFor(() => fake.calls.some((c) => c.name === 'admin_set_team_member'));
+  assert.equal(fake.calls.find((c) => c.name === 'admin_set_team_member').args.p_team_role, 'picker');
+});
+
+
+// =============================================================================
+// Migration 028 and the login tools: delivery hold per outlet, set password, add staff with a password,
+// WhatsApp reminder link, the /appatlas/ guard (functions/appatlas/_middleware.js)
+// =============================================================================
+
+test('admin: a super admin sets a password through user-login; adding staff with a password sends no invite email', async () => {
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, { ...PICKER, email: 'p@x.com', created_at: '2026-10-01T00:00:00Z' }],
+      'user-login': () => ({ ok: true }), 'invite-staff': () => ({ ok: true, emailed: false }) },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const Event = document.defaultView.Event;
+  const row = await waitFor(() => document.querySelector('tr[data-row="u-pick"]'));
+  row.querySelector('[data-password]').click();
+  const form = await waitFor(() => document.querySelector('#password-form'));
+  form.querySelector('[name=password]').value = 'short';
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  assert.match(document.querySelector('#password-error').textContent, /8 characters/);
+  form.querySelector('[name=password]').value = 'Mango-2026';
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'user-login'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'user-login').body, { action: 'set_password', user_id: 'u-pick', password: 'Mango-2026' });
+
+  const invite = document.querySelector('#invite-form');
+  invite.querySelector('[name=email]').value = 'new@x.com';
+  invite.querySelector('[name=password]').value = 'Guava-2026';
+  invite.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'invite-staff'));
+  assert.equal(fake.calls.find((c) => c.name === 'invite-staff').body.password, 'Guava-2026');
+});
+
+test('admin: Customers → Account shows a delivery hold and a super admin can hold a location (set_outlet_hold)', async () => {
+  const outlets = [{ id: 'out1', restaurant_id: 'r1', name: 'Main kitchen', address: '12 MG Road', city_id: 'city-vz', pincode: '530001', warehouse_id: 'wh-1', default_slot: 'morning', is_primary: true, is_active: true, hold_orders: false, hold_dispatch: true, hold_reason: 'ORD-1001 unpaid' }];
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { restaurants: [RESTAURANT], outlets },
+    rpc: { ...ADMIN_RPC, customer_users_of: () => [], admin_customer_logins: () => [], admin_outstanding_balances: () => [], set_outlet_hold: () => null },
+  });
+  location.hash = '#customers';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-account="r1"]'))).click();
+  const hold = await waitFor(() => document.querySelector('[data-hold="out1"]'));
+  assert.match(hold.closest('td').textContent, /No dispatch/);
+  assert.match(hold.closest('td').textContent, /ORD-1001 unpaid/);
+  hold.click();
+  const form = await waitFor(() => document.querySelector('#hold-form'));
+  assert.equal(form.elements.holdDispatch.checked, true);
+  form.elements.holdOrders.checked = true;
+  form.dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'set_outlet_hold'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'set_outlet_hold').args,
+    { p_outlet_id: 'out1', p_hold_orders: true, p_hold_dispatch: true, p_reason: 'ORD-1001 unpaid' });
+});
+
+test('restaurant: a location on a delivery hold shows a banner with the reason', async () => {
+  const { document } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    tables: { products: PRODUCTS, restaurants: [RESTAURANT], orders: [],
+      outlets: [{ id: 'out1', restaurant_id: 'r1', name: 'Officers Mess', is_primary: true, is_active: true, hold_orders: true, hold_dispatch: false, hold_reason: 'Cheque pending' }] },
+    rpc: { my_order_terms: () => ({ ...TERMS }), my_price_list: () => [] },
+  });
+  await importFresh('web/js/pages/restaurant/main.js');
+  const banner = await waitFor(() => document.querySelector('[data-hold-banner]'));
+  assert.match(banner.textContent, /New orders for Officers Mess are on hold: Cheque pending/);
+});
+
+test('admin: Payments offers a pre-filled WhatsApp reminder for an overdue account with a phone number', async () => {
+  const { reminderText } = await import('../web/js/pages/admin/payments.js');
+  const text = reminderText({ name: 'Spice Hut', overdue: 1200, outstanding: 1500, oldest_due: '2026-12-01' });
+  assert.match(text, /Fresh Supply: a reminder that .*1,200.* is overdue on the account of Spice Hut/);
+  assert.match(text, /Total outstanding: .*1,500/);
+});
+
+test('appatlas guard: /appatlas/ is served only to a session with knowledge_base:view', async () => {
+  const { onRequest, mayViewAtlas } = await import('../functions/appatlas/_middleware.js');
+  const seen = [];
+  const supabase = (answer, ok = true) => async (url, options) => { seen.push({ url, options }); return { ok, json: async () => answer }; };
+  assert.equal(await mayViewAtlas('tok', supabase(true)), true);
+  assert.equal(await mayViewAtlas('tok', supabase(false)), false);
+  assert.equal(await mayViewAtlas('bad', supabase({ message: 'JWT expired' }, false)), false);
+  assert.match(seen[0].url, /\/rest\/v1\/rpc\/has_permission$/);
+  assert.equal(seen[0].options.headers.Authorization, 'Bearer tok');
+  assert.deepEqual(JSON.parse(seen[0].options.body), { p_module: 'knowledge_base', p_action: 'view' });
+
+  const next = async () => new Response('secret docs', { status: 200 });
+  const noToken = await onRequest({ request: new Request('https://x.test/appatlas/out/index.html'), next });
+  assert.equal(noToken.status, 401);
+  assert.doesNotMatch(await noToken.text(), /secret docs/);
+
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = supabase(false);
+    const denied = await onRequest({ request: new Request('https://x.test/appatlas/out/knowledge-graph.json', { headers: { Authorization: 'Bearer tok' } }), next });
+    assert.equal(denied.status, 403);
+    globalThis.fetch = supabase(true);
+    const allowed = await onRequest({ request: new Request('https://x.test/appatlas/out/index.html', { headers: { Authorization: 'Bearer tok' } }), next });
+    assert.equal(allowed.status, 200);
+    assert.equal(await allowed.text(), 'secret docs');
+    assert.equal(allowed.headers.get('Cache-Control'), 'private, no-store');
+  } finally { globalThis.fetch = origFetch; }
+});
+
+test('admin: order staff see the delivery code of an order that is out for delivery (to read out to the customer)', async () => {
+  const out = { ...ORDER, status: 'out_for_delivery', order_delivery_codes: [{ code: '7310' }] };
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { orders: [out], order_status_history: [] }, rpc: ADMIN_RPC,
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  assert.equal((await waitFor(() => document.querySelector('[data-delivery-code]'))).textContent, '7310');
 });

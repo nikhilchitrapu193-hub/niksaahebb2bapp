@@ -37,6 +37,17 @@ export async function listProducts() {
   return unwrap(await supabase.from('products').select('*, categories(name)').order('name'));
 }
 
+// What a visitor who is not signed in may read (column grants to anon, migration 026).
+// Asking for any other column, or '*', is refused by the database: keep these lists
+// and the grants in the migration the same.
+const PUBLIC_PRODUCT_COLUMNS = 'id, sku, name, description, brand, category_id, parent_product_id, variant_label, unit, pack_size, pack_unit, price, market_price, benchmark_label, gst_rate, hsn_code, min_order_qty, in_stock, is_active, photo_path, grade, origin, veg_type, sold_by_weight, shelf_life_days, storage_note';
+const PUBLIC_SECTOR_COLUMNS = 'code, name, description, sort_order, is_active, can_self_register, min_order_value, delivery_fee_below_mov';
+
+/** The public catalogue (home page): active products, public columns only. */
+export async function listPublicProducts() {
+  return unwrap(await supabase.from('products').select(`${PUBLIC_PRODUCT_COLUMNS}, categories(name)`).order('name'));
+}
+
 export function photoUrl(path) {
   if (!path) return null;
   return supabase.storage.from(config.photoBucket).getPublicUrl(path).data.publicUrl;
@@ -44,7 +55,15 @@ export function photoUrl(path) {
 
 // ---------- Orders (restaurant + delivery + admin) ---------------------------
 
-const ORDER_SELECT = '*, order_items(*), outlets(name)';   // outlets: migration 020
+// outlets: migration 020. order_delivery_codes: migration 029 — RLS returns the code to the customer's own
+// account and to order staff only, so for a driver it is simply absent.
+const ORDER_SELECT = '*, order_items(*), outlets(name), order_delivery_codes(code)';
+
+/** The 4-digit delivery code of an order row loaded with ORDER_SELECT, or null (not dispatched yet, or not yours to see). */
+export function deliveryCode(order) {
+  const row = order?.order_delivery_codes;
+  return (Array.isArray(row) ? row[0]?.code : row?.code) ?? null;
+}
 
 /** Filters are optional: { status, cityId, sectorCode }. RLS limits rows to the caller's scope. */
 export async function listOrders({ status, cityId, sectorCode, approvalStatus } = {}) {
@@ -164,6 +183,11 @@ export async function checkPincode(pincode) {
 
 export async function listSectors() {
   return unwrap(await supabase.from('sectors').select('*').order('sort_order'));
+}
+
+/** Sectors for the home page and the sign-up form: no credit terms (migration 026). */
+export async function listPublicSectors() {
+  return unwrap(await supabase.from('sectors').select(PUBLIC_SECTOR_COLUMNS).order('sort_order'));
 }
 
 /** Only the editable terms; code and name are fixed. credit_limit '' / null = no limit (migration 015). */
@@ -418,9 +442,10 @@ export async function listUsers() {
  * Invite a new admin or delivery person by email (Edge Function invite-staff).
  * Supabase emails them a link; they set a password on reset.html and sign in.
  */
-export async function inviteStaff({ email, role, fullName, teamRole }) {
+export async function inviteStaff({ email, role, fullName, teamRole, password }) {
   const { data, error } = await supabase.functions.invoke('invite-staff', {
-    body: { email, role, full_name: fullName, team_role: teamRole || null, redirect_to: `${webRoot}reset.html?role=${role}` },
+    // password (optional): create the login with it and send no email.
+    body: { email, role, full_name: fullName, team_role: teamRole || null, redirect_to: `${webRoot}reset.html?role=${role}`, password: password || undefined },
   });
   if (error) {
     // The function returns a readable message in the JSON body; surface it.
@@ -458,8 +483,26 @@ export async function customerAccess(action, restaurantId, { password } = {}) {
   return data;
 }
 
-export async function setUserRole(userId, role, isActive) {
-  unwrap(await supabase.rpc('admin_set_user_role', { p_user: userId, p_role: role, p_active: isActive }));
+/** Calls the user-login Edge Function (super admin only) and turns its error body into a message. */
+async function userLogin(body) {
+  const { data, error } = await supabase.functions.invoke('user-login', { body });
+  if (error) {
+    let message = error.message;
+    try { message = (await error.context?.json())?.error ?? message; } catch { /* keep default */ }
+    throw new Error(message);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+/** Super admin: change a login's email address. It is confirmed at once, so no email has to arrive. */
+export async function changeUserEmail(userId, email) {
+  return userLogin({ action: 'set_email', user_id: userId, email });
+}
+
+/** Super admin: set a login's password (at least 8 characters) to pass on by phone or WhatsApp. Also confirms the email. */
+export async function setUserPassword(userId, password) {
+  return userLogin({ action: 'set_password', user_id: userId, password });
 }
 
 /** Role, team role, scope and active flag in one call (Team screen). */
@@ -789,8 +832,9 @@ export async function billPhotoUrl(path, seconds = 600) {
 // ---------- Fulfilment & delivery (migration 012) ----------------------------
 
 /** Active delivery accounts, for assigning a driver to a trip. */
+/** Active drivers { id, full_name, phone } for whoever assigns or dispatches (list_drivers, migration 027: no team:view needed). */
 export async function listDrivers() {
-  return (await listUsers()).filter((u) => u.role === 'delivery' && u.is_active);
+  return unwrap(await supabase.rpc('list_drivers'));
 }
 
 export async function listVehicles(cityId) {
@@ -1279,6 +1323,13 @@ export async function listCustomerUsersOf(restaurantId) {
 }
 
 /** Owner or staff: change a member's role / outlet / active flag (any subset). */
+/** Super admin: hold or release deliveries to one outlet (set_outlet_hold, migration 028). A hold needs a reason. */
+export async function setOutletHold(outletId, { holdOrders, holdDispatch, reason }) {
+  unwrap(await supabase.rpc('set_outlet_hold', {
+    p_outlet_id: outletId, p_hold_orders: Boolean(holdOrders), p_hold_dispatch: Boolean(holdDispatch), p_reason: reason || null,
+  }));
+}
+
 export async function setCustomerUser(userId, { role, outletId, isActive } = {}) {
   unwrap(await supabase.rpc('set_customer_user', { p_user_id: userId, p_role: role ?? null, p_outlet_id: outletId ?? null, p_is_active: isActive ?? null }));
 }
@@ -1378,9 +1429,27 @@ export async function getMySpendReport({ from, to, groupBy = 'month' }) {
  * @returns {Promise<object>}
  */
 export async function getAtlasData() {
-  const res = await fetch('/appatlas/out/knowledge-graph.json');
+  return (await atlasFetch('knowledge-graph.json')).json();
+}
+
+/**
+ * The viewer page as a blob: URL for the iframe. An iframe cannot send the session token,
+ * and the host only serves /appatlas/ to a token with knowledge_base:view
+ * (functions/appatlas/_middleware.js), so the page is fetched here and handed over.
+ */
+export async function getAtlasPageUrl() {
+  const page = await (await atlasFetch('index.html')).text();
+  return URL.createObjectURL(new Blob([page], { type: 'text/html' }));
+}
+
+/** GET /appatlas/out/<file> with the caller's session token. */
+async function atlasFetch(file) {
+  const { data } = await supabase.auth.getSession();
+  const token = data?.session?.access_token;
+  const res = await fetch(`/appatlas/out/${file}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (res.status === 401 || res.status === 403) throw new Error((await res.json().catch(() => ({}))).error ?? 'You do not have access to the Knowledge Base.');
   if (!res.ok) throw new Error(`Atlas not built (${res.status}). Run: npm run atlas`);
-  return res.json();
+  return res;
 }
 
 // ---------- Super-admin reset ------------------------------------------------

@@ -123,7 +123,8 @@ function start() {
 
   // The delivery sheet: a required POD photo, the customer's 4-digit OTP, and any items
   // refused at the door. complete_delivery re-totals, takes the stock back and
-  // records COD cash. The order carries an OTP only if the trip was dispatched.
+  // records COD cash. The order has a code only if the trip was dispatched; this app never receives
+  // the code (migration 029): the driver types what the customer says and the database compares.
   function completeSheet(order) {
     if (!order) return;
     const lines = order.order_items.map((i) => ({ ...i, ret: 0 }));

@@ -126,7 +126,7 @@ export async function renderTrips(container, me) {
           <div class="form-grid">
             <label class="field"><span class="label">Delivery date</span><input class="input" name="date" type="date" value="${date}"></label>
             <label class="field"><span class="label">Slot</span><select class="select" name="slot"><option value="">Any</option>${Object.entries(DELIVERY_SLOTS).map(([k, v]) => html`<option value="${k}" ${k === slot ? 'selected' : ''}>${v.label}</option>`)}</select></label>
-            <label class="field"><span class="label">Driver</span><select class="select" name="driver" required><option value="">Choose a driver…</option>${drivers.map((d) => html`<option value="${d.id}">${d.full_name || d.email}</option>`)}</select></label>
+            <label class="field"><span class="label">Driver</span><select class="select" name="driver" required><option value="">Choose a driver…</option>${drivers.map((d) => html`<option value="${d.id}">${d.full_name || d.phone || 'Driver'}</option>`)}</select></label>
             <label class="field"><span class="label">Vehicle</span><select class="select" name="vehicle"><option value="">—</option>${vehicles.filter((v) => v.is_active).map((v) => html`<option value="${v.id}">${v.registration}${v.label ? ` · ${v.label}` : ''}</option>`)}</select></label>
           </div>
           <div class="card"><div class="table-wrap"><table class="table">

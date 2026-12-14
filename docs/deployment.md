@@ -31,11 +31,36 @@ Each migration is one file, applied once, never edited afterwards (AGENTS.md rul
   (`noreply@mail.app.supabase.io`) is for testing only — a few emails an hour, often filtered. Create a free account at
   Resend (3,000 emails / month) or Brevo (300 / day), verify your sending domain or address, and enter host, port,
   user, password and sender name here. Confirmation, password-reset and staff-invite emails then arrive reliably.
+* **Email limits and Gmail (14 Dec 2026).** The built-in sender is fixed at 2 emails an hour for the whole project and
+  cannot be raised. With custom SMTP the limit starts at 30 an hour; raise it under Authentication → Rate Limits. A
+  custom sender only helps if receivers trust its domain: mail sent as `@freshsupply.dpdns.org` (a free shared domain)
+  was rejected by Gmail as unsolicited (550 5.7.1), and its DKIM records were saved with the domain appended to the
+  target (corrected since: the records at DigitalPlat now end in `dkim.brevo.com.`). Add an SPF record too
+  (`TXT @ "v=spf1 include:spf.brevo.com ~all"`), then test with a non-Gmail address and read *Authentication-Results*
+  in the received message: `dkim=pass` and `dmarc=pass` are needed. If Gmail still refuses with all three passing, the
+  shared free domain's reputation is the cause and only a domain you own fixes it. Until then, do not depend on email:
+  switch *Confirm email* off, and use Team → Set password / Change email / add staff with a password, Customers → Access (confirm / password link / temporary
+  password) and WhatsApp to hand over links.
 * Free-tier note: projects pause after a week of inactivity. Keep it active or upgrade before launch.
 
 ## 3. Host the files (all free)
 Upload the contents of `web/` to any static host: Cloudflare Pages, Netlify, GitHub Pages, Vercel.
 Set the publish directory to `web` and leave the build command empty.
+
+### Knowledge Base files are private (14 Dec 2026)
+`functions/appatlas/_middleware.js` is a Cloudflare Pages Function: every request under `/appatlas/` must carry a
+Supabase session token whose role has Knowledge Base: View, checked by the database. For it to run, the Pages project's
+**root directory must be `/`** (the repository root, so Cloudflare finds `functions/`), with build output `dist`. Check
+after each deploy: open `https://<site>/appatlas/out/knowledge-graph.json` in a private window; it must answer
+`401 Sign in…`, not JSON. Other static hosts ignore the `functions/` folder: on those, do not publish `appatlas/out/`.
+Make the GitHub repository private too (Settings → General → Danger zone → Change visibility); the Cloudflare
+connection keeps working.
+
+### Domain and DNS
+The site uses `www.freshsupply.dpdns.org` by CNAME at DigitalPlat. To use the root address, Cloudflare security rules
+and Cloudflare-managed records, move the domain's DNS to Cloudflare: add the domain as a site in Cloudflare, then in
+DigitalPlat → DNS → *Use other nameservers* enter the two nameservers Cloudflare gives you (re-create the records
+there first: the `www` CNAME, the two Brevo DKIM CNAMEs, the `_dmarc` and `brevo-code` TXT records).
 
 ## 4. First admin
 Follow [runbook.md](runbook.md#bootstrap-the-first-admin).
@@ -83,7 +108,7 @@ description under Admin → Settings → Website. Submit the sitemap once in Goo
 ## Before real customers
 * Replace the sample prices (Admin → Products) with your real ones.
 * Configure a custom SMTP sender in Supabase (section 2) — or switch *Confirm email* off.
-* Edge Functions deployed: `invite-staff`, `customer-access`, `send-notifications`, `customer-users` (the last three are live on the project already), and when you have Razorpay keys, `razorpay-order` / `razorpay-webhook`.
+* Edge Functions deployed: `invite-staff`, `customer-access`, `send-notifications`, `customer-users`, `user-login` (change a login's email or set its password, super admin) (the last three are live on the project already), and when you have Razorpay keys, `razorpay-order` / `razorpay-webhook`.
 * A scheduler calling `send-notifications` every 5 minutes (section 7) and at least the SMS provider set, so customers hear about their orders.
 * Review Supabase **Advisors**; the `SECURITY DEFINER` warnings are intentional ([ADR 0002](adr/0002-no-custom-api-server.md)).
 * Do a full manual pass in a real browser (register → approve → order → assign → dispatch → deliver).

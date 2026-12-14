@@ -9,8 +9,8 @@
 
 import { html, mount, on, $, formatINR, formatQty, withBusy, formatDateTime, formatDate, statusBadge, openModal,
          confirmDialog, reportError, toast, STATUS_LABELS } from '../../core/ui.js';
-import { listOrders, getOrderHistory, setOrderStatus, assignDelivery, listUsers, listCities, listSectors, setPackedQuantities,
-         placeOrderFor, listRestaurants, listProducts } from '../../core/api.js';
+import { listOrders, getOrderHistory, setOrderStatus, assignDelivery, listDrivers, listCities, listSectors, setPackedQuantities,
+         placeOrderFor, listRestaurants, listProducts, deliveryCode } from '../../core/api.js';
 import { receiptDialog } from './payments.js';
 import { DELIVERY_SLOTS, PAYMENT_METHODS, webRoot } from '../../core/config.js';
 import { can } from '../../core/permissions.js';
@@ -28,7 +28,7 @@ const NEXT_STATUS = {
 export async function renderOrders(container, me) {
   const filter = { status: '', cityId: '', sectorCode: '', approvalStatus: '' };
   const [drivers, cities, sectors] = await Promise.all([
-    can(me, 'team', 'view') ? listUsers().then((u) => u.filter((x) => x.role === 'delivery' && x.is_active)) : Promise.resolve([]),
+    can(me, 'fulfilment', 'assign') ? listDrivers() : Promise.resolve([]),
     listCities(),
     listSectors(),
   ]);
@@ -180,6 +180,7 @@ async function showOrder(order, drivers, me, refresh) {
 
     mount(el, html`
       <div class="spread">${statusBadge(order.status)}<span class="muted small">${formatDateTime(order.created_at)}</span></div>
+      ${order.status === 'out_for_delivery' && deliveryCode(order) ? html`<div class="banner info" style="margin-top:var(--space-3)">Delivery code: <strong class="num" data-delivery-code>${deliveryCode(order)}</strong>. Read it out only to the customer; the driver must get it from them.</div>` : ''}
       ${order.approval_status === 'pending' ? html`<div class="banner warn" style="margin-top:var(--space-3)">Awaiting the customer's approval (their owner / approver signs off in their app). It can be cancelled but not confirmed until then.</div>` : ''}
       ${order.approval_status === 'rejected' ? html`<div class="banner info" style="margin-top:var(--space-3)">Rejected by the customer's approver.</div>` : ''}
       <dl class="kv" style="margin:var(--space-4) 0">
@@ -210,10 +211,10 @@ async function showOrder(order, drivers, me, refresh) {
       </table></div>
 
       ${packable ? html`<div class="row" style="justify-content:flex-end;margin-top:var(--space-2)"><span class="muted small">Weighed items may differ within their tolerance; other items may only be short.</span><button class="btn" data-save-packed>Save packed quantities</button></div>` : ''}
-      ${final || !canEdit ? '' : html`<label class="field" style="margin-top:var(--space-4)"><span class="label">Delivery driver</span>
+      ${final || !can(me, 'fulfilment', 'assign') ? '' : html`<label class="field" style="margin-top:var(--space-4)"><span class="label">Delivery driver</span>
         <select class="select" id="driver">
           <option value="">— Unassigned —</option>
-          ${drivers.map((d) => html`<option value="${d.id}" ${d.id === order.assigned_to ? 'selected' : ''}>${d.full_name || d.email}</option>`)}
+          ${drivers.map((d) => html`<option value="${d.id}" ${d.id === order.assigned_to ? 'selected' : ''}>${d.full_name || d.phone || 'Driver'}</option>`)}
         </select>
         ${drivers.length === 0 ? html`<span class="hint">No delivery staff yet. Add them in Team.</span>` : ''}</label>`}
 
