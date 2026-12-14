@@ -43,10 +43,35 @@ Logged-out visitors can browse the public catalogue, read the city and sector li
 | `sales` | Signs up and approves customers, sets their terms. |
 | `support` | Edits and cancels orders. |
 | `dispatcher` | Assigns drivers, dispatches. |
-| `picker` | Packs orders. |
+| `picker` | Packs orders. Can assign drivers while it holds **Fulfilment: Assign drivers** (below). |
 | `driver` | Delivery app only; no admin permissions. |
 
 The list lives in `team_roles`; add a role with a migration, then tick its boxes on Settings → Roles.
+
+## Who is responsible for what (day to day)
+
+| Role | Responsible for | Screens |
+|---|---|---|
+| Super admin (owner) | Launch switches, sectors and terms, roles and permissions, inviting and correcting staff logins (including **Change email**), company and website settings, the test reset | Settings, Team, Roles |
+| City manager | Everything operational in one city: approving customers, orders, stock, prices, receipts | Customers, Orders, Inventory, Pricing, Payments, Reports |
+| Warehouse manager | Receiving goods, counts and write-offs, packed orders leaving on time | Inventory, Orders, Fulfilment |
+| Procurement buyer | The buying list, rate cards, purchase orders, typing the morning mandi quotes | Procurement, Pricing (quotes) |
+| Pricing manager | Pricing rules, benchmarks, approving and publishing prices, price lists | Pricing |
+| Finance | Receipts, allocation, credit and debit notes, ageing, statements, driver cash settlement, chasing overdue accounts | Payments, Reports |
+| Sales | Signing up and approving customers, their terms, outlets and members | Customers |
+| Support | Tickets, order edits and cancellations, issues and credit decisions passed to finance | Orders, Tickets, Issues |
+| Dispatcher | Trips: vehicle, driver, loading photo check, dispatch (this creates each order's delivery code) | Fulfilment, Trips |
+| Picker | Picking and packing, packed weights; assigning a driver while there is no dispatcher | Orders, Fulfilment |
+| Logistics partner | A third party's view of fulfilment for its own city | Fulfilment |
+| Driver | Loading photo before leaving, delivery with photo and the customer's code, cash collected, returns | Delivery app |
+| Customer owner | Orders, outlets, members, approvals, payments, documents | Customer app |
+| Customer approver | Approving or rejecting held orders; may order | Customer app → Approvals |
+| Customer outlet manager | Ordering for one outlet (held for approval where the account needs it) | Customer app |
+
+**Assign drivers is its own tick (migration 027).** `fulfilment:assign` decides who sees the driver dropdown on an order
+and who may call `assign_delivery`. Every role that had `orders:edit` got it, so nothing changed on the day. When a
+dispatcher is hired, a super admin opens Settings → Roles, picks *Picker* and unticks **Fulfilment → Assign drivers**.
+The driver list itself comes from `list_drivers()` (name and phone), so it no longer needs `team:view`.
 
 ## The permission matrix
 

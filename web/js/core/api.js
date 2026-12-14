@@ -474,6 +474,21 @@ export async function customerAccess(action, restaurantId, { password } = {}) {
   return data;
 }
 
+/**
+ * Super admin only: change a login's email address (user-email Edge Function).
+ * The new address is confirmed at once, so no email has to arrive for it to work.
+ */
+export async function changeUserEmail(userId, email) {
+  const { data, error } = await supabase.functions.invoke('user-email', { body: { user_id: userId, email } });
+  if (error) {
+    let message = error.message;
+    try { message = (await error.context?.json())?.error ?? message; } catch { /* keep default */ }
+    throw new Error(message);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
 /** Role, team role, scope and active flag in one call (Team screen). */
 export async function setTeamMember(userId, { role, isActive, teamRole, cityId, warehouseId }) {
   unwrap(await supabase.rpc('admin_set_team_member', {
@@ -801,8 +816,9 @@ export async function billPhotoUrl(path, seconds = 600) {
 // ---------- Fulfilment & delivery (migration 012) ----------------------------
 
 /** Active delivery accounts, for assigning a driver to a trip. */
+/** Active drivers { id, full_name, phone } for whoever assigns or dispatches (list_drivers, migration 027: no team:view needed). */
 export async function listDrivers() {
-  return (await listUsers()).filter((u) => u.role === 'delivery' && u.is_active);
+  return unwrap(await supabase.rpc('list_drivers'));
 }
 
 export async function listVehicles(cityId) {

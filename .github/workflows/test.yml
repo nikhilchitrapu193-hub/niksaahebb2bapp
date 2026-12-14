@@ -1,0 +1,21 @@
+# Runs the same checks a developer runs before finishing (AGENTS.md rule 9), on every push and pull request,
+# so a change that forgets a screen, a fixture or an atlas annotation fails here and not in production.
+name: test
+on:
+  push:
+    branches: [main, preview]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run atlas:check

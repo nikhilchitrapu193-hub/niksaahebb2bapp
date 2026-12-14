@@ -294,4 +294,7 @@ export const ACTIONS = Object.freeze({
   edit:    'Create / edit',
   approve: 'Approve',
   export:  'Export',
+  assign:  'Assign drivers',
 });
+/** Actions that exist in some modules only (migration 027); an action not listed here applies to every module. */
+export const ACTION_MODULES = Object.freeze({ assign: ['fulfilment'] });

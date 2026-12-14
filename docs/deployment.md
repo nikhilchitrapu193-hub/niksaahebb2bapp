@@ -31,6 +31,13 @@ Each migration is one file, applied once, never edited afterwards (AGENTS.md rul
   (`noreply@mail.app.supabase.io`) is for testing only — a few emails an hour, often filtered. Create a free account at
   Resend (3,000 emails / month) or Brevo (300 / day), verify your sending domain or address, and enter host, port,
   user, password and sender name here. Confirmation, password-reset and staff-invite emails then arrive reliably.
+* **Email limits and Gmail (14 Dec 2026).** The built-in sender is fixed at 2 emails an hour for the whole project and
+  cannot be raised. With custom SMTP the limit starts at 30 an hour; raise it under Authentication → Rate Limits. A
+  custom sender only helps if receivers trust its domain: mail sent as `@freshsupply.dpdns.org` (a free shared domain)
+  was rejected by Gmail as unsolicited (550 5.7.1), and its DKIM records were saved with the domain appended to the
+  target. Send from a domain you own with SPF, DKIM and DMARC records in place. Until then, do not depend on email:
+  switch *Confirm email* off, and use Team → Change email, Customers → Access (confirm / password link / temporary
+  password) and WhatsApp to hand over links.
 * Free-tier note: projects pause after a week of inactivity. Keep it active or upgrade before launch.
 
 ## 3. Host the files (all free)
@@ -83,7 +90,7 @@ description under Admin → Settings → Website. Submit the sitemap once in Goo
 ## Before real customers
 * Replace the sample prices (Admin → Products) with your real ones.
 * Configure a custom SMTP sender in Supabase (section 2) — or switch *Confirm email* off.
-* Edge Functions deployed: `invite-staff`, `customer-access`, `send-notifications`, `customer-users` (the last three are live on the project already), and when you have Razorpay keys, `razorpay-order` / `razorpay-webhook`.
+* Edge Functions deployed: `invite-staff`, `customer-access`, `send-notifications`, `customer-users`, `user-email` (change a login's email, super admin) (the last three are live on the project already), and when you have Razorpay keys, `razorpay-order` / `razorpay-webhook`.
 * A scheduler calling `send-notifications` every 5 minutes (section 7) and at least the SMS provider set, so customers hear about their orders.
 * Review Supabase **Advisors**; the `SECURITY DEFINER` warnings are intentional ([ADR 0002](adr/0002-no-custom-api-server.md)).
 * Do a full manual pass in a real browser (register → approve → order → assign → dispatch → deliver).

@@ -18,6 +18,8 @@ Since migration 006, admin-app functions check a **permission** (`has_permission
 | `set_customer_status` | customers:approve (in scope) | `p_restaurant_id`, `p_status` (approved/suspended/pending) | – (refuses `approved` when the customer has no warehouse) |
 | `admin_list_users` | team:view | – | rows: id, email, role, team_role, city_id, warehouse_id, full_name, phone, is_active, restaurant_name, restaurant_status, created_at |
 | `admin_set_team_member` | team:edit (super admin to grant/remove super_admin) | `p_user`, `p_role`, `p_active`, `p_team_role`, `p_city_id`, `p_warehouse_id` | – |
+| `assign_delivery` | fulfilment:assign, order in scope (migration 027; was orders:edit) | `p_order_id`, `p_delivery_user` (null = unassign) | – |
+| `list_drivers` | fulfilment:assign, fulfilment:edit or team:view | – | rows: id, full_name, phone (active delivery logins) |
 | `admin_set_user_role` | nobody (EXECUTE revoked in migration 026: it had no super-admin guard) | – | Use `admin_set_team_member` |
 | `check_pincode` | anyone, even logged out | `p_pincode` | `{delivers, city, city_id, area}` |
 | `has_permission` | any signed-in | `p_module`, `p_action` | boolean |
@@ -196,6 +198,7 @@ payments, debit_notes, payment_allocations, notification_settings, support_ticke
 
 | Function | Who | Body | Does |
 |---|---|---|---|
+| `user-email` | super admin only (JWT checked server-side) | `{ user_id, email }` | Changes any login's email address and marks it confirmed (no email has to arrive); the password stays. Refuses an address another login uses. Audited (old and new address). Source: `supabase/functions/user-email/index.ts` |
 | `invite-staff` | admin with team:edit (JWT checked server-side) | `{ email, role: 'admin'\|'delivery', full_name, team_role, redirect_to }` | Sends a Supabase invite email and sets the new profile's role and team role (only a super admin may invite a super admin). Source: `supabase/functions/invite-staff/index.ts`. |
 | `customer-access` | admin with customers:approve, in scope (JWT checked server-side) | `{ action: 'confirm_email'\|'resend_confirmation'\|'password_link'\|'set_password', restaurant_id, password?, redirect_to? }` | Gets a stuck customer signing in: confirms the email, resends the confirmation, returns a one-time recovery `link`, or sets a temporary password (the last three also confirm). Writes an `audit_log` row per action. Source: `supabase/functions/customer-access/index.ts`. |
 | `razorpay-order` | approved customer (JWT checked) | `{ amount }` (rupees) | Creates a Razorpay order with the gateway secret and returns `{ order_id, amount, currency, key_id }` for the checkout. Needs secrets `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`. |

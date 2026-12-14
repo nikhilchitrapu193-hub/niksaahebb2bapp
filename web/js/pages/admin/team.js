@@ -9,8 +9,8 @@
 // Scope: a city or warehouse here limits WHICH rows the person sees.
 // =============================================================================
 
-import { html, mount, on, $, formatDate, reportError, toast, withBusy } from '../../core/ui.js';
-import { listUsers, setTeamMember, inviteStaff, listTeamRoles, listCities, listWarehouses } from '../../core/api.js';
+import { html, mount, on, $, formatDate, reportError, toast, withBusy, openModal } from '../../core/ui.js';
+import { listUsers, setTeamMember, inviteStaff, listTeamRoles, listCities, listWarehouses, changeUserEmail } from '../../core/api.js';
 import { can } from '../../core/permissions.js';
 
 const ROLES = ['admin', 'restaurant', 'delivery'];
@@ -47,11 +47,12 @@ export async function renderTeam(container, me) {
         const locked = self || !editable;
         const isStaff = u.role !== 'restaurant';
         return html`<tr data-row="${u.id}">
-          <td><strong>${u.full_name || u.email}</strong><div class="muted small">${u.email}${u.restaurant_name ? ` · ${u.restaurant_name}` : ''}</div></td>
+          <td><strong>${u.full_name || u.email}</strong><div class="muted small">${u.email}${u.restaurant_name ? ` · ${u.restaurant_name}` : ''}</div>
+            ${superAdmin ? html`<button class="btn small" data-email="${u.email}" style="margin-top:var(--space-1)">Change email</button>` : ''}</td>
           <td><select class="select small" data-role ${locked ? 'disabled' : ''} aria-label="App">
             ${ROLES.map((r) => html`<option value="${r}" ${r === u.role ? 'selected' : ''}>${r}</option>`)}</select></td>
-          <td>${isStaff ? html`<select class="select small" data-team-role ${locked || u.role === 'delivery' ? 'disabled' : ''} aria-label="Team role">
-            ${u.role === 'delivery' ? html`<option value="driver" selected>Driver</option>` : teamRoleOptions(u.team_role)}</select>` : html`<span class="muted small">Customer</span>`}</td>
+          <td><select class="select small" data-team-role ${locked || u.role !== 'admin' ? 'disabled' : ''} aria-label="Team role">
+            ${teamRoleOptions(u.team_role ?? 'support')}</select></td>
           <td>${isStaff ? html`<select class="select small" data-city ${locked ? 'disabled' : ''} aria-label="City scope">
             <option value="">All cities</option>${cities.map((c) => html`<option value="${c.id}" ${c.id === u.city_id ? 'selected' : ''}>${c.name}</option>`)}</select>` : ''}</td>
           <td>${isStaff ? html`<select class="select small" data-warehouse ${locked ? 'disabled' : ''} aria-label="Warehouse scope">
@@ -74,6 +75,35 @@ export async function renderTeam(container, me) {
     } catch (err) { error.textContent = err.message; }
   });
 
+  // The team role belongs to admin-app users only: a driver is always 'driver', a customer has none.
+  on(container, 'change', '[data-role]', (_e, select) => {
+    $('[data-team-role]', select.closest('tr')).disabled = select.value !== 'admin';
+  });
+
+  // Super admin: correct a mistyped or dead email address. No email has to arrive for it to work.
+  on(container, 'click', '[data-email]', (_e, button) => {
+    const userId = button.closest('tr').dataset.row;
+    const { el, close } = openModal(html`
+      <form id="email-form" novalidate>
+        <p class="muted small">Current: ${button.dataset.email}. The person signs in with the new address and the same password.</p>
+        <label class="field"><span class="label">New email</span><input class="input" name="email" type="email" required autocomplete="off"></label>
+        <p class="form-error" id="email-error" role="alert"></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Change email</button></div>
+      </form>`, { title: 'Change email address' });
+    on(el, 'submit', '#email-form', async (event, form) => {
+      event.preventDefault();
+      const error = $('#email-error', el);
+      error.textContent = '';
+      if (!form.checkValidity()) { error.textContent = 'Enter a valid email address.'; return; }
+      try {
+        await withBusy($('button[type="submit"]', form), () => changeUserEmail(userId, form.elements.email.value.trim()));
+        close();
+        toast('Email changed', 'success');
+        renderTeam(container, me);
+      } catch (err) { error.textContent = err.message; }
+    });
+  });
+
   on(container, 'click', '[data-save]', async (_e, button) => {
     const row = button.closest('tr');
     const role = $('[data-role]', row).value;
@@ -81,7 +111,7 @@ export async function renderTeam(container, me) {
       await withBusy(button, () => setTeamMember(row.dataset.row, {
         role,
         isActive: $('[data-active]', row).checked,
-        teamRole: role === 'restaurant' ? null : $('[data-team-role]', row)?.value,
+        teamRole: role === 'admin' ? $('[data-team-role]', row).value : role === 'delivery' ? 'driver' : null,
         cityId: $('[data-city]', row)?.value,
         warehouseId: $('[data-warehouse]', row)?.value,
       }));

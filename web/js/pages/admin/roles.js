@@ -9,7 +9,7 @@
 
 import { html, mount, on, reportError, toast } from '../../core/ui.js';
 import { listTeamRoles, listRolePermissions, setRolePermission } from '../../core/api.js';
-import { MODULES, ACTIONS } from '../../core/config.js';
+import { MODULES, ACTIONS, ACTION_MODULES } from '../../core/config.js';
 import { settingsTabs } from './settings.js';
 
 export async function renderRoles(container, me) {
@@ -36,6 +36,7 @@ export async function renderRoles(container, me) {
         <tbody>${Object.entries(MODULES).map(([module, m]) => html`<tr>
           <td><strong>${m.label}</strong></td>
           ${Object.keys(ACTIONS).map((action) => {
+            if (ACTION_MODULES[action] && !ACTION_MODULES[action].includes(module)) return html`<td></td>`;
             const on = role?.code === 'super_admin' || allowed.has(`${selected}:${module}:${action}`);
             return html`<td><input type="checkbox" data-module="${module}" data-action="${action}" ${on ? 'checked' : ''} ${editable && !fixed ? '' : 'disabled'} aria-label="${m.label}: ${ACTIONS[action]}"></td>`;
           })}</tr>`)}

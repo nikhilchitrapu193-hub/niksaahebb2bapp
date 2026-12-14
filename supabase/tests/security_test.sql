@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 314
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 320
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -2200,6 +2200,54 @@ begin
     v_res := v_res || jsonb_build_array('PASS T68f catalogue photos need products:edit, not just the admin role');
   end;
   reset role;
+
+  -- T69 operations fixes (migration 027) and the Knowledge Base permission (025).
+  declare
+    v_oid uuid;
+  begin
+    select id into v_oid from public.orders where status not in ('delivered', 'cancelled') limit 1;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    perform public.assign_delivery(v_oid, v_del);
+    select count(*) into v_n from public.list_drivers() where id = v_del;
+    reset role;
+    v_res := v_res || jsonb_build_array(case when v_oid is not null and v_n = 1 and (select assigned_to from public.orders where id = v_oid) = v_del
+      then 'PASS T69a a picker with fulfilment:assign lists the drivers and assigns one (no team:view needed)' else 'FAIL T69a' end);
+    delete from public.role_permissions where team_role = 'picker' and module = 'fulfilment' and action = 'assign';
+    perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    begin
+      perform public.assign_delivery(v_oid, null);
+      v_res := v_res || jsonb_build_array('FAIL T69b a picker without the tick assigned a driver');
+    exception when insufficient_privilege then
+      v_res := v_res || jsonb_build_array('PASS T69b unticking Fulfilment: Assign drivers stops the picker assigning');
+    end;
+    reset role;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.list_drivers();
+    v_res := v_res || jsonb_build_array('FAIL T69c a customer listed the drivers');
+  exception when insufficient_privilege then
+    v_res := v_res || jsonb_build_array('PASS T69c customers cannot list the drivers');
+  end;
+  reset role;
+  insert into public.role_permissions (team_role, module, action) values ('picker', 'knowledge_base', 'view');
+  perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_res := v_res || jsonb_build_array(case when public.has_permission('knowledge_base', 'view')
+    then 'PASS T67b a super admin can grant Knowledge Base: View to a team role' else 'FAIL T67b' end);
+  reset role;
+  -- Last, because it empties the transactional tables.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.reset_test_data();
+  reset role;
+  v_res := v_res || jsonb_build_array(case when (select count(*) from public.orders) = 0 and (select count(*) from public.stock_movements) = 0
+      and (select coalesce(sum(qty), 0) from public.warehouse_stock) = 0 and (select coalesce(sum(stock_qty), 0) from public.products) = 0
+      and (select count(*) from public.audit_log) > 0
+    then 'PASS T69d reset_test_data finishes: orders and stock cleared, audit log kept' else 'FAIL T69d' end);
 
   -- Abort on purpose so no test data is ever saved. The message IS the report.
   raise exception E'SECURITY TEST REPORT (rolled back, no data kept)\n%', jsonb_pretty(v_res);

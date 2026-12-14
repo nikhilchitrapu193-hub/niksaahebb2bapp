@@ -252,6 +252,26 @@ At sign-up and under Account the customer can tap **Use my location** while stan
 driver's **Open map pin** then goes to that spot instead of searching the typed address. Staff see *Map pin / Find on
 map* on Customers. A pin is optional; the address still prints on the challan.
 
+## A full copy for another server (offline / self-hosted)
+
+Everything the app needs lives in four places. Copy all four; one without the others is not a working system.
+
+| What | Where it is | How to copy |
+|---|---|---|
+| Schema, functions, policies | `supabase/migrations/*.sql` in this repo (the live log's `customer_organisation_v2` row is an empty marker: there is no SQL outside the repo) | Already in git. To double-check against live: `supabase db dump --linked -f backup/schema.sql` |
+| Data | The live database | `supabase db dump --linked --data-only --use-copy -f backup/data.sql` |
+| Logins (emails, password hashes) | `auth` schema | `supabase db dump --linked --data-only --schema auth -f backup/auth.sql` — keep this file private; it holds password hashes |
+| Files | Storage buckets `product-photos`, `purchase-bills`, `delivery-pod`, `customer-documents`, `trip-photos` | Dashboard → Storage → download each bucket, or `supabase storage cp -r ss:///<bucket> backup/storage/<bucket> --experimental` |
+
+Also write down (names only; the values are in your provider dashboards): the Edge Function secrets
+(`supabase secrets list`), the Auth settings (Site URL, Redirect URLs, SMTP, rate limits) and the pg_cron job
+(`publish-due-prices`, every 5 minutes). `supabase link --project-ref bzxygscjhvcwahwqgqin` once before the commands;
+they need Docker Desktop running and the database password.
+
+To restore on a plain Postgres 16: run `supabase/tests/local_postgres_stub.sql`, then every migration in order, then
+`backup/auth.sql` and `backup/data.sql`. The browser app still needs something that speaks the Supabase API
+(self-hosted Supabase is the direct route); a plain Postgres alone runs the database and the security test, not the site.
+
 ## Backups and monitoring
 * **Database backups.** Supabase keeps daily backups on the free tier for 7 days (Project → Database → Backups; paid
   plans add point-in-time recovery). Once a week, also download a logical dump: Database → Backups → Download, or
@@ -323,6 +343,11 @@ settings, with the person and the old and new values. Filter by table or person;
 | "You do not have permission to publish prices" | The team role lacks `pricing:approve`; tick it under Settings → Roles & permissions. |
 | "Packed … is more than 10 % away from the ordered …" | The weighed quantity is outside the product's tolerance: raise it under Products → Edit, or split the difference with the customer. |
 | Customer says the cart price differs from the catalogue | Both come from `my_price_list()`; reload the page — a price list changed while they were browsing. |
+| Driver's screen asks for a delivery code and the customer does not have it | The code is made when the trip is **dispatched**. The customer sees it in their app: Orders → the order (card and detail) while it is *Out for delivery*. It is also sent by SMS once an SMS provider is set (Settings → Notifications). An order assigned without a trip has no code: the driver leaves the field empty. |
+| A picker or dispatcher sees no drivers in the dropdown, or no dropdown | The role lacks **Fulfilment → Assign drivers** (Settings → Roles). The list no longer depends on the Team screen. |
+| "Choose a team role" when turning a customer login into staff | On Team, pick *admin* in the App column, then a team role in the next column, then Save. |
+| An invited person never gets the email, or typed the wrong address | Team → **Change email** (super admin) sets a working address without any email; then Customers → Access (customers) or a fresh invite. Gmail rejecting everything from the sending domain is a domain-reputation problem: see deployment.md, section 2. |
+| Customers get no SMS / email about orders or dues | Nothing sends until an SMS / email provider is set **and** a scheduler calls `send-notifications` every 5 minutes (deployment.md, section 7). Settings → Notifications → Check queue shows both. |
 | "Invalid login credentials" | Wrong password. |
 | "Your email is not confirmed yet" | The confirmation email was not used: the customer resends it from that page, or staff open Customers → **Access** (confirm, link or temporary password). |
 | Access says "The email service is rate-limited" | Supabase's built-in mailer allows a few emails an hour. Use Confirm email or Password link now; set up custom SMTP for good. |

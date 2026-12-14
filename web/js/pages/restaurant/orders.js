@@ -52,6 +52,7 @@ export async function renderOrders(container, state) {
           <div><strong>${o.order_number}</strong> <span class="muted small">· ${formatDateTime(o.created_at)}${outletName(o, state) ? html` · ${outletName(o, state)}` : ''}</span></div>
           <span>${approvalBadge(o)} ${statusBadge(o.status)}</span>
         </div>
+        ${o.status === 'out_for_delivery' && o.pod_otp ? html`<div class="small" style="margin-top:var(--space-2)">Delivery code for the driver: <strong class="num">${o.pod_otp}</strong></div>` : ''}
         <div class="spread small" style="margin-top:var(--space-2)">
           <span class="muted">${o.order_items.length} item${o.order_items.length === 1 ? '' : 's'} · ${DELIVERY_SLOTS[o.delivery_slot]?.label ?? ''} ${formatDate(o.delivery_date)} · ${PAYMENT_METHODS[o.payment_method]?.label ?? ''}${o.payment_status === 'paid' ? ' · Paid' : ''}</span>
           <span class="money">${formatINR(o.total_amount)}</span>
@@ -91,6 +92,8 @@ async function showOrder(order, state, refresh) {
     const history = await getOrderHistory(order.id);
     mount(el, html`
       <div class="spread"><span class="muted small">${formatDateTime(order.created_at)}${outletName(order, state) ? html` · ${outletName(order, state)}` : ''}</span><span>${approvalBadge(order)} ${statusBadge(order.status)}</span></div>
+      ${order.status === 'out_for_delivery' && order.pod_otp ? html`<div class="banner info" style="margin-top:var(--space-3)">
+        Delivery code: <strong class="num" data-delivery-code>${order.pod_otp}</strong>. Give it to the driver only when you have received the goods.</div>` : ''}
       ${order.approval_status === 'pending' ? html`<div class="banner ${state.terms?.can_approve ? 'info' : 'warn'}" style="margin-top:var(--space-3)">
         ${state.terms?.can_approve ? html`This order is waiting for your approval. <button class="btn primary small" data-approve="yes">Approve</button> <button class="btn danger small" data-approve="no">Reject</button>`
           : 'Waiting for the account owner / approver to approve this order before the kitchen picks it.'}</div>` : ''}

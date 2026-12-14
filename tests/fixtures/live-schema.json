@@ -266,6 +266,7 @@
     "in_my_scope": [["p_city","p_warehouse"]],
     "is_super_admin": [[]],
     "launch_status": [[]],
+    "list_drivers": [[]],
     "mark_notification": [["p_id","p_status","p_provider","p_provider_ref","p_error"]],
     "my_city_id": [[]],
     "my_customer_role": [[]],

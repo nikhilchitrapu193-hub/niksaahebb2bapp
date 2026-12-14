@@ -39,7 +39,7 @@ const TEAM_ROLES = [
 const PICKER = { id: 'u-pick', role: 'admin', team_role: 'picker', full_name: 'Pavan Picker', is_active: true };
 const PICKER_PERMISSIONS = [{ team_role: 'picker', module: 'orders', action: 'view' }, { team_role: 'picker', module: 'orders', action: 'edit' }];
 const RESTAURANT = { id: 'r1', owner_id: 'u-r', name: 'Spice Hut', status: 'approved', sector_code: 'restaurant', city_id: 'city-vz', warehouse_id: 'wh-1', pincode: '530001' };
-const ADMIN_RPC = { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [ADMIN] };
+const ADMIN_RPC = { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [ADMIN], list_drivers: () => [] };
 // Migration 009 fixtures: HSN codes, one global + one category rule, two benchmark sources, and
 // what price_board() returns for tomato (inputs + computed result, as the database builds it).
 const HSN = [{ code: '0702', description: 'Tomatoes, fresh', default_gst_rate: 0 }, { code: '0406', description: 'Paneer', default_gst_rate: 5 }];
@@ -237,7 +237,7 @@ test('admin: orders list opens detail and advances status via set_order_status',
     session: { user: { id: 'u-admin', email: 'a@x.com' } },
     profile: ADMIN,
     tables: { orders: [ORDER], order_status_history: [{ order_id: 'o1', to_status: 'placed', created_at: ORDER.created_at }] },
-    rpc: { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [], set_order_status: () => null },
+    rpc: { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [], list_drivers: () => [], set_order_status: () => null },
   });
   location.hash = '#orders';
   await importFresh('web/js/pages/admin/main.js');
@@ -269,7 +269,7 @@ test('admin: a delivered credit order offers "Record payment", pre-ticked to tha
     session: { user: { id: 'u-admin', email: 'a@x.com' } },
     profile: ADMIN,
     tables: { orders: [delivered], order_status_history: [] },
-    rpc: { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [],
+    rpc: { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [], list_drivers: () => [],
       customer_receivables: () => ({ name: 'Spice Hut', outstanding: 160, overdue: 0, unapplied_credit: 0, exposure: 160, credit_limit: null,
         open_items: [{ kind: 'order', id: 'o1', number: 'ORD-1001', item_date: '2026-10-06', due_date: '2026-10-13', amount: 160, allocated: 0, balance: 160, method: 'credit', days_overdue: 0 }], unapplied: [] }),
       record_payment: () => ({ receipt_number: 'RCT-1000', unallocated: 0 }) },
@@ -1241,7 +1241,7 @@ test('admin: build a trip from a confirmed order and dispatch it', async () => {
   const { document, location, fake } = setup({
     session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
     tables: { orders: [order], warehouses: [WAREHOUSE], vehicles: [{ id: 've1', city_id: 'city-vz', registration: 'AP39-1', is_active: true }] },
-    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, DRIVER], create_trip: () => ({ id: 't-new', trip_number: 'TRIP-1' }), dispatch_trip: () => ({ dispatched: 1 }) },
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, DRIVER], list_drivers: () => [DRIVER], create_trip: () => ({ id: 't-new', trip_number: 'TRIP-1' }), dispatch_trip: () => ({ dispatched: 1 }) },
   });
   location.hash = '#trips';
   await importFresh('web/js/pages/admin/main.js');
@@ -2237,4 +2237,95 @@ test('admin: Knowledge Base nav link is hidden for roles without knowledge_base:
   await waitFor(() => document.querySelector('nav'));
   const navLinks = [...document.querySelectorAll('nav a')].map((a) => a.getAttribute('href'));
   assert.ok(!navLinks.includes('#atlas'), 'Knowledge Base not in nav for restricted roles');
+});
+
+// =============================================================================
+// Migration 027 (operations fixes): delivery code for the customer, fulfilment:assign,
+// list_drivers, change email (user-email Edge Function)
+// =============================================================================
+
+test('restaurant: an order that is out for delivery shows the delivery code on the card and in the detail', async () => {
+  const order = { ...ORDER, id: 'dc1', order_number: 'ORD-3001', status: 'out_for_delivery', pod_otp: '4821', restaurant_id: 'r1' };
+  const { document, location } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    tables: { products: PRODUCTS, restaurants: [RESTAURANT], orders: [order, { ...ORDER, id: 'dc2', order_number: 'ORD-3002', pod_otp: null }] },
+    rpc: { my_order_terms: () => ({ delivers: true }), my_price_list: () => [], get_order_history: () => [] },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/restaurant/main.js');
+  const card = await waitFor(() => document.querySelector('[data-order="dc1"]'));
+  assert.match(card.textContent, /Delivery code for the driver: 4821/);
+  assert.doesNotMatch(document.querySelector('[data-order="dc2"]').textContent, /Delivery code/, 'no code before dispatch');
+  card.click();
+  const code = await waitFor(() => document.querySelector('[data-delivery-code]'));
+  assert.equal(code.textContent, '4821');
+});
+
+test('admin: a picker with fulfilment:assign gets the driver dropdown from list_drivers (no team:view needed)', async () => {
+  const confirmed = { ...ORDER, status: 'confirmed' };
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-pick', email: 'p@x.com' } }, profile: PICKER,
+    tables: { orders: [confirmed], order_status_history: [], role_permissions: [...PICKER_PERMISSIONS, { team_role: 'picker', module: 'fulfilment', action: 'assign' }] },
+    rpc: { ...ADMIN_RPC, admin_list_users: () => { throw new Error('a picker may not list the team'); }, list_drivers: () => [DRIVER], assign_delivery: () => null },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  const select = await waitFor(() => document.querySelector('#driver'));
+  assert.ok([...select.options].some((o) => o.textContent === 'Dev Driver'));
+  select.value = 'u-d';
+  select.onchange();
+  await waitFor(() => fake.calls.some((c) => c.name === 'assign_delivery'));
+});
+
+test('admin: without fulfilment:assign the order detail offers no driver dropdown', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-pick', email: 'p@x.com' } }, profile: PICKER,
+    tables: { orders: [{ ...ORDER, status: 'confirmed' }], order_status_history: [] },
+    rpc: { ...ADMIN_RPC, list_drivers: () => { throw new Error('not asked for'); } },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  await waitFor(() => document.querySelector('[data-next], [data-cancel]'));
+  assert.equal(document.querySelector('#driver'), null);
+});
+
+test('admin: Roles shows "Assign drivers" for Fulfilment only', async () => {
+  const { document, location } = setup({ session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN, rpc: ADMIN_RPC });
+  location.hash = '#roles';
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('.matrix'));
+  assert.ok(document.querySelector('[data-module="fulfilment"][data-action="assign"]'));
+  assert.equal(document.querySelectorAll('[data-action="assign"]').length, 1);
+});
+
+test('admin: a super admin changes a login\'s email through user-email; a customer turned into staff is saved with a team role', async () => {
+  const customer = { id: 'u-c', role: 'restaurant', team_role: null, full_name: 'Casey', email: 'old@x.com', is_active: true, created_at: '2026-10-01T00:00:00Z' };
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, customer], 'user-email': (b) => ({ ok: true, email: b.email }), admin_set_team_member: () => null },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const row = await waitFor(() => document.querySelector('tr[data-row="u-c"]'));
+  const Event = document.defaultView.Event;
+
+  row.querySelector('[data-email]').click();
+  const form = await waitFor(() => document.querySelector('#email-form'));
+  form.querySelector('[name=email]').value = 'new@x.com';
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'user-email'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'user-email').body, { user_id: 'u-c', email: 'new@x.com' });
+
+  const fresh = await waitFor(() => document.querySelector('tr[data-row="u-c"] [data-save]'));
+  const tr = fresh.closest('tr');
+  assert.equal(tr.querySelector('[data-team-role]').disabled, true, 'a customer has no team role');
+  tr.querySelector('[data-role]').value = 'admin';
+  tr.querySelector('[data-role]').dispatchEvent(new Event('change', { bubbles: true }));
+  assert.equal(tr.querySelector('[data-team-role]').disabled, false);
+  tr.querySelector('[data-team-role]').value = 'picker';
+  fresh.click();
+  await waitFor(() => fake.calls.some((c) => c.name === 'admin_set_team_member'));
+  assert.equal(fake.calls.find((c) => c.name === 'admin_set_team_member').args.p_team_role, 'picker');
 });
