@@ -6,7 +6,8 @@
 // reach a browser, so this small server-side function does it:
 //
 //   1. Check the caller's JWT belongs to an active admin with team:edit.
-//   2. auth.admin.inviteUserByEmail() — Supabase emails a magic link.
+//   2. auth.admin.inviteUserByEmail() — Supabase emails a magic link; or, when
+//      a password is given, auth.admin.createUser() and no email at all.
 //   3. Set the new profile's role (the sign-up trigger always creates
 //      'restaurant'; only this function and admin_set_team_member change it).
 //
@@ -60,7 +61,7 @@ Deno.serve(async (req: Request) => {
   }
 
   // ---- 2. Validate input ----------------------------------------------------
-  let body: { email?: string; role?: string; full_name?: string; team_role?: string | null; redirect_to?: string };
+  let body: { email?: string; role?: string; full_name?: string; team_role?: string | null; redirect_to?: string; password?: string };
   try { body = await req.json(); } catch { return json(400, { error: "Invalid JSON" }); }
 
   const email = (body.email ?? "").trim().toLowerCase();
@@ -80,11 +81,14 @@ Deno.serve(async (req: Request) => {
     return json(403, { error: "Only a super admin can invite a super admin" });
   }
 
-  // ---- 3. Send the invite -------------------------------------------------
-  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
-    data: { full_name: fullName },
-    redirectTo: body.redirect_to || undefined,
-  });
+  // ---- 3. Create the login ------------------------------------------------
+  // With a password: the login exists at once and no email is sent (the admin
+  // passes the password on). Without: Supabase emails an invite link.
+  const password = body.password ?? "";
+  if (password && (password.length < 8 || password.length > 72)) return json(400, { error: "The password needs 8 to 72 characters" });
+  const { data: invited, error: inviteError } = password
+    ? await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fullName } })
+    : await admin.auth.admin.inviteUserByEmail(email, { data: { full_name: fullName }, redirectTo: body.redirect_to || undefined });
   if (inviteError) {
     const msg = /already (been )?registered|already exists/i.test(inviteError.message)
       ? "That email already has an account. Change its role in the table below instead."
@@ -97,5 +101,5 @@ Deno.serve(async (req: Request) => {
     .from("profiles").update({ role, team_role: teamRole, full_name: fullName || null }).eq("id", invited.user.id);
   if (roleError) return json(500, { error: `Invited, but could not set role: ${roleError.message}` });
 
-  return json(200, { ok: true, user_id: invited.user.id, email, role, team_role: teamRole });
+  return json(200, { ok: true, user_id: invited.user.id, email, role, team_role: teamRole, emailed: !password });
 });

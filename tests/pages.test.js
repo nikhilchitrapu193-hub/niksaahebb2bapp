@@ -2188,12 +2188,15 @@ test('admin: Knowledge Base screen renders stat cards and iframe when the atlas 
   const atlasPayload = { meta: { generated: '2026-10-30T06:00:00.000Z', migrationsTotal: 25 }, health: { features: 42, answersFilled: 36, answersTotal: 60 } };
   // Stub globalThis.fetch so getAtlasData() resolves with the atlas payload.
   const origFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    if (String(url).includes('knowledge-graph.json')) return { ok: true, json: async () => atlasPayload };
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push({ url: String(url), authorization: options?.headers?.Authorization });
+    if (String(url).includes('knowledge-graph.json')) return { ok: true, status: 200, json: async () => atlasPayload };
+    if (String(url).includes('appatlas/out/index.html')) return { ok: true, status: 200, text: async () => '<!doctype html><title>Atlas</title>' };
     return origFetch ? origFetch(url) : { ok: false, status: 404, json: async () => ({}) };
   };
   try {
-    const { document, location } = setup({ session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ATLAS_SUPER_ADMIN,
+    const { document, location } = setup({ session: { access_token: 'tok-1', user: { id: 'u-admin', email: 'a@x.com' } }, profile: ATLAS_SUPER_ADMIN,
       tables: { role_permissions: ATLAS_PERMS }, rpc: ADMIN_RPC });
     location.hash = '#atlas';
     await importFresh('web/js/pages/admin/main.js');
@@ -2204,7 +2207,11 @@ test('admin: Knowledge Base screen renders stat cards and iframe when the atlas 
     // Iframe present and pointing at the atlas
     const iframe = document.querySelector('#atlas-frame');
     assert.ok(iframe, 'atlas iframe rendered');
-    assert.match(iframe.getAttribute('src'), /appatlas\/out\/index\.html/);
+    // The host serves /appatlas/ only to a session token with knowledge_base:view, so both files are
+    // fetched with the token and the page is handed to the iframe as a blob: URL.
+    assert.match(iframe.getAttribute('src'), /^blob:/);
+    assert.ok(sent.filter((r) => r.url.includes('/appatlas/out/')).every((r) => r.authorization === 'Bearer tok-1'), 'the session token is sent');
+    assert.equal(sent.filter((r) => r.url.includes('/appatlas/out/')).length, 2);
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -2300,11 +2307,11 @@ test('admin: Roles shows "Assign drivers" for Fulfilment only', async () => {
   assert.equal(document.querySelectorAll('[data-action="assign"]').length, 1);
 });
 
-test('admin: a super admin changes a login\'s email through user-email; a customer turned into staff is saved with a team role', async () => {
+test('admin: a super admin changes a login\'s email through user-login; a customer turned into staff is saved with a team role', async () => {
   const customer = { id: 'u-c', role: 'restaurant', team_role: null, full_name: 'Casey', email: 'old@x.com', is_active: true, created_at: '2026-10-01T00:00:00Z' };
   const { document, location, fake } = setup({
     session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
-    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, customer], 'user-email': (b) => ({ ok: true, email: b.email }), admin_set_team_member: () => null },
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, customer], 'user-login': (b) => ({ ok: true, email: b.email }), admin_set_team_member: () => null },
   });
   location.hash = '#team';
   await importFresh('web/js/pages/admin/main.js');
@@ -2315,8 +2322,8 @@ test('admin: a super admin changes a login\'s email through user-email; a custom
   const form = await waitFor(() => document.querySelector('#email-form'));
   form.querySelector('[name=email]').value = 'new@x.com';
   form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  await waitFor(() => fake.calls.some((c) => c.name === 'user-email'));
-  assert.deepEqual(fake.calls.find((c) => c.name === 'user-email').body, { user_id: 'u-c', email: 'new@x.com' });
+  await waitFor(() => fake.calls.some((c) => c.name === 'user-login'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'user-login').body, { action: 'set_email', user_id: 'u-c', email: 'new@x.com' });
 
   const fresh = await waitFor(() => document.querySelector('tr[data-row="u-c"] [data-save]'));
   const tr = fresh.closest('tr');
@@ -2328,4 +2335,109 @@ test('admin: a super admin changes a login\'s email through user-email; a custom
   fresh.click();
   await waitFor(() => fake.calls.some((c) => c.name === 'admin_set_team_member'));
   assert.equal(fake.calls.find((c) => c.name === 'admin_set_team_member').args.p_team_role, 'picker');
+});
+
+
+// =============================================================================
+// Migration 028 and the login tools: delivery hold per outlet, set password, add staff with a password,
+// WhatsApp reminder link, the /appatlas/ guard (functions/appatlas/_middleware.js)
+// =============================================================================
+
+test('admin: a super admin sets a password through user-login; adding staff with a password sends no invite email', async () => {
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, { ...PICKER, email: 'p@x.com', created_at: '2026-10-01T00:00:00Z' }],
+      'user-login': () => ({ ok: true }), 'invite-staff': () => ({ ok: true, emailed: false }) },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const Event = document.defaultView.Event;
+  const row = await waitFor(() => document.querySelector('tr[data-row="u-pick"]'));
+  row.querySelector('[data-password]').click();
+  const form = await waitFor(() => document.querySelector('#password-form'));
+  form.querySelector('[name=password]').value = 'short';
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  assert.match(document.querySelector('#password-error').textContent, /8 characters/);
+  form.querySelector('[name=password]').value = 'Mango-2026';
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'user-login'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'user-login').body, { action: 'set_password', user_id: 'u-pick', password: 'Mango-2026' });
+
+  const invite = document.querySelector('#invite-form');
+  invite.querySelector('[name=email]').value = 'new@x.com';
+  invite.querySelector('[name=password]').value = 'Guava-2026';
+  invite.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'invite-staff'));
+  assert.equal(fake.calls.find((c) => c.name === 'invite-staff').body.password, 'Guava-2026');
+});
+
+test('admin: Customers → Account shows a delivery hold and a super admin can hold a location (set_outlet_hold)', async () => {
+  const outlets = [{ id: 'out1', restaurant_id: 'r1', name: 'Main kitchen', address: '12 MG Road', city_id: 'city-vz', pincode: '530001', warehouse_id: 'wh-1', default_slot: 'morning', is_primary: true, is_active: true, hold_orders: false, hold_dispatch: true, hold_reason: 'ORD-1001 unpaid' }];
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { restaurants: [RESTAURANT], outlets },
+    rpc: { ...ADMIN_RPC, customer_users_of: () => [], admin_customer_logins: () => [], admin_outstanding_balances: () => [], set_outlet_hold: () => null },
+  });
+  location.hash = '#customers';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-account="r1"]'))).click();
+  const hold = await waitFor(() => document.querySelector('[data-hold="out1"]'));
+  assert.match(hold.closest('td').textContent, /No dispatch/);
+  assert.match(hold.closest('td').textContent, /ORD-1001 unpaid/);
+  hold.click();
+  const form = await waitFor(() => document.querySelector('#hold-form'));
+  assert.equal(form.elements.holdDispatch.checked, true);
+  form.elements.holdOrders.checked = true;
+  form.dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'set_outlet_hold'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'set_outlet_hold').args,
+    { p_outlet_id: 'out1', p_hold_orders: true, p_hold_dispatch: true, p_reason: 'ORD-1001 unpaid' });
+});
+
+test('restaurant: a location on a delivery hold shows a banner with the reason', async () => {
+  const { document } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    tables: { products: PRODUCTS, restaurants: [RESTAURANT], orders: [],
+      outlets: [{ id: 'out1', restaurant_id: 'r1', name: 'Officers Mess', is_primary: true, is_active: true, hold_orders: true, hold_dispatch: false, hold_reason: 'Cheque pending' }] },
+    rpc: { my_order_terms: () => ({ ...TERMS }), my_price_list: () => [] },
+  });
+  await importFresh('web/js/pages/restaurant/main.js');
+  const banner = await waitFor(() => document.querySelector('[data-hold-banner]'));
+  assert.match(banner.textContent, /New orders for Officers Mess are on hold: Cheque pending/);
+});
+
+test('admin: Payments offers a pre-filled WhatsApp reminder for an overdue account with a phone number', async () => {
+  const { reminderText } = await import('../web/js/pages/admin/payments.js');
+  const text = reminderText({ name: 'Spice Hut', overdue: 1200, outstanding: 1500, oldest_due: '2026-12-01' });
+  assert.match(text, /Fresh Supply: a reminder that .*1,200.* is overdue on the account of Spice Hut/);
+  assert.match(text, /Total outstanding: .*1,500/);
+});
+
+test('appatlas guard: /appatlas/ is served only to a session with knowledge_base:view', async () => {
+  const { onRequest, mayViewAtlas } = await import('../functions/appatlas/_middleware.js');
+  const seen = [];
+  const supabase = (answer, ok = true) => async (url, options) => { seen.push({ url, options }); return { ok, json: async () => answer }; };
+  assert.equal(await mayViewAtlas('tok', supabase(true)), true);
+  assert.equal(await mayViewAtlas('tok', supabase(false)), false);
+  assert.equal(await mayViewAtlas('bad', supabase({ message: 'JWT expired' }, false)), false);
+  assert.match(seen[0].url, /\/rest\/v1\/rpc\/has_permission$/);
+  assert.equal(seen[0].options.headers.Authorization, 'Bearer tok');
+  assert.deepEqual(JSON.parse(seen[0].options.body), { p_module: 'knowledge_base', p_action: 'view' });
+
+  const next = async () => new Response('secret docs', { status: 200 });
+  const noToken = await onRequest({ request: new Request('https://x.test/appatlas/out/index.html'), next });
+  assert.equal(noToken.status, 401);
+  assert.doesNotMatch(await noToken.text(), /secret docs/);
+
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = supabase(false);
+    const denied = await onRequest({ request: new Request('https://x.test/appatlas/out/knowledge-graph.json', { headers: { Authorization: 'Bearer tok' } }), next });
+    assert.equal(denied.status, 403);
+    globalThis.fetch = supabase(true);
+    const allowed = await onRequest({ request: new Request('https://x.test/appatlas/out/index.html', { headers: { Authorization: 'Bearer tok' } }), next });
+    assert.equal(allowed.status, 200);
+    assert.equal(await allowed.text(), 'secret docs');
+    assert.equal(allowed.headers.get('Cache-Control'), 'private, no-store');
+  } finally { globalThis.fetch = origFetch; }
 });

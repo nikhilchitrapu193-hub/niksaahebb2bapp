@@ -31,3 +31,4 @@ Short notes on *why* we chose something. Add a new numbered file for each signif
 | [0025](0025-customer-organisation.md) | One account, many outlets and members; approval as an order flag, not a status |
 | [0026](0026-appatlas-deterministic-knowledge-base.md) | AppAtlas: a deterministic knowledge base built from the code; AI only once, offline, for draft annotations |
 | [0027](0027-sign-up-metadata-is-untrusted.md) | Sign-up metadata is untrusted input; visitors read listed columns only |
+| [0028](0028-delivery-hold-and-private-atlas.md) | A delivery hold is a trigger on orders; the Knowledge Base is guarded at the host |

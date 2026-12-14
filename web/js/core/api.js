@@ -434,9 +434,10 @@ export async function listUsers() {
  * Invite a new admin or delivery person by email (Edge Function invite-staff).
  * Supabase emails them a link; they set a password on reset.html and sign in.
  */
-export async function inviteStaff({ email, role, fullName, teamRole }) {
+export async function inviteStaff({ email, role, fullName, teamRole, password }) {
   const { data, error } = await supabase.functions.invoke('invite-staff', {
-    body: { email, role, full_name: fullName, team_role: teamRole || null, redirect_to: `${webRoot}reset.html?role=${role}` },
+    // password (optional): create the login with it and send no email.
+    body: { email, role, full_name: fullName, team_role: teamRole || null, redirect_to: `${webRoot}reset.html?role=${role}`, password: password || undefined },
   });
   if (error) {
     // The function returns a readable message in the JSON body; surface it.
@@ -474,12 +475,9 @@ export async function customerAccess(action, restaurantId, { password } = {}) {
   return data;
 }
 
-/**
- * Super admin only: change a login's email address (user-email Edge Function).
- * The new address is confirmed at once, so no email has to arrive for it to work.
- */
-export async function changeUserEmail(userId, email) {
-  const { data, error } = await supabase.functions.invoke('user-email', { body: { user_id: userId, email } });
+/** Calls the user-login Edge Function (super admin only) and turns its error body into a message. */
+async function userLogin(body) {
+  const { data, error } = await supabase.functions.invoke('user-login', { body });
   if (error) {
     let message = error.message;
     try { message = (await error.context?.json())?.error ?? message; } catch { /* keep default */ }
@@ -487,6 +485,16 @@ export async function changeUserEmail(userId, email) {
   }
   if (data?.error) throw new Error(data.error);
   return data;
+}
+
+/** Super admin: change a login's email address. It is confirmed at once, so no email has to arrive. */
+export async function changeUserEmail(userId, email) {
+  return userLogin({ action: 'set_email', user_id: userId, email });
+}
+
+/** Super admin: set a login's password (at least 8 characters) to pass on by phone or WhatsApp. Also confirms the email. */
+export async function setUserPassword(userId, password) {
+  return userLogin({ action: 'set_password', user_id: userId, password });
 }
 
 /** Role, team role, scope and active flag in one call (Team screen). */
@@ -1307,6 +1315,13 @@ export async function listCustomerUsersOf(restaurantId) {
 }
 
 /** Owner or staff: change a member's role / outlet / active flag (any subset). */
+/** Super admin: hold or release deliveries to one outlet (set_outlet_hold, migration 028). A hold needs a reason. */
+export async function setOutletHold(outletId, { holdOrders, holdDispatch, reason }) {
+  unwrap(await supabase.rpc('set_outlet_hold', {
+    p_outlet_id: outletId, p_hold_orders: Boolean(holdOrders), p_hold_dispatch: Boolean(holdDispatch), p_reason: reason || null,
+  }));
+}
+
 export async function setCustomerUser(userId, { role, outletId, isActive } = {}) {
   unwrap(await supabase.rpc('set_customer_user', { p_user_id: userId, p_role: role ?? null, p_outlet_id: outletId ?? null, p_is_active: isActive ?? null }));
 }
@@ -1406,9 +1421,27 @@ export async function getMySpendReport({ from, to, groupBy = 'month' }) {
  * @returns {Promise<object>}
  */
 export async function getAtlasData() {
-  const res = await fetch('/appatlas/out/knowledge-graph.json');
+  return (await atlasFetch('knowledge-graph.json')).json();
+}
+
+/**
+ * The viewer page as a blob: URL for the iframe. An iframe cannot send the session token,
+ * and the host only serves /appatlas/ to a token with knowledge_base:view
+ * (functions/appatlas/_middleware.js), so the page is fetched here and handed over.
+ */
+export async function getAtlasPageUrl() {
+  const page = await (await atlasFetch('index.html')).text();
+  return URL.createObjectURL(new Blob([page], { type: 'text/html' }));
+}
+
+/** GET /appatlas/out/<file> with the caller's session token. */
+async function atlasFetch(file) {
+  const { data } = await supabase.auth.getSession();
+  const token = data?.session?.access_token;
+  const res = await fetch(`/appatlas/out/${file}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (res.status === 401 || res.status === 403) throw new Error((await res.json().catch(() => ({}))).error ?? 'You do not have access to the Knowledge Base.');
   if (!res.ok) throw new Error(`Atlas not built (${res.status}). Run: npm run atlas`);
-  return res.json();
+  return res;
 }
 
 // ---------- Super-admin reset ------------------------------------------------

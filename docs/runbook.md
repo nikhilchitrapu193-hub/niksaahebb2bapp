@@ -252,6 +252,37 @@ At sign-up and under Account the customer can tap **Use my location** while stan
 driver's **Open map pin** then goes to that spot instead of searching the typed address. Staff see *Map pin / Find on
 map* on Customers. A pin is optional; the address still prints on the challan.
 
+## Logins without email (Team)
+
+Email is the part most likely to fail (limits, spam filters). None of these need an email to arrive; all are super admin only and audited.
+
+| Need | Do |
+|---|---|
+| A new staff member or driver | Team → fill the form **with a password** → Add. Tell them the password; they sign in at once. (Leave the password empty to send an email invite instead.) |
+| Someone forgot their password, or the reset email never came | Team → **Set password** on their row, and tell them the new one |
+| The address was typed wrong or the mailbox is gone | Team → **Change email** |
+| A customer cannot confirm their email | Customers → Access → Confirm email / Set a temporary password (customers:approve) |
+
+Ask people to change a password you set once they are in (their profile). A super admin can do this for another super
+admin too, so keep super admin to the owners.
+
+## Hold deliveries to one location until it is paid (Customers → Account)
+
+Super admin only. Customers → **Account** on the customer → the outlet's **Hold** button:
+
+* **Stop new orders** — nobody can place an order for that location (the customer, staff on their behalf, a standing order or an accepted quote). The customer sees a banner with your reason.
+* **Stop dispatch** — orders already placed stay in the warehouse: the trip will not dispatch and the status cannot move to *Out for delivery*. The dispatcher gets a message naming the order and the location; take it off the trip or get the hold released.
+* Tick both for a full stop. A reason is required and the customer sees it. Untick both to release.
+
+Only that location is affected. For the whole account use *Suspend*; to refuse credit but still take cash orders use
+Settings → Sectors → *Block credit when overdue*.
+
+## Chasing payments without a paid provider
+
+* The customer app already shows an overdue banner on every page and the open invoices under Payments.
+* Payments → the receivables list shows **Remind on WhatsApp** next to every overdue customer with a phone number. It opens WhatsApp with the message written (amount overdue, oldest due date, total outstanding); you tap Send. Nothing is sent by itself, and it costs nothing.
+* Automatic SMS / email reminders exist (`payment_due`, `payment_overdue`) but only go out once a provider and a scheduler are set (deployment.md, section 7). The free SMS route is an Android phone running httpSMS.
+
 ## A full copy for another server (offline / self-hosted)
 
 Everything the app needs lives in four places. Copy all four; one without the others is not a working system.
@@ -347,6 +378,8 @@ settings, with the person and the old and new values. Filter by table or person;
 | A picker or dispatcher sees no drivers in the dropdown, or no dropdown | The role lacks **Fulfilment → Assign drivers** (Settings → Roles). The list no longer depends on the Team screen. |
 | "Choose a team role" when turning a customer login into staff | On Team, pick *admin* in the App column, then a team role in the next column, then Save. |
 | An invited person never gets the email, or typed the wrong address | Team → **Change email** (super admin) sets a working address without any email; then Customers → Access (customers) or a fresh invite. Gmail rejecting everything from the sending domain is a domain-reputation problem: see deployment.md, section 2. |
+| "Orders for … are on hold" when ordering, or "… cannot go out: deliveries to … are on hold" when dispatching | A super admin put that location on a delivery hold. Customers → Account → the outlet → Change / release. |
+| Knowledge Base says "not available" or "Sign in…" | The files under `/appatlas/` are served only to a signed-in role with Knowledge Base: View. Sign in again (the session expired) or ask a super admin for the tick. |
 | Customers get no SMS / email about orders or dues | Nothing sends until an SMS / email provider is set **and** a scheduler calls `send-notifications` every 5 minutes (deployment.md, section 7). Settings → Notifications → Check queue shows both. |
 | "Invalid login credentials" | Wrong password. |
 | "Your email is not confirmed yet" | The confirmation email was not used: the customer resends it from that page, or staff open Customers → **Access** (confirm, link or temporary password). |

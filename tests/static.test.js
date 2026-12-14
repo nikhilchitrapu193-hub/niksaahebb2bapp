@@ -74,3 +74,15 @@ test('public pages read only the columns granted to visitors (migration 026)', (
     assert.ok(!/\blist(Products|Sectors)\b/.test(source), `${page} must use listPublicProducts / listPublicSectors (select * is refused for visitors)`);
   }
 });
+
+// The /appatlas/ guard runs on the host, outside web/, so it carries its own copy of the two public values.
+test('the appatlas guard points at the same Supabase project as config.js', () => {
+  const guard = readFileSync(resolve(WEB, '../functions/appatlas/_middleware.js'), 'utf8');
+  const cfg = readFileSync(join(WEB, 'js/core/config.js'), 'utf8');
+  for (const [constant, key] of [['SUPABASE_URL', 'supabaseUrl'], ['SUPABASE_KEY', 'supabaseKey']]) {
+    const inGuard = guard.match(new RegExp(`const ${constant} = '([^']+)'`))[1];
+    const inConfig = cfg.match(new RegExp(`${key}: '([^']+)'`))[1];
+    assert.equal(inGuard, inConfig, `${constant} differs from config.${key}`);
+  }
+  assert.ok(!/service_role|sb_secret_/.test(guard), 'no secret key in the guard');
+});

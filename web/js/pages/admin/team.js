@@ -10,7 +10,7 @@
 // =============================================================================
 
 import { html, mount, on, $, formatDate, reportError, toast, withBusy, openModal } from '../../core/ui.js';
-import { listUsers, setTeamMember, inviteStaff, listTeamRoles, listCities, listWarehouses, changeUserEmail } from '../../core/api.js';
+import { listUsers, setTeamMember, inviteStaff, listTeamRoles, listCities, listWarehouses, changeUserEmail, setUserPassword } from '../../core/api.js';
 import { can } from '../../core/permissions.js';
 
 const ROLES = ['admin', 'restaurant', 'delivery'];
@@ -35,9 +35,10 @@ export async function renderTeam(container, me) {
         <label class="field"><span class="label">App</span><select class="select" name="role">
           <option value="admin">Admin app</option><option value="delivery">Delivery app</option></select></label>
         <label class="field"><span class="label">Team role</span><select class="select" name="teamRole">${teamRoleOptions('support')}</select></label>
-        <button class="btn primary" type="submit">Send invite</button>
+        <label class="field"><span class="label">Password (optional)</span><input class="input" name="password" type="text" minlength="8" maxlength="72" autocomplete="off" placeholder="skip the email"></label>
+        <button class="btn primary" type="submit">Add</button>
       </div>
-      <p class="muted small" style="margin-top:var(--space-2)">They receive an email link, choose a password, and sign in at their app's login page. Set their city / warehouse below once they appear.</p>
+      <p class="muted small" style="margin-top:var(--space-2)">With a password: the login works at once and no email is sent; tell them the password and they sign in at their app's login page. Without: they receive an email link and choose a password. Set their city / warehouse below once they appear.</p>
       <p class="form-error" id="invite-error" role="alert"></p>
     </form>` : ''}
     <div class="card"><div class="table-wrap"><table class="table">
@@ -48,7 +49,7 @@ export async function renderTeam(container, me) {
         const isStaff = u.role !== 'restaurant';
         return html`<tr data-row="${u.id}">
           <td><strong>${u.full_name || u.email}</strong><div class="muted small">${u.email}${u.restaurant_name ? ` · ${u.restaurant_name}` : ''}</div>
-            ${superAdmin ? html`<button class="btn small" data-email="${u.email}" style="margin-top:var(--space-1)">Change email</button>` : ''}</td>
+            ${superAdmin ? html`<div class="row" style="margin-top:var(--space-1)"><button class="btn small" data-email="${u.email}">Change email</button><button class="btn small" data-password="${u.email}">Set password</button></div>` : ''}</td>
           <td><select class="select small" data-role ${locked ? 'disabled' : ''} aria-label="App">
             ${ROLES.map((r) => html`<option value="${r}" ${r === u.role ? 'selected' : ''}>${r}</option>`)}</select></td>
           <td><select class="select small" data-team-role ${locked || u.role !== 'admin' ? 'disabled' : ''} aria-label="Team role">
@@ -68,9 +69,10 @@ export async function renderTeam(container, me) {
     error.textContent = '';
     if (!form.checkValidity()) { error.textContent = 'Enter a valid email address.'; return; }
     const v = Object.fromEntries(new FormData(form));
+    if (v.password && v.password.length < 8) { error.textContent = 'The password needs at least 8 characters (or leave it empty to send an email invite).'; return; }
     try {
-      await withBusy($('button[type="submit"]', form), () => inviteStaff({ email: v.email, role: v.role, fullName: v.fullName, teamRole: v.role === 'delivery' ? 'driver' : v.teamRole }));
-      toast(`Invite sent to ${v.email}`, 'success');
+      await withBusy($('button[type="submit"]', form), () => inviteStaff({ email: v.email, role: v.role, fullName: v.fullName, teamRole: v.role === 'delivery' ? 'driver' : v.teamRole, password: v.password }));
+      toast(v.password ? `${v.email} can sign in now with that password` : `Invite sent to ${v.email}`, 'success');
       renderTeam(container, me);
     } catch (err) { error.textContent = err.message; }
   });
@@ -100,6 +102,29 @@ export async function renderTeam(container, me) {
         close();
         toast('Email changed', 'success');
         renderTeam(container, me);
+      } catch (err) { error.textContent = err.message; }
+    });
+  });
+
+  // Super admin: set a password to pass on by phone or WhatsApp (also confirms the email).
+  on(container, 'click', '[data-password]', (_e, button) => {
+    const userId = button.closest('tr').dataset.row;
+    const { el, close } = openModal(html`
+      <form id="password-form" novalidate>
+        <p class="muted small">For ${button.dataset.password}. Tell them the password yourself; ask them to change it under their profile after signing in.</p>
+        <label class="field"><span class="label">New password (8 characters or more)</span><input class="input" name="password" type="text" required minlength="8" maxlength="72" autocomplete="off"></label>
+        <p class="form-error" id="password-error" role="alert"></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn primary" type="submit">Set password</button></div>
+      </form>`, { title: 'Set a password' });
+    on(el, 'submit', '#password-form', async (event, form) => {
+      event.preventDefault();
+      const error = $('#password-error', el);
+      error.textContent = '';
+      if (form.elements.password.value.length < 8) { error.textContent = 'The password needs at least 8 characters.'; return; }
+      try {
+        await withBusy($('button[type="submit"]', form), () => setUserPassword(userId, form.elements.password.value));
+        close();
+        toast('Password set. They can sign in with it now.', 'success');
       } catch (err) { error.textContent = err.message; }
     });
   });

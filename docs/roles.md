@@ -52,12 +52,12 @@ The list lives in `team_roles`; add a role with a migration, then tick its boxes
 
 | Role | Responsible for | Screens |
 |---|---|---|
-| Super admin (owner) | Launch switches, sectors and terms, roles and permissions, inviting and correcting staff logins (including **Change email**), company and website settings, the test reset | Settings, Team, Roles |
+| Super admin (owner) | Launch switches, sectors and terms, roles and permissions, inviting and correcting logins (**Change email**, **Set password**, adding staff with a password), **delivery holds** on a customer location, company and website settings, the test reset | Settings, Team, Roles, Customers → Account |
 | City manager | Everything operational in one city: approving customers, orders, stock, prices, receipts | Customers, Orders, Inventory, Pricing, Payments, Reports |
 | Warehouse manager | Receiving goods, counts and write-offs, packed orders leaving on time | Inventory, Orders, Fulfilment |
 | Procurement buyer | The buying list, rate cards, purchase orders, typing the morning mandi quotes | Procurement, Pricing (quotes) |
 | Pricing manager | Pricing rules, benchmarks, approving and publishing prices, price lists | Pricing |
-| Finance | Receipts, allocation, credit and debit notes, ageing, statements, driver cash settlement, chasing overdue accounts | Payments, Reports |
+| Finance | Receipts, allocation, credit and debit notes, ageing, statements, driver cash settlement, chasing overdue accounts (**Remind on WhatsApp** on the receivables list), asking the owner for a delivery hold | Payments, Reports |
 | Sales | Signing up and approving customers, their terms, outlets and members | Customers |
 | Support | Tickets, order edits and cancellations, issues and credit decisions passed to finance | Orders, Tickets, Issues |
 | Dispatcher | Trips: vehicle, driver, loading photo check, dispatch (this creates each order's delivery code) | Fulfilment, Trips |

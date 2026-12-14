@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 320
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 324
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -2239,6 +2239,64 @@ begin
   v_res := v_res || jsonb_build_array(case when public.has_permission('knowledge_base', 'view')
     then 'PASS T67b a super admin can grant Knowledge Base: View to a team role' else 'FAIL T67b' end);
   reset role;
+  -- T70 delivery hold per location (migration 028). v_rc's second outlet (v_out2, Officers Mess).
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.set_outlet_hold(v_out2, true, false, 'unpaid');
+    v_res := v_res || jsonb_build_array('FAIL T70a a city manager held a location');
+  exception when insufficient_privilege then
+    v_res := v_res || jsonb_build_array('PASS T70a only a super admin can hold deliveries to a location');
+  end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.set_outlet_hold(v_out2, true, true, '  ');
+    v_res := v_res || jsonb_build_array('FAIL T70b a hold was saved without a reason');
+  exception when others then
+    v_res := v_res || jsonb_build_array('PASS T70b a hold needs a reason');
+  end;
+  perform public.set_outlet_hold(v_out2, true, false, 'Invoice unpaid');
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_rc, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 10)), null, null, 'morning', 'cod', null, v_out2);
+    v_txt := 'placed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  begin
+    v_oj := public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 10)), null, null, 'morning', 'cod');
+  exception when others then v_oj := jsonb_build_object('error', sqlerrm);
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt like 'Orders for Officers Mess are on hold: Invoice unpaid%' and (v_oj ->> 'id') is not null
+    then 'PASS T70c a location on hold takes no new order; the account''s other outlet still orders' else 'FAIL T70c ' || v_txt || ' / ' || v_oj::text end);
+  -- Dispatch hold: an order already placed for the outlet cannot go out for delivery; released, it can.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.set_outlet_hold(v_out2, false, true, 'Invoice unpaid');
+  reset role;
+  declare
+    v_held uuid;
+  begin
+    select id into v_held from public.orders where outlet_id = v_out2 and status not in ('delivered', 'cancelled', 'out_for_delivery') limit 1;
+    begin
+      update public.orders set status = 'out_for_delivery' where id = v_held;
+      v_txt := 'went out';
+    exception when others then v_txt := sqlerrm;
+    end;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    perform public.set_outlet_hold(v_out2, false, false, null);
+    reset role;
+    update public.orders set status = 'out_for_delivery' where id = v_held;
+    v_res := v_res || jsonb_build_array(case when v_held is not null and v_txt like '%deliveries to Officers Mess are on hold%'
+        and (select status from public.orders where id = v_held) = 'out_for_delivery'
+        and (select hold_reason is null and hold_set_by is null from public.outlets where id = v_out2)
+      then 'PASS T70d a dispatch hold keeps the order in the warehouse; releasing it lets the order go' else 'FAIL T70d ' || coalesce(v_txt, 'no order') end);
+  end;
   -- Last, because it empties the transactional tables.
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
   set local role authenticated;
