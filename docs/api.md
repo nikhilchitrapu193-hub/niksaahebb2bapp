@@ -18,7 +18,7 @@ Since migration 006, admin-app functions check a **permission** (`has_permission
 | `set_customer_status` | customers:approve (in scope) | `p_restaurant_id`, `p_status` (approved/suspended/pending) | – (refuses `approved` when the customer has no warehouse) |
 | `admin_list_users` | team:view | – | rows: id, email, role, team_role, city_id, warehouse_id, full_name, phone, is_active, restaurant_name, restaurant_status, created_at |
 | `admin_set_team_member` | team:edit (super admin to grant/remove super_admin) | `p_user`, `p_role`, `p_active`, `p_team_role`, `p_city_id`, `p_warehouse_id` | – |
-| `admin_set_user_role` | team:edit | `p_user`, `p_role`, `p_active` | – (older, role-only version) |
+| `admin_set_user_role` | nobody (EXECUTE revoked in migration 026: it had no super-admin guard) | – | Use `admin_set_team_member` |
 | `check_pincode` | anyone, even logged out | `p_pincode` | `{delivers, city, city_id, area}` |
 | `has_permission` | any signed-in | `p_module`, `p_action` | boolean |
 | `in_my_scope` | any signed-in | `p_city`, `p_warehouse` | boolean |
@@ -98,7 +98,10 @@ See the diagram in [architecture.md](architecture.md#order-lifecycle).
 `company_settings` carries `pricing_mode` and `stock_mode` (014); `sectors` and `restaurants` carry `credit_limit`, sectors also `block_credit_when_overdue` and `customer_edit_window_minutes` (017); `orders` carry `due_date` (015).
 `categories` now carry `parent_id` (two levels); `products` carry grade, origin, veg_type, shelf_life_days, storage_note,
 parent_product_id / variant_label (pack sizes), sold_by_weight / weight_tolerance_pct.
-Logged-out visitors (`anon`) may read `categories`, listed `products`, `cities` and `sectors`, and call `check_pincode`.
+Logged-out visitors (`anon`) may read `categories`, `cities`, and the public columns of listed `products` and of `sectors`
+(migration 026: no stock counts, no credit terms; the lists are `PUBLIC_PRODUCT_COLUMNS` / `PUBLIC_SECTOR_COLUMNS` in `api.js`),
+and call `check_pincode`. Photos: a driver reads only the delivery and loading photos they uploaded; staff need
+`fulfilment:view` to read them and `products:edit` to change catalogue photos.
 
 Direct writes from the browser, all gated by the permission matrix: `products`, `categories`, `product_city_availability`
 (products:edit) · `suppliers` (inventory:edit) · `restaurants` non-status columns (customers:edit; status goes through
@@ -193,10 +196,10 @@ payments, debit_notes, payment_allocations, notification_settings, support_ticke
 
 | Function | Who | Body | Does |
 |---|---|---|---|
-| `invite-staff` | admin (JWT checked server-side) | `{ email, role: 'admin'\|'delivery', full_name, team_role, redirect_to }` | Sends a Supabase invite email and sets the new profile's role and team role (only a super admin may invite a super admin). Source: `supabase/functions/invite-staff/index.ts`. |
+| `invite-staff` | admin with team:edit (JWT checked server-side) | `{ email, role: 'admin'\|'delivery', full_name, team_role, redirect_to }` | Sends a Supabase invite email and sets the new profile's role and team role (only a super admin may invite a super admin). Source: `supabase/functions/invite-staff/index.ts`. |
 | `customer-access` | admin with customers:approve, in scope (JWT checked server-side) | `{ action: 'confirm_email'\|'resend_confirmation'\|'password_link'\|'set_password', restaurant_id, password?, redirect_to? }` | Gets a stuck customer signing in: confirms the email, resends the confirmation, returns a one-time recovery `link`, or sets a temporary password (the last three also confirm). Writes an `audit_log` row per action. Source: `supabase/functions/customer-access/index.ts`. |
 | `razorpay-order` | approved customer (JWT checked) | `{ amount }` (rupees) | Creates a Razorpay order with the gateway secret and returns `{ order_id, amount, currency, key_id }` for the checkout. Needs secrets `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`. |
-| `customer-users` | the account owner, or an admin with customers:edit in scope (JWT) | `{ action: 'invite', restaurant_id, email, full_name, phone?, role: 'outlet_manager'\|'approver', outlet_id?, redirect_to? }` | Invites a member to a customer account (`auth.admin.inviteUserByEmail` with member metadata; the sign-up trigger attaches them), or attaches an existing plain customer login. Audited. Source: `supabase/functions/customer-users/index.ts`. |
+| `customer-users` | the account owner, or an admin with customers:edit in scope (JWT) | `{ action: 'invite', restaurant_id, email, full_name, phone?, role: 'outlet_manager'\|'approver', outlet_id?, redirect_to? }` | Invites a member to a customer account (`auth.admin.inviteUserByEmail`, then the function writes the `customer_users` row itself; membership is never read from sign-up metadata, migration 026), or attaches an existing plain customer login. Audited. Source: `supabase/functions/customer-users/index.ts`. |
 | `send-notifications` | the scheduler (`x-cron-secret` = `CRON_SECRET`) or an admin with settings:edit (JWT) | `{ limit?, dry_run? }` | Runs `queue_payment_reminders()`, claims up to `limit` queued rows and sends each through the provider named by `SMS_PROVIDER` (httpsms / msg91 / none) and `EMAIL_PROVIDER` (resend / brevo / none), marking each sent / failed / skipped. `dry_run` only reports the queue size and providers. Source: `supabase/functions/send-notifications/index.ts`. |
 | `razorpay-webhook` | Razorpay (HMAC signature, no JWT) | Razorpay `payment.captured` event | Verifies `x-razorpay-signature` with `RAZORPAY_WEBHOOK_SECRET`, then `record_online_payment()` (idempotent on the payment id). Deploy with `--no-verify-jwt`. |
 

@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 308
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering +), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 314
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -259,7 +259,7 @@ begin
   perform public.assign_delivery((v_o1 ->> 'id')::uuid, v_del);
   perform public.set_order_status((v_o1 ->> 'id')::uuid, 'out_for_delivery');
   begin
-    perform public.admin_set_user_role(v_admin, 'delivery', true);
+    perform public.admin_set_team_member(v_admin, 'delivery', true, 'driver');
     v_res := v_res || jsonb_build_array('FAIL T12f admin demoted self');
   exception when others then
     v_res := v_res || jsonb_build_array('PASS T12f admin cannot demote themselves');
@@ -1913,10 +1913,15 @@ begin
   v_res := v_res || jsonb_build_array(case when (select address || '|' || phone from public.outlets where restaurant_id = v_rcid and is_primary) = '9 Dock Rd, Gate 2|9000000010'
       and (select phone from public.restaurants where id = v_rcid) = '9000000010'
     then 'PASS T65b account ↔ primary outlet stay in sync both ways' else 'FAIL T65b' end);
-  -- Members: an invited outlet manager and an approver join v_rc's account through the sign-up trigger.
+  -- Members: a sign-up that names an account in its own metadata is NOT attached (026: anyone can send that);
+  -- the customer-users Edge Function writes the member rows with the service role.
   insert into auth.users (id, aud, role, email, email_confirmed_at, raw_user_meta_data, created_at, updated_at) values
     (v_mgr,  'authenticated', 'authenticated', 'mgr@test.local',  now(), jsonb_build_object('full_name', 'Mess Manager', 'customer_user_of', v_rcid, 'customer_role', 'outlet_manager'), now(), now()),
     (v_appr, 'authenticated', 'authenticated', 'appr@test.local', now(), jsonb_build_object('full_name', 'Approving Officer', 'customer_user_of', v_rcid, 'customer_role', 'approver'), now(), now());
+  v_res := v_res || jsonb_build_array(case when (select count(*) from public.customer_users where restaurant_id = v_rcid) = 1
+      and not exists (select 1 from public.customer_users where user_id in (v_mgr, v_appr))
+    then 'PASS T68a a sign-up cannot join a customer account by naming it in its metadata' else 'FAIL T68a metadata attached a member' end);
+  insert into public.customer_users (user_id, restaurant_id, role) values (v_mgr, v_rcid, 'outlet_manager'), (v_appr, v_rcid, 'approver');
   v_res := v_res || jsonb_build_array(case when (select count(*) from public.customer_users where restaurant_id = v_rcid) = 3
       and (select count(*) from public.restaurants where owner_id in (v_mgr, v_appr)) = 0
     then 'PASS T65c invited members join the account (owner + manager + approver), no new account is created' else 'FAIL T65c' end);
@@ -2134,6 +2139,66 @@ begin
   v_res := v_res || jsonb_build_array(case when not public.has_permission('knowledge_base', 'view')
     then 'PASS T67a a non-super-admin admin role cannot view knowledge_base by default'
     else 'FAIL T67a non-super-admin should not see knowledge_base by default' end);
+  reset role;
+
+  -- T68 security hardening (migration 026). T68a sits with the members above.
+  v_res := v_res || jsonb_build_array(case when not has_function_privilege('authenticated', 'public.admin_set_user_role(uuid, public.user_role, boolean)', 'execute')
+      and not has_function_privilege('anon', 'public.admin_set_user_role(uuid, public.user_role, boolean)', 'execute')
+    then 'PASS T68b nobody can call the old role setter (it had no super-admin guard)' else 'FAIL T68b admin_set_user_role is callable' end);
+  v_res := v_res || jsonb_build_array(case when not has_function_privilege('anon', 'public.reset_test_data()', 'execute')
+      and not has_function_privilege('anon', 'public.record_trip_departure(uuid, text)', 'execute')
+      and not has_function_privilege('anon', 'public.support_channels_legacy()', 'execute')
+      and not has_table_privilege('anon', 'public.content_pages', 'insert, update, delete, truncate')
+      and not has_table_privilege('authenticated', 'public.orders', 'truncate')
+    then 'PASS T68c no leftover grants: anon cannot call staff functions or write pages; nobody can TRUNCATE through the API' else 'FAIL T68c a leftover grant remains' end);
+  perform set_config('request.jwt.claims', '{}', true);
+  set local role anon;
+  select count(*) into v_n from (select name, price, in_stock from public.products) x;
+  select count(*) into v_num from (select code, name, min_order_value from public.sectors) x;
+  begin
+    perform stock_qty from public.products limit 1;
+    v_txt := 'read stock_qty';
+  exception when insufficient_privilege then
+    begin
+      perform credit_limit from public.sectors limit 1;
+      v_txt := 'read credit_limit';
+    exception when insufficient_privilege then v_txt := 'ok';
+    end;
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'ok' and v_n > 0 and v_num > 0
+    then 'PASS T68d a visitor reads the public catalogue and sector names, not stock counts or credit terms' else 'FAIL T68d ' || v_txt || ' ' || v_n || ' ' || v_num end);
+  -- Photos: the uploader and fulfilment staff read a delivery photo; another driver does not.
+  declare
+    v_del2 uuid := gen_random_uuid();
+  begin
+    insert into auth.users (id, aud, role, email, email_confirmed_at, raw_user_meta_data, created_at, updated_at)
+    values (v_del2, 'authenticated', 'authenticated', 'del2@test.local', now(), '{}'::jsonb, now(), now());
+    update public.profiles set role = 'delivery', team_role = 'driver' where id = v_del2;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    insert into storage.objects (bucket_id, name, owner, owner_id) values ('delivery-pod', '2026-12-14/t68.jpg', v_del, v_del::text);
+    insert into storage.objects (bucket_id, name, owner, owner_id) values ('trip-photos', '2026-12-14/t68.jpg', v_del, v_del::text);
+    select count(*) into v_n from storage.objects where name = '2026-12-14/t68.jpg';
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_del2, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    select count(*) into v_num from storage.objects where name = '2026-12-14/t68.jpg';
+    reset role;
+    perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    v_res := v_res || jsonb_build_array(case when v_n = 2 and v_num = 0 and (select count(*) from storage.objects where name = '2026-12-14/t68.jpg') = 2
+      then 'PASS T68e a driver reads only the delivery and loading photos they uploaded; fulfilment staff read all' else 'FAIL T68e own ' || v_n || ' other driver ' || v_num end);
+    reset role;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    insert into storage.objects (bucket_id, name, owner, owner_id) values ('product-photos', 't68.jpg', v_pick, v_pick::text);
+    v_res := v_res || jsonb_build_array('FAIL T68f a picker uploaded a catalogue photo');
+  exception when insufficient_privilege then
+    v_res := v_res || jsonb_build_array('PASS T68f catalogue photos need products:edit, not just the admin role');
+  end;
   reset role;
 
   -- Abort on purpose so no test data is ever saved. The message IS the report.

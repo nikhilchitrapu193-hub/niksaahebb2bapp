@@ -5,10 +5,9 @@
 // to a customer account as an outlet manager or approver. Creating a login
 // needs the service-role key, so this runs server-side:
 //   1. check the caller: owner of restaurant_id, or an admin with customers:edit;
-//   2. auth.admin.inviteUserByEmail() with metadata customer_user_of /
-//      customer_role / customer_outlet_id — the sign-up trigger
-//      (handle_new_user, 020) attaches the new login to the account instead of
-//      creating a new one;
+//   2. auth.admin.inviteUserByEmail(), then this function writes the
+//      customer_users row itself. Membership is never passed through user
+//      metadata: the person signing up can set that (migration 026);
 //   3. audit_log row.
 // If the email already has a login, it is attached directly (customer_users
 // row) when it has no account of its own; a staff or owner login is refused.
@@ -90,12 +89,15 @@ Deno.serve(async (req: Request) => {
       result = { attached: true, user_id: found.id };
     } else {
       const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
-        data: { full_name: body.full_name ?? "", phone: body.phone ?? "", customer_user_of: restaurant.id, customer_role: role, customer_outlet_id: outletId ?? "" },
+        data: { full_name: body.full_name ?? "", phone: body.phone ?? "" },
         redirectTo: body.redirect_to || undefined,
       });
       if (error) throw error;
-      // The trigger created the member row; record who invited.
-      await admin.from("customer_users").update({ invited_by: caller.user.id }).eq("user_id", data.user.id);
+      // The member row is written here, with the service role. The sign-up trigger must not
+      // read membership from user metadata: the person signing up controls it (migration 026).
+      const { error: memberError } = await admin.from("customer_users")
+        .insert({ user_id: data.user.id, restaurant_id: restaurant.id, role, outlet_id: outletId, is_active: true, invited_by: caller.user.id });
+      if (memberError) throw memberError;
       result = { invited: true, user_id: data.user.id };
     }
   } catch (e) {

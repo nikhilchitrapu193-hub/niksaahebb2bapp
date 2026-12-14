@@ -37,6 +37,17 @@ export async function listProducts() {
   return unwrap(await supabase.from('products').select('*, categories(name)').order('name'));
 }
 
+// What a visitor who is not signed in may read (column grants to anon, migration 026).
+// Asking for any other column, or '*', is refused by the database: keep these lists
+// and the grants in the migration the same.
+const PUBLIC_PRODUCT_COLUMNS = 'id, sku, name, description, brand, category_id, parent_product_id, variant_label, unit, pack_size, pack_unit, price, market_price, benchmark_label, gst_rate, hsn_code, min_order_qty, in_stock, is_active, photo_path, grade, origin, veg_type, sold_by_weight, shelf_life_days, storage_note';
+const PUBLIC_SECTOR_COLUMNS = 'code, name, description, sort_order, is_active, can_self_register, min_order_value, delivery_fee_below_mov';
+
+/** The public catalogue (home page): active products, public columns only. */
+export async function listPublicProducts() {
+  return unwrap(await supabase.from('products').select(`${PUBLIC_PRODUCT_COLUMNS}, categories(name)`).order('name'));
+}
+
 export function photoUrl(path) {
   if (!path) return null;
   return supabase.storage.from(config.photoBucket).getPublicUrl(path).data.publicUrl;
@@ -164,6 +175,11 @@ export async function checkPincode(pincode) {
 
 export async function listSectors() {
   return unwrap(await supabase.from('sectors').select('*').order('sort_order'));
+}
+
+/** Sectors for the home page and the sign-up form: no credit terms (migration 026). */
+export async function listPublicSectors() {
+  return unwrap(await supabase.from('sectors').select(PUBLIC_SECTOR_COLUMNS).order('sort_order'));
 }
 
 /** Only the editable terms; code and name are fixed. credit_limit '' / null = no limit (migration 015). */
@@ -456,10 +472,6 @@ export async function customerAccess(action, restaurantId, { password } = {}) {
   }
   if (data?.error) throw new Error(data.error);
   return data;
-}
-
-export async function setUserRole(userId, role, isActive) {
-  unwrap(await supabase.rpc('admin_set_user_role', { p_user: userId, p_role: role, p_active: isActive }));
 }
 
 /** Role, team role, scope and active flag in one call (Team screen). */

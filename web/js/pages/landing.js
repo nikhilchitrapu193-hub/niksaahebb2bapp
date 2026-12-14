@@ -5,13 +5,13 @@
 // =============================================================================
 
 import { html, mount, $, on, formatINR } from '../core/ui.js';
-import { listCategories, listProducts, photoUrl, checkPincode, listHelpArticles, listSectors, listContentPages } from '../core/api.js';
+import { listCategories, listPublicProducts, photoUrl, checkPincode, listHelpArticles, listPublicSectors, listContentPages } from '../core/api.js';
 import { categoryTree } from '../core/catalogue.js';
 import { fillFooter } from './page.js';
 import { deliveryFeeEstimate, creditCostEstimate } from '../core/calculators.js';
 
 async function fillCatalogue() {
-  const [categories, products] = await Promise.all([listCategories(), listProducts()]);
+  const [categories, products] = await Promise.all([listCategories(), listPublicProducts()]);
   // Tiles are the top-level categories; a product in a sub-category counts under its parent.
   const countBy = {};
   for (const p of products) countBy[p.category_id] = (countBy[p.category_id] ?? 0) + 1;
@@ -24,7 +24,7 @@ async function fillCatalogue() {
       <strong>${c.name}</strong><span>${c.count} products</span>
     </a>`)}`);
 
-  const featured = products.filter((p) => p.in_stock && p.stock_qty > 0 && !p.parent_product_id).slice(0, 8);
+  const featured = products.filter((p) => p.in_stock && !p.parent_product_id).slice(0, 8);
   mount($('#featured'), html`${featured.map((p) => {
     const url = photoUrl(p.photo_path);
     const saving = p.market_price && p.market_price > p.price;
@@ -80,7 +80,7 @@ async function fillHelp() {
     mount($('#faq-list'), html`${publicOnes.map((a) => html`<details><summary>${a.title}</summary>${String(a.body).split(/\n\s*\n/).filter((p) => p.trim()).map((p) => html`<p>${p.trim()}</p>`)}</details>`)}`);
   }
   // Who we serve (migration 020): one tile per live sector that can sign up, linking to its page when one is published.
-  const [sectors, pages] = await Promise.all([listSectors().catch(() => []), listContentPages().catch(() => [])]);
+  const [sectors, pages] = await Promise.all([listPublicSectors().catch(() => []), listContentPages().catch(() => [])]);
   const tiles = sectors.filter((x) => x.is_active && x.can_self_register).map((x) => ({ ...x, page: pages.find((p) => p.slug === `sector-${x.code}` && p.is_published) }));
   const host = $('#sector-tiles');
   if (host && tiles.length) {
@@ -97,7 +97,7 @@ fillHelp().catch(console.error);
 async function fillCalculators() {
   const sectorSelect = $('#calc-sector');
   if (!sectorSelect) return;
-  const sectors = (await listSectors().catch(() => [])).filter((x) => x.is_active && x.can_self_register);
+  const sectors = (await listPublicSectors().catch(() => [])).filter((x) => x.is_active && x.can_self_register);
   if (!sectors.length) { $('#calculators')?.remove(); return; }
   mount(sectorSelect, html`${sectors.map((x) => html`<option value="${x.code}">${x.name}</option>`)}`);
   const inr = (n) => formatINR(n);

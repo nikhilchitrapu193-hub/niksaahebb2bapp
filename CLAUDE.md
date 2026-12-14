@@ -168,6 +168,7 @@ runner cannot reach Supabase; page tests use the fake client.
 | 20261029000001 | Support channels full: full support ticket lifecycle |
 | 20261030000001 | Delivery photos: `trips.pre_departure_photo_path`, `record_trip_departure()`, `trip-photos` bucket |
 | 20261030000002_super_admin_reset.sql | `reset_test_data()` — function live (pasted by hand), not recorded in the migration log |
+| 20261214000001_security_hardening.sql | Security audit fixes (ADR 0027): sign-up ignores `customer_user_of`, `admin_set_user_role` uncallable, anon column grants on `products` / `sectors`, photo policies, leftover grants. **Not applied live yet (14 Dec 2026): check before relying on it** |
 
 ### Key DB function signatures (call these exactly)
 ```sql

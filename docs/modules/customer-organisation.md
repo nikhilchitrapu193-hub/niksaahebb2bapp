@@ -43,7 +43,7 @@ Settings → Website) whose register button pre-selects the sector.
 | `save_outlet(id, restaurant, name, address, phone, city, pincode, lat, lng, slot, active, warehouse)` | Owner (own account) or `customers:edit` in scope. Warehouse follows the pin code (staff may pass one). The primary outlet cannot be switched off. |
 | `set_customer_user(user, role, outlet, active)` | Owner or `customers:edit`: role / outlet / active. The owner row is fixed. |
 | `my_customer_users()`, `customer_users_of(restaurant)` | Members with names and outlet names, for the customer and for staff. |
-| `handle_new_user()` *(v4)* | Invite metadata `customer_user_of` / `customer_role` / `customer_outlet_id` → a member row instead of a new account; a normal sign-up also gets its owner row. |
+| `handle_new_user()` *(v5, migration 026)* | A normal sign-up gets its account and owner row. It no longer reads `customer_user_of` from sign-up metadata (anyone could send it and join any account): the `customer-users` Edge Function writes the member row. |
 | `place_order(…, p_outlet_id)` *(v7)*, `place_order_for(…, p_outlet_id)` *(v2)* | Build the "restaurant as seen from this outlet" record (`restaurant_for_outlet`) and run the unchanged order core; stamp `outlet_id`; hold the order (`approval_status = pending`) when `customer_needs_approval()` and the placer is an outlet manager. Previous versions are `*_legacy`. |
 | `approve_order(order, approve, note)` | Owner / approver. Approve keeps the order placed; reject cancels it and returns stock. |
 | `set_order_status()` *(v4)* | Staff cannot move a `pending` order anywhere but cancelled. |
