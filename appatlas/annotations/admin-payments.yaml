@@ -19,4 +19,6 @@ admin:
     - "Record receipt: amount, method, reference, date"
     - "Tick invoices or leave them for oldest-due-first"
     - "Open Statement to send them a copy"
+    - "Overdue customers with a phone number show Remind on WhatsApp: it opens WhatsApp with the message written; you tap Send"
+    - "If they still do not pay, ask a super admin to hold deliveries to that location (Customers → Account → Hold)"
   when_to_call_developer: "If an invoice stays unpaid after a receipt fully covering it was applied."

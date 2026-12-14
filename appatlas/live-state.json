@@ -45,7 +45,7 @@
    },
    "profiles": {
     "rls": true,
-    "rows": 2
+    "rows": 4
    },
    "vehicles": {
     "rls": true,
@@ -224,6 +224,10 @@
     "rows": 0
    },
    "payment_allocations": {
+    "rls": true,
+    "rows": 0
+   },
+   "order_delivery_codes": {
     "rls": true,
     "rows": 0
    },
@@ -962,6 +966,15 @@
      ]
     }
    ],
+   "order_delivery_codes": [
+    {
+     "cmd": "SELECT",
+     "name": "order_delivery_codes_select",
+     "roles": [
+      "authenticated"
+     ]
+    }
+   ],
    "order_status_history": [
     {
      "cmd": "SELECT",
@@ -1170,6 +1183,16 @@
     "name": "orders_before_delivered",
     "table": "orders",
     "function": "orders_before_delivered"
+   },
+   {
+    "name": "orders_enforce_outlet_hold",
+    "table": "orders",
+    "function": "enforce_outlet_hold"
+   },
+   {
+    "name": "orders_ensure_delivery_code",
+    "table": "orders",
+    "function": "ensure_delivery_code"
    },
    {
     "name": "orders_notify",
@@ -1561,6 +1584,12 @@
     "search_path_set": true,
     "security_definer": true
    },
+   "list_drivers": {
+    "trigger": false,
+    "overloads": 1,
+    "search_path_set": true,
+    "security_definer": true
+   },
    "my_outlet_id": {
     "trigger": false,
     "overloads": 1,
@@ -1760,6 +1789,12 @@
     "security_definer": false
    },
    "reset_test_data": {
+    "trigger": false,
+    "overloads": 1,
+    "search_path_set": true,
+    "security_definer": true
+   },
+   "set_outlet_hold": {
     "trigger": false,
     "overloads": 1,
     "search_path_set": true,
@@ -2011,6 +2046,12 @@
     "search_path_set": true,
     "security_definer": true
    },
+   "enforce_outlet_hold": {
+    "trigger": true,
+    "overloads": 1,
+    "search_path_set": true,
+    "security_definer": true
+   },
    "notify_order_status": {
     "trigger": true,
     "overloads": 1,
@@ -2073,6 +2114,12 @@
    },
    "default_warehouse_id": {
     "trigger": false,
+    "overloads": 1,
+    "search_path_set": true,
+    "security_definer": true
+   },
+   "ensure_delivery_code": {
+    "trigger": true,
     "overloads": 1,
     "search_path_set": true,
     "security_definer": true
@@ -2360,7 +2407,7 @@
     "security_definer": true
    }
   },
-  "generated": "2026-10-30",
+  "generated": "2026-12-14",
   "migrations": [
    {
     "name": "core_schema",
@@ -2457,6 +2504,30 @@
    {
     "name": "delivery_photos",
     "version": "20261030033758"
+   },
+   {
+    "name": "security_hardening",
+    "version": "20261214053046"
+   },
+   {
+    "name": "atlas_access",
+    "version": "20261214060708"
+   },
+   {
+    "name": "ops_fixes",
+    "version": "20261214060927"
+   },
+   {
+    "name": "delivery_hold",
+    "version": "20261214061655"
+   },
+   {
+    "name": "delivery_code_private",
+    "version": "20261214064030"
+   },
+   {
+    "name": "delivery_code_always",
+    "version": "20261214071254"
    }
   ],
   "team_roles": [
@@ -2564,22 +2635,12 @@
    },
    {
     "role": "city_manager",
-    "action": "approve",
-    "module": "fulfilment"
-   },
-   {
-    "role": "city_manager",
-    "action": "edit",
+    "action": "assign",
     "module": "fulfilment"
    },
    {
     "role": "city_manager",
     "action": "export",
-    "module": "fulfilment"
-   },
-   {
-    "role": "city_manager",
-    "action": "view",
     "module": "fulfilment"
    },
    {
@@ -2711,6 +2772,11 @@
     "role": "city_manager",
     "action": "view",
     "module": "reports"
+   },
+   {
+    "role": "dispatcher",
+    "action": "assign",
+    "module": "fulfilment"
    },
    {
     "role": "dispatcher",
@@ -2830,6 +2896,11 @@
    {
     "role": "logistics_partner",
     "action": "view",
+    "module": "fulfilment"
+   },
+   {
+    "role": "picker",
+    "action": "assign",
     "module": "fulfilment"
    },
    {
@@ -2986,6 +3057,11 @@
     "role": "support",
     "action": "view",
     "module": "customers"
+   },
+   {
+    "role": "support",
+    "action": "assign",
+    "module": "fulfilment"
    },
    {
     "role": "support",
@@ -3006,6 +3082,11 @@
     "role": "warehouse_manager",
     "action": "view",
     "module": "dashboard"
+   },
+   {
+    "role": "warehouse_manager",
+    "action": "assign",
+    "module": "fulfilment"
    },
    {
     "role": "warehouse_manager",
@@ -3062,7 +3143,7 @@
  "edge_functions": [
   {
    "slug": "invite-staff",
-   "version": 2,
+   "version": 4,
    "verify_jwt": true
   },
   {
@@ -3077,9 +3158,14 @@
   },
   {
    "slug": "customer-users",
+   "version": 2,
+   "verify_jwt": true
+  },
+  {
+   "slug": "user-login",
    "version": 1,
    "verify_jwt": true
   }
  ],
- "edge_functions_checked": "2026-10-30"
+ "edge_functions_checked": "2026-12-14"
 }

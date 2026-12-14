@@ -17,4 +17,5 @@ admin:
   workflow:
     - "Procurement → Purchase orders → a PO"
     - "Print / PDF"
+    - "Back closes this tab and returns to the app"
   when_to_call_developer: "If the screen shows a message that is not in this guide, a number looks wrong after saving, or the same action fails for everyone — send the developer the exact message and what you clicked."

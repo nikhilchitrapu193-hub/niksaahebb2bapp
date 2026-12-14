@@ -18,4 +18,5 @@ admin:
     - "Open an order"
     - "Click Invoice"
     - "Print or save as PDF from the browser"
+    - "Back closes the invoice tab and returns to the app"
   when_to_call_developer: "If the invoice total differs from the order total."

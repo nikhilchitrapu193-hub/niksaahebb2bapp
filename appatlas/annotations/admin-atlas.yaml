@@ -14,7 +14,7 @@ admin:
   what_does_it_affect: "Read-only. No database writes. The viewer only reads the pre-built knowledge-graph.json file and shows the embedded atlas HTML."
   what_if_i_change_it: "Changes to who can view it (Settings → Roles) take effect the next time the affected person loads the app. The content only changes when a developer rebuilds with npm run atlas."
   what_if_wrong: "If the content looks stale or counts are wrong, ask a developer to rebuild the atlas with npm run atlas from the project root."
-  prerequisites: "Only team members whose role has the knowledge_base view permission (set in Settings → Roles) see this screen. Super admins have it by default."
+  prerequisites: "Only team members whose role has the knowledge_base view permission (set in Settings → Roles) see this screen. Super admins have it by default. The files themselves are served only to such a signed-in person: the web host checks the permission on every request, so the address alone shows nothing."
   workflow:
     - "Open Knowledge Base from the admin sidebar"
     - "Use the search bar (press / to focus) to find a screen, table or function"
