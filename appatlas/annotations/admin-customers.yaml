@@ -19,4 +19,6 @@ admin:
     - "If they have no warehouse, open Terms and pick one"
     - "Approve"
     - "If they cannot sign in, click Access and choose Resend, Confirm email, Password link or Temporary password"
+    - "To stop deliveries to one location until it pays: Account, the outlet, Hold (super admin). Tick Stop new orders, Stop dispatch or both, type the reason the customer will see"
+    - "To release: Account, the outlet, Change / release, untick both"
   when_to_call_developer: "If Access reports an error other than the email rate limit, or an approved customer still cannot place an order and the Troubleshooting page does not explain why."

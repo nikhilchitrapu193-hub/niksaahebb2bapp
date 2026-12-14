@@ -127,20 +127,22 @@ runner cannot reach Supabase; page tests use the fake client.
 
 ---
 
-## Current build state (updated 2026-10-30)
+## Current build state (updated 2026-12-14)
 
 ### Repository
-- **GitHub**: `nikhilchitrapu193-hub/niksaahebb2bapp`
-- **Latest commit**: `8497471` — super-admin reset feature
+- **GitHub**: `nikhilchitrapu193-hub/niksaahebb2bapp` (`preview` deploys to Cloudflare Pages; `main` is kept equal by merge)
 - **Supabase project ID**: `bzxygscjhvcwahwqgqin`
+- **Site**: `https://www.freshsupply.dpdns.org` (Cloudflare Pages, build output `dist`, Pages Function guarding `/appatlas/`)
 
-### Migrations vs live (checked 2026-10-30 with AppAtlas — see the Repo vs live page)
-24 files in `supabase/migrations/`. The live migration log has 24 rows, but they do not map one to one:
-* 23 files are recorded in the live log (live version numbers differ from the file names; matched by name).
-* `20261030000002_super_admin_reset.sql` is **applied by hand**: `reset_test_data()` exists live, but the migration log
-  has no row for it. To record it: `supabase migration repair --status applied 20261030000002` (changes only the log).
-* The live log has `20261028000001_customer_organisation_v2`, which has **no file** in the repo.
-* Live and repo agree on every table (60, plus 2 views), function (156), policy (91) and trigger.
+### Migrations vs live (snapshot taken 2026-12-14 from the live database — see the Repo vs live page)
+30 files in `supabase/migrations/`. The live migration log has 30 rows:
+* 29 files are recorded in the live log (live version numbers differ from the file names; matched by name).
+* `20261030000002_super_admin_reset.sql` was **applied by hand** (no log row); its function was replaced by
+  `20261214000002_ops_fixes.sql`, which is logged. To tidy the log: `supabase migration repair --status applied 20261030000002`.
+* The live log has `20261028000001_customer_organisation_v2`: an empty marker row with no SQL, so nothing is missing from the repo.
+* Live: 61 tables + 2 views (RLS on every table), 161 functions (149 SECURITY DEFINER, every one with `search_path` set),
+  92 policies, 80 triggers. `tests/fixtures/live-schema.json` and `appatlas/live-state.json` were regenerated from live on 2026-12-14.
+* Never run `supabase db push` against this project: the version numbers do not match the file names.
 
 | File | What it does |
 |------|-------------|
@@ -233,7 +235,7 @@ Both Nikhil and Saaheb have `profiles.team_role = 'super_admin'`. No separate co
 `is_super_admin()` checks `role = 'admin' AND team_role = 'super_admin'` on the profiles table.
 
 ### Edge functions (checked 2026-10-30)
-Deployed: `customer-access`, `customer-users`, `invite-staff`, `send-notifications`, `user-login` (v1, 14 Dec 2026; `user-email` was its one-day predecessor: still deployed, unused once this patch is pushed, delete it in the dashboard). `invite-staff` is v4.
+Deployed (checked 2026-12-14): `customer-access` v1, `customer-users` v2, `invite-staff` v4, `send-notifications` v1, `user-login` v1. `user-email` was deleted.
 **Not deployed:** `razorpay-order`, `razorpay-webhook` — so "Pay online" cannot work yet even with keys set.
 Deploy with `supabase functions deploy razorpay-order` and `supabase functions deploy razorpay-webhook`.
 

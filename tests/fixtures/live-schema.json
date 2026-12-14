@@ -1,6 +1,6 @@
 {
   "_comment": "Live schema snapshot for tests/schema.test.js. Regenerate with supabase/tests/schema_snapshot.sql after applying a migration.",
-  "generated": "2026-10-30",
+  "generated": "2026-12-14",
   "tables": {
     "audit_log": ["id","table_name","row_id","action","changed_by","changed_at","changes"],
     "benchmark_prices": ["id","source_id","product_id","price_date","price","market","note","entered_by","created_at"],
@@ -132,6 +132,7 @@
     "orders.sector_code>sectors",
     "orders.warehouse_id>warehouses",
     "outlets.city_id>cities",
+    "outlets.hold_set_by>profiles",
     "outlets.restaurant_id>restaurants",
     "outlets.warehouse_id>warehouses",
     "payment_allocations.credit_note_id>credit_notes",

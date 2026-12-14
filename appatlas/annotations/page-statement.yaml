@@ -17,4 +17,5 @@ admin:
     - "Payments → a customer → Statement (or the customer's own Payments page)"
     - "Pick the dates"
     - "Print or save as PDF"
+    - "Back closes this tab and returns to the app"
   when_to_call_developer: "If the closing balance differs from Receivables for the same customer."
