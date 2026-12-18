@@ -15,7 +15,8 @@
     "atlas:check": "node tools/appatlas/cli.js check",
     "check:security": "node scripts/check-security.js",
     "check:deps": "npm audit --audit-level=high",
-    "check:all": "npm test && npm run atlas:check && npm run check:security && npm run check:deps"
+    "check:all": "npm test && npm run atlas:check && npm run check:security && npm run check:deps",
+    "check:launch": "node scripts/check-launch.js"
   },
   "devDependencies": {
     "jsdom": "^26.0.0"

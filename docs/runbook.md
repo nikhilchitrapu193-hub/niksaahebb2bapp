@@ -475,3 +475,71 @@ Run before every push, or any time you want reassurance:
 
 GitHub runs all of them on every push to `preview` and `main`. A red tick there means one of these failed;
 open the run to see which rule, and the message names the fix.
+
+---
+
+## Backups
+
+A backup runs every night at 01:12 IST (GitHub → Actions → **Nightly backup**), and can be run by hand
+from that page at any time. Each one is encrypted, then restored into a throwaway database and its rows
+counted — so a backup that would not come back fails loudly instead of sitting there looking fine.
+
+**While the repository is public, the backup skips itself** and says so in the run summary. Files produced
+by a build in a public repository can be downloaded by anyone, and your customers' details must not be
+among them. Make the repository private and the next run backs up normally; there is no switch to set.
+
+### Setting it up (once)
+Two secrets, under **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Where it comes from |
+|---|---|
+| `SUPABASE_DB_URL` | Supabase → Project Settings → Database → Connection string → URI. **Use the Session pooler one**, not the direct host: GitHub's machines have no IPv6 and the direct host is IPv6-only |
+| `BACKUP_PASSPHRASE` | A long random passphrase you make up (20 characters minimum; the workflow refuses anything shorter) |
+
+Keep the passphrase where you keep your recovery codes — on paper, or somewhere that is not only the
+phone you might lose. **If it is lost, the backups cannot be opened by anyone, including me.**
+
+Giving GitHub the database address means someone who takes over your GitHub account could reach the
+database. That is why branch protection and two-factor on GitHub matter, and why the dump is encrypted
+with a passphrase GitHub never sees.
+
+### Restoring from a backup
+1. GitHub → Actions → Nightly backup → the run you want → **Artifacts** → download, and unzip.
+2. Decrypt it (you will be asked for the passphrase):
+
+```
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+  -in fresh-supply-YYYY-MM-DD.dump.enc -out fresh-supply.dump
+```
+
+3. Restore into a database. Into a fresh local PostgreSQL 17 to inspect it:
+
+```
+createdb fresh_supply_restored
+pg_restore --no-owner -d fresh_supply_restored fresh-supply.dump
+```
+
+   Into a Supabase project, use that project's Session pooler URI in place of `-d`:
+
+```
+pg_restore --no-owner -d "postgresql://...pooler..." fresh-supply.dump
+```
+
+4. Check it is all there:
+
+```
+psql -d fresh_supply_restored -c "select count(*) from public.products"
+psql -d fresh_supply_restored -c "select count(*) from public.orders"
+```
+
+The client must be PostgreSQL **17** or newer — the live database is 17.11 and an older `pg_dump` or
+`pg_restore` refuses to work with it.
+
+**Do this by hand once**, even though the workflow verifies every night. The point is that *you* have
+done it, on your own machine, before the day you need it.
+
+### What the backup does not cover
+The dump holds the database: every table, function, policy and row, including logins. It does not hold
+the website files (those are in GitHub), the Edge Functions (also in GitHub, under
+`supabase/functions/`), or anything stored in Supabase Storage — product photos, delivery photos,
+customer documents. Storage is not yet backed up; it is on the list.

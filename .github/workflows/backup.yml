@@ -1,0 +1,219 @@
+# =============================================================================
+# Nightly backup — encrypted, then restored to prove it works
+#
+# Two things make this trustworthy rather than reassuring:
+#   1. The dump is encrypted with a passphrase only you hold, so the stored file
+#      is useless to anyone who gets at it.
+#   2. Every backup is restored into a throwaway database and its rows counted.
+#      A backup nobody has restored is not a backup.
+#
+# While the repository is PUBLIC this skips with a warning instead of running:
+# build artifacts in a public repository can be downloaded by anyone, and your
+# customers' details must not be among them. It starts working by itself the day
+# the repository is made private — there is no switch to remember.
+#
+# Two secrets are needed (Settings -> Secrets and variables -> Actions):
+#   SUPABASE_DB_URL     the Session pooler URI from Supabase -> Project Settings
+#                       -> Database -> Connection string. Use the *pooler* one:
+#                       GitHub runners have no IPv6, and the direct host is
+#                       IPv6-only.
+#   BACKUP_PASSPHRASE   a long random passphrase. Store it where you store your
+#                       recovery codes, NOT only in a password manager that
+#                       lives on the phone you might lose. Lose it and the
+#                       backups cannot be opened — by anyone, including me.
+# =============================================================================
+
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: '42 19 * * *'      # 01:12 IST
+  workflow_dispatch:            # run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Dump and encrypt
+    runs-on: ubuntu-latest
+    outputs:
+      ran: ${{ steps.guard.outputs.ran }}
+    steps:
+      - name: Only back up a private repository
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          private=$(gh repo view "${{ github.repository }}" --json isPrivate --jq .isPrivate)
+          if [ "$private" != "true" ]; then
+            echo "ran=no" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Backup skipped::The repository is public, so a database backup would be downloadable by anyone. Make the repository private and this starts working on its own."
+            {
+              echo "## Backup skipped"
+              echo
+              echo "This repository is still **public**. A database dump stored here could be downloaded"
+              echo "by anyone, so no backup was taken."
+              echo
+              echo "Make the repository private (Settings → General → Danger Zone → Change visibility)."
+              echo "Nothing else needs changing: the next run will back up normally."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "ran=yes" >> "$GITHUB_OUTPUT"
+
+      - name: Check the two secrets exist
+        if: steps.guard.outputs.ran == 'yes'
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          missing=""
+          [ -z "${DB_URL:-}" ] && missing="$missing SUPABASE_DB_URL"
+          [ -z "${PASSPHRASE:-}" ] && missing="$missing BACKUP_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::error title=Backup not configured::Missing secret(s):$missing — add them under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          if [ ${#PASSPHRASE} -lt 20 ]; then
+            echo "::error::BACKUP_PASSPHRASE is shorter than 20 characters. Use a long random one; it is the only thing protecting the dump."
+            exit 1
+          fi
+
+      # The live database is PostgreSQL 17. pg_dump refuses to dump a server
+      # newer than itself, so the client major version must match.
+      - name: Install the PostgreSQL 17 client
+        if: steps.guard.outputs.ran == 'yes'
+        run: |
+          set -euo pipefail
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/pgdg.gpg
+          echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          pg_dump --version
+
+      - name: Dump and encrypt
+        if: steps.guard.outputs.ran == 'yes'
+        env:
+          PGCONNECT_TIMEOUT: '30'
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y-%m-%d)
+          # --no-owner: ownership belongs to Supabase's own roles and would only
+          # get in the way on restore. Grants are kept, so permissions survive.
+          pg_dump -Fc --no-owner --quote-all-identifiers "$SUPABASE_DB_URL" > plain.dump
+          bytes=$(stat -c%s plain.dump)
+          if [ "$bytes" -lt 100000 ]; then
+            echo "::error::The dump is only ${bytes} bytes — too small to be the real database. Nothing was kept."
+            exit 1
+          fi
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
+            -pass env:BACKUP_PASSPHRASE -in plain.dump -out "fresh-supply-${stamp}.dump.enc"
+          shred -u plain.dump
+          {
+            echo "backup: fresh-supply-${stamp}.dump.enc"
+            echo "taken:  $(date -u +'%Y-%m-%d %H:%M UTC')"
+            echo "size:   $(stat -c%s "fresh-supply-${stamp}.dump.enc") bytes (encrypted)"
+            echo "cipher: aes-256-cbc, pbkdf2, 600000 iterations"
+            echo "restore: see docs/runbook.md, 'Restoring from a backup'"
+          } > manifest.txt
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+
+      - name: Keep it for 30 days
+        if: steps.guard.outputs.ran == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-${{ env.STAMP }}
+          path: |
+            fresh-supply-*.dump.enc
+            manifest.txt
+          retention-days: 30
+
+  verify:
+    name: Restore it and count the rows
+    needs: backup
+    if: needs.backup.outputs.ran == 'yes'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: verify
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backup-*
+          merge-multiple: true
+
+      - name: Install the PostgreSQL 17 client
+        run: |
+          set -euo pipefail
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/pgdg.gpg
+          echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Decrypt and restore
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          PGPASSWORD: verify
+        run: |
+          set -euo pipefail
+          # Supabase's own roles do not exist in a plain Postgres, and the dump
+          # grants permissions to them. Create them so the grants apply.
+          for role in anon authenticated service_role authenticator supabase_admin \
+                      supabase_auth_admin supabase_storage_admin dashboard_user \
+                      supabase_read_only_user supabase_realtime_admin pgbouncer; do
+            psql -h localhost -U postgres -d postgres -q \
+              -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname='$role') then create role \"$role\"; end if; end \$\$;"
+          done
+          createdb -h localhost -U postgres verify_restore
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE \
+            -in fresh-supply-*.dump.enc \
+            | pg_restore -h localhost -U postgres -d verify_restore --no-owner 2> restore.log || true
+          echo "restore messages: $(wc -l < restore.log)"
+          tail -20 restore.log || true
+
+      - name: Count what came back
+        env:
+          PGPASSWORD: verify
+        run: |
+          set -euo pipefail
+          tables=$(psql -h localhost -U postgres -d verify_restore -tAc \
+            "select count(*) from information_schema.tables where table_schema='public'")
+          functions=$(psql -h localhost -U postgres -d verify_restore -tAc \
+            "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'")
+          products=$(psql -h localhost -U postgres -d verify_restore -tAc "select count(*) from public.products")
+          orders=$(psql -h localhost -U postgres -d verify_restore -tAc "select count(*) from public.orders")
+          echo "tables=$tables functions=$functions products=$products orders=$orders"
+          # A restore that brings back almost nothing is a failed backup, however
+          # cleanly it ran.
+          if [ "$tables" -lt 50 ] || [ "$functions" -lt 100 ]; then
+            echo "::error title=Backup is not restorable::Only $tables tables and $functions functions came back. Do not rely on this backup."
+            exit 1
+          fi
+          {
+            echo "## Backup verified"
+            echo
+            echo "Restored into a clean PostgreSQL 17 and counted:"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Tables | $tables |"
+            echo "| Functions | $functions |"
+            echo "| Products | $products |"
+            echo "| Orders | $orders |"
+            echo
+            echo "Download it from the Artifacts section of this run. To open it you need"
+            echo "\`BACKUP_PASSPHRASE\`; the steps are in \`docs/runbook.md\`."
+          } >> "$GITHUB_STEP_SUMMARY"
