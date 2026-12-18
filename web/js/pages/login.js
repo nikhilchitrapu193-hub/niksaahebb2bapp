@@ -17,9 +17,9 @@
 // =============================================================================
 
 import { html, mount, $, on, withBusy } from '../core/ui.js';
-import { signIn, signUpRestaurant, signUpStaff, requestPasswordReset, resendConfirmation, loadCurrentUser, homeFor, loginFor } from '../core/auth.js';
+import { signIn, signUpRestaurant, signUpStaff, requestPasswordReset, resendConfirmation, loadCurrentUser, homeFor, loginFor, twoStepPending } from '../core/auth.js';
 import { currentPosition } from '../core/geo.js';
-import { claimFirstAdmin, listCities, listPublicSectors } from '../core/api.js';
+import { claimFirstAdmin, listCities, listPublicSectors, listTwoStepFactors, confirmTwoStepCode, recordTwoStepEvent } from '../core/api.js';
 import { supabase } from '../core/supabase.js';
 import { ROLE_LABELS, webRoot } from '../core/config.js';
 
@@ -30,7 +30,7 @@ const canSetup = ROLE === 'admin';          // first-admin setup, works only whi
 // #register opens the register tab; #register&sector=defence (from a sector page, migration 020) also pre-selects the sector.
 const hashParams = new URLSearchParams(location.hash.replace(/^#register[&?]?/, ''));
 const presetSector = location.hash.startsWith('#register') ? (hashParams.get('sector') ?? '') : '';
-let mode = (canRegister && location.hash.startsWith('#register')) ? 'register' : 'signin'; // 'signin' | 'register' | 'setup' | 'forgot'
+let mode = (canRegister && location.hash.startsWith('#register')) ? 'register' : 'signin'; // 'signin' | 'register' | 'setup' | 'forgot' | 'two-step'
 
 // Cities and sectors for the register form (public lists). Every active sector
 // with can_self_register (all of them unless switched off under Settings →
@@ -56,6 +56,23 @@ const otherLogins = html`<p class="muted small center" style="margin-top:var(--s
   · <a href="${webRoot}">Home</a></p>`;
 
 function view() {
+  // The password was right and this account has an authenticator app set up, so
+  // the sign-in is not finished until the 6-digit code is accepted (migration 031).
+  if (mode === 'two-step') {
+    return html`${brand}
+      <h1>Enter your code</h1>
+      <p class="muted" style="margin:var(--space-2) 0 var(--space-5)">Open your authenticator app and type the 6-digit code for Fresh Supply. It changes every 30 seconds.</p>
+      <form id="form" class="stack" novalidate>
+        <label class="field"><span class="label">6-digit code</span>
+          <input class="input code-input" name="code" inputmode="numeric" autocomplete="one-time-code"
+                 pattern="[0-9 ]{6,9}" maxlength="9" required autofocus placeholder="123456"></label>
+        <button class="btn primary block large" type="submit">Confirm</button>
+        <button class="btn ghost block" type="button" data-signout>Cancel and sign out</button>
+        <p class="form-error" id="error" role="alert"></p>
+        <p class="muted small">Lost the phone with your authenticator? Use your spare device, or ask whoever administers this system to clear it for you.</p>
+      </form>${otherLogins}`;
+  }
+
   if (mode === 'forgot') {
     return html`${brand}
       <h1>Reset password</h1>
@@ -150,6 +167,7 @@ on(root, 'click', '#use-location', async (_e, button) => {
 });
 
 on(root, 'click', '[data-mode]', (e, el) => { e.preventDefault(); mode = el.dataset.mode; render(); });
+on(root, 'click', '[data-signout]', async (e) => { e.preventDefault(); await supabase.auth.signOut(); mode = 'signin'; render(); });
 on(root, 'change', '[name=sectorCode]', (_e, el) => {
   const hint = $('#sector-hint', root);
   if (hint) hint.textContent = sectors.find((s) => s.code === el.value)?.description ?? '';
@@ -167,6 +185,17 @@ on(root, 'submit', '#form', async (event, form) => {
     await withBusy(button, async () => {
       if (mode === 'signin') {
         await signIn(values.email, values.password);
+        if (await twoStepPending()) { mode = 'two-step'; render(); return; }
+        await redirectHome();
+      } else if (mode === 'two-step') {
+        const [factor] = await listTwoStepFactors();
+        if (!factor) { await redirectHome(); return; }
+        try {
+          await confirmTwoStepCode(factor.id, values.code);
+        } catch (error) {
+          await recordTwoStepEvent('code_rejected');
+          throw error;
+        }
         await redirectHome();
       } else if (mode === 'setup') {
         const { needsEmailConfirmation } = await signUpStaff(values);
@@ -225,6 +254,7 @@ function mountNotice(text) {
 /** Replace cryptic auth messages with plain language. */
 function friendly(message) {
   if (/invalid login credentials/i.test(message)) return 'Incorrect email or password.';
+  if (/totp|mfa|challenge/i.test(message) && /invalid|expired/i.test(message)) return 'That code was not accepted. Wait for the next one and type it without spaces. If it keeps failing, check that your phone clock is set automatically.';
   if (/already registered/i.test(message)) return 'An account with this email already exists. Try signing in.';
   if (/email not confirmed/i.test(message)) return 'Your email is not confirmed yet. Use the link we emailed you, or resend it below.';
   return message;

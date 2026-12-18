@@ -9,7 +9,7 @@ screens: []
 admin:
   who_uses_it: "Staff and customers trigger them through buttons (invite, Access, Send now, Pay online); a scheduler and Razorpay call some directly."
   what_does_it_affect: "Invites, customer login rescue, every SMS and email, and online payments."
-  what_is_this: "Small server programs for the jobs the browser must not do itself: adding staff and customer members, rescuing customer logins, changing a login's email or password (user-login, super admin), sending SMS and email, and taking online payments."
+  what_is_this: "Small server programs for the jobs the browser must not do itself: adding staff and customer members, rescuing customer logins, changing a login's email or password (user-login, super admin), sending SMS and email, and taking online payments. invite-staff and user-login also ask the database, with the caller's own token, whether two-step login was satisfied this sign-in, so a stolen password cannot use them (migration 031)."
   why_it_exists: "They hold secret keys (service role, payment and SMS keys) that must never reach the browser."
   what_if_i_change_it: "Secrets are set in Supabase → Edge Functions → Secrets; deploying a new version replaces the old one at once."
   what_if_wrong: "A function that is not deployed makes its button fail (online payment today). A wrong secret makes messages or payments fail."

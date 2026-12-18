@@ -10,9 +10,9 @@
 //   fake.calls  → every write / rpc the app made, for assertions
 // =============================================================================
 
-export function createFake({ tables = {}, rpc = {}, session = null } = {}) {
+export function createFake({ tables = {}, rpc = {}, session = null, factors = [] } = {}) {
   const calls = [];
-  const state = { session };
+  const state = { session, factors };
 
   function from(table) {
     const q = { filters: [], op: 'select', payload: null, one: null };
@@ -66,6 +66,31 @@ export function createFake({ tables = {}, rpc = {}, session = null } = {}) {
       resetPasswordForEmail: async () => ({ data: {}, error: null }),
       resend: async (payload) => { calls.push({ type: 'resend', payload }); return { data: {}, error: null }; },
       updateUser: async () => ({ data: {}, error: null }),
+      // Two-step login (migration 031). state.factors holds what is set up;
+      // code '000000' is the one the fake rejects, so tests can check that path.
+      mfa: {
+        listFactors: async () => ({ data: { totp: state.factors ?? [], phone: [] }, error: null }),
+        enroll: async (options) => {
+          calls.push({ type: 'mfaEnroll', options });
+          return { data: { id: 'factor-1', totp: { qr_code: 'data:image/svg+xml;base64,PHN2Zy8+', secret: 'JBSWY3DPEHPK3PXP' } }, error: null };
+        },
+        challenge: async ({ factorId }) => ({ data: { id: 'challenge-1', factorId }, error: null }),
+        verify: async ({ factorId, code }) => {
+          calls.push({ type: 'mfaVerify', factorId, code });
+          if (String(code) === '000000') return { data: null, error: { message: 'Invalid TOTP code entered' } };
+          state.factors = [{ id: factorId, status: 'verified', friendly_name: 'Authenticator' }];
+          state.session = { ...(state.session ?? {}), aal: 'aal2' };
+          return { data: {}, error: null };
+        },
+        unenroll: async ({ factorId }) => { calls.push({ type: 'mfaUnenroll', factorId }); state.factors = []; return { data: {}, error: null }; },
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: {
+            currentLevel: state.session?.aal ?? 'aal1',
+            nextLevel: (state.factors ?? []).some((f) => f.status === 'verified') ? 'aal2' : 'aal1',
+          },
+          error: null,
+        }),
+      },
     },
     functions: {
       invoke: async (name, { body } = {}) => {

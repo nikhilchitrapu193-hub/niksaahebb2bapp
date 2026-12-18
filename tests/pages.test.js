@@ -63,10 +63,11 @@ const PRICING_RPC = { ...ADMIN_RPC, publish_due_prices: () => 0, price_board: ()
 const TERMS = { min_order_value: 2000, delivery_fee_below_mov: 99, credit_days: 7, needs_po_reference: false, sector_name: 'Restaurants & cloud kitchens', delivers: true };
 
 /** Install DOM + fake backend for one test. */
-function setup({ session, profile, tables = {}, rpc = {}, body }) {
+function setup({ session, profile, tables = {}, rpc = {}, body, factors = [] }) {
   const env = installDom(body);
   const fake = createFake({
     session,
+    factors,
     tables: {
       profiles: profile ? [profile] : [], categories: [{ id: 'c1', name: 'Vegetables', sort_order: 10, parent_id: null }, { id: 'c1a', name: 'Leafy greens', sort_order: 11, parent_id: 'c1' }],
       cities: [CITY], warehouses: [WAREHOUSE], service_zones: [ZONE], sectors: SECTORS, team_roles: TEAM_ROLES,
@@ -2519,4 +2520,112 @@ test('back.js: steps back when there is history; in a fresh tab it closes the ta
   assert.deepEqual(calls.splice(0), ['close'], 'a tab opened for the invoice closes');
   goBack('/home', win(1, false));
   assert.deepEqual(calls.splice(0), ['close', 'assign /home'], 'a tab the browser will not close goes to the fallback');
+});
+
+// ---------------------------------------------------------------------------
+// Two-step login (migration 031)
+// ---------------------------------------------------------------------------
+
+test('login: an account with an authenticator is asked for the code before it gets in', async () => {
+  const { document, location, fake } = setup({
+    profile: ADMIN,
+    body: '<div id="auth-root" data-role="admin"></div>',
+    factors: [{ id: 'factor-1', status: 'verified', friendly_name: 'Authenticator' }],
+  });
+  fake.tables.profiles = [{ ...ADMIN, id: 'u-a@x.com' }];   // the id the fake assigns on sign-in
+  await importFresh('web/js/pages/login.js');
+  await waitFor(() => document.querySelector('#form'));
+  document.querySelector('[name=email]').value = 'a@x.com';
+  document.querySelector('[name=password]').value = 'secret123';
+  document.querySelector('#form').dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+
+  // The password alone did not let them through.
+  const code = await waitFor(() => document.querySelector('[name=code]'));
+  assert.match(document.body.textContent, /6-digit code/);
+  assert.ok(!location.href, 'not signed in until the code is accepted');
+
+  code.value = '123456';
+  document.querySelector('#form').dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.type === 'mfaVerify'));
+  assert.equal(fake.calls.find((c) => c.type === 'mfaVerify').code, '123456');
+  await waitFor(() => location.href);
+  assert.match(location.href, /admin\/$/);
+});
+
+test('login: a code that is not accepted explains what to do and keeps them out', async () => {
+  const { document, location, fake } = setup({
+    profile: ADMIN,
+    body: '<div id="auth-root" data-role="admin"></div>',
+    factors: [{ id: 'factor-1', status: 'verified', friendly_name: 'Authenticator' }],
+  });
+  fake.tables.profiles = [{ ...ADMIN, id: 'u-a@x.com' }];
+  await importFresh('web/js/pages/login.js');
+  await waitFor(() => document.querySelector('#form'));
+  document.querySelector('[name=email]').value = 'a@x.com';
+  document.querySelector('[name=password]').value = 'secret123';
+  document.querySelector('#form').dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+  const code = await waitFor(() => document.querySelector('[name=code]'));
+  code.value = '000000';                                   // the fake rejects this one
+  document.querySelector('#form').dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => document.querySelector('#error').textContent);
+  assert.match(document.querySelector('#error').textContent, /phone clock/);
+  assert.ok(!location.href, 'a rejected code does not sign anyone in');
+  assert.ok(fake.calls.some((c) => c.name === 'record_two_step_event' && c.args.p_event === 'code_rejected'),
+    'the rejected code is recorded in the audit log');
+});
+
+test('settings: the two-step panel shows a QR code and confirming it records the setup', async () => {
+  const { document, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } },
+    profile: ADMIN,
+    tables: { company_settings: [{ ...COMPANY, test_mode: true, require_two_step: false }] },
+    rpc: {
+      ...ADMIN_RPC,
+      two_step_status: () => ({ enrolled: false, session_verified: false, required: false, is_super_admin: true }),
+      record_two_step_event: () => null,
+    },
+  });
+  location.hash = '#settings';
+  await importFresh('web/js/pages/admin/main.js');
+  const start = await waitFor(() => document.querySelector('#two-step-start'));
+  assert.match(document.querySelector('#two-step').textContent, /Not set up on this account/);
+  start.click();
+
+  // The secret is offered in text as well, for a phone that cannot scan.
+  const field = await waitFor(() => document.querySelector('#two-step-form [name=code]'));
+  assert.ok(document.querySelector('.qr-panel img'), 'the QR code is shown');
+  assert.match(document.querySelector('.two-step-secret').textContent, /JBSWY3DPEHPK3PXP/);
+
+  field.value = '123456';
+  document.querySelector('#two-step-form').dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'record_two_step_event' && c.args.p_event === 'enrolled'));
+  assert.equal(fake.calls.find((c) => c.type === 'mfaVerify').factorId, 'factor-1');
+});
+
+test('settings: two-step cannot be removed in a session that never entered a code', async () => {
+  const { document } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } },
+    profile: ADMIN,
+    tables: { company_settings: [{ ...COMPANY, test_mode: true, require_two_step: true }] },
+    rpc: { ...ADMIN_RPC, two_step_status: () => ({ enrolled: true, session_verified: false, required: true, is_super_admin: true }) },
+  });
+  location.hash = '#settings';
+  await importFresh('web/js/pages/admin/main.js');
+  const remove = await waitFor(() => document.querySelector('#two-step-remove'));
+  assert.ok(remove.disabled, 'removing the second step needs the code first');
+  assert.match(document.querySelector('#two-step').textContent, /sign out and sign in again/i);
+});
+
+test('settings: with test mode off the reset button is disabled', async () => {
+  const { document } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } },
+    profile: ADMIN,
+    tables: { company_settings: [{ ...COMPANY, test_mode: false, require_two_step: false }] },
+    rpc: { ...ADMIN_RPC, two_step_status: () => ({ enrolled: true, session_verified: true, required: false, is_super_admin: true }) },
+  });
+  location.hash = '#settings';
+  await importFresh('web/js/pages/admin/main.js');
+  const reset = await waitFor(() => document.querySelector('#reset-btn'));
+  assert.ok(reset.disabled, 'the wipe is unavailable once test mode is off');
+  assert.ok(!document.querySelector('#test-mode').checked);
 });

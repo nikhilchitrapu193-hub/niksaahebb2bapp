@@ -5,6 +5,8 @@
 // screen, so nobody is stuck waiting for an email that never arrives:
 //   set_email     change the email address (mistyped, lost mailbox)
 //   set_password  set a password to pass on by phone or WhatsApp
+// A super admin with two-step login set up must have entered the 6-digit code
+// this sign-in (migration 031); the check is below, item 1b.
 // Both need the service-role key, so they run here. Both mark the email as
 // confirmed, so nothing has to be delivered for the login to work.
 // One audit_log row per action: who, whose login, old and new address — never
@@ -30,7 +32,8 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json(405, { error: "POST only" });
 
-  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
   // ---- 1. Who is calling? An active super admin, nobody else.
   const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -41,6 +44,19 @@ Deno.serve(async (req: Request) => {
   if (!profile || !profile.is_active || profile.role !== "admin" || profile.team_role !== "super_admin") {
     return json(403, { error: "Only a super admin can change another person's login" });
   }
+
+  // ---- 1b. Two-step login (migration 031) ----------------------------------
+  // This function acts with the service key, so the database cannot see who
+  // asked. We open a second connection carrying the caller's OWN token and let
+  // the database apply the very same rule it applies to holds, roles and the
+  // reset — one rule, one wording, in one place. It passes for an account with
+  // no authenticator set up, so nobody is locked out by this shipping.
+  const asCaller = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    auth: { persistSession: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { error: twoStepError } = await asCaller.rpc("require_two_step", { p_action: "change another person's login" });
+  if (twoStepError) return json(403, { error: twoStepError.message });
 
   // ---- 2. Whose login, which action?
   let body: { action?: string; user_id?: string; email?: string; password?: string };

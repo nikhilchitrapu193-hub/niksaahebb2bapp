@@ -1462,3 +1462,65 @@ async function atlasFetch(file) {
 export async function resetTestData() {
   return unwrap(await supabase.rpc('reset_test_data'));
 }
+
+// -----------------------------------------------------------------------------
+// Two-step login (migration 031)
+//
+// Supabase Auth owns the authenticator itself: it makes the QR code, checks the
+// 6-digit code, and stamps the session's token with aal2 once the code is
+// accepted. These are thin wrappers around that, plus two calls of ours —
+// two_step_status tells the panel what to show, record_two_step_event puts
+// setting up and removing into the audit log beside every other change.
+// -----------------------------------------------------------------------------
+
+/** { enrolled, session_verified, required, is_super_admin } */
+export async function twoStepStatus() {
+  return unwrap(await supabase.rpc('two_step_status'));
+}
+
+/** Audit only: never let a logging failure stop what the person was doing. */
+export async function recordTwoStepEvent(event) {
+  try { await supabase.rpc('record_two_step_event', { p_event: event }); } catch { /* ignore */ }
+}
+
+/** The confirmed authenticators on this account. */
+export async function listTwoStepFactors() {
+  const { data, error } = await supabase.auth.mfa.listFactors();
+  if (error) throw new Error(error.message);
+  return (data?.totp ?? []).filter((f) => f.status === 'verified');
+}
+
+/** Start setting one up: the QR code to scan and the secret to type if scanning fails. */
+export async function startTwoStepEnrolment() {
+  const { data, error } = await supabase.auth.mfa.enroll({
+    factorType: 'totp',
+    friendlyName: `Authenticator ${new Date().toISOString().slice(0, 10)}`,
+  });
+  if (error) throw new Error(error.message);
+  return { factorId: data?.id, qr: data?.totp?.qr_code ?? '', secret: data?.totp?.secret ?? '' };
+}
+
+/** Prove a 6-digit code — the same two steps whether setting up or signing in. */
+export async function confirmTwoStepCode(factorId, code) {
+  const challenge = await supabase.auth.mfa.challenge({ factorId });
+  if (challenge.error) throw new Error(challenge.error.message);
+  const { error } = await supabase.auth.mfa.verify({
+    factorId, challengeId: challenge.data?.id, code: String(code).replace(/\D/g, ''),
+  });
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Remove the authenticator. Removing happens inside Supabase Auth, where our
+ * database triggers cannot reach, so this session must have passed the code step
+ * first — otherwise a stolen password could simply take the second step away.
+ */
+export async function removeTwoStep(factorId) {
+  const status = await twoStepStatus();
+  if (!status?.session_verified) {
+    throw new Error('Enter your 6-digit code first: sign out, sign in again with the code, then remove it.');
+  }
+  const { error } = await supabase.auth.mfa.unenroll({ factorId });
+  if (error) throw new Error(error.message);
+  await recordTwoStepEvent('removed');
+}

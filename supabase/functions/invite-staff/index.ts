@@ -5,7 +5,8 @@
 // the Team screen. Creating users needs the service-role key, which must never
 // reach a browser, so this small server-side function does it:
 //
-//   1. Check the caller's JWT belongs to an active admin with team:edit.
+//   1. Check the caller's JWT belongs to an active admin with team:edit, and
+//      that two-step login was satisfied this sign-in (migration 031).
 //   2. auth.admin.inviteUserByEmail() — Supabase emails a magic link; or, when
 //      a password is given, auth.admin.createUser() and no email at all.
 //   3. Set the new profile's role (the sign-up trigger always creates
@@ -59,6 +60,19 @@ Deno.serve(async (req: Request) => {
       .eq("team_role", profile.team_role).eq("module", "team").eq("action", "edit").maybeSingle();
     if (!perm) return json(403, { error: "Needs team: edit" });
   }
+
+  // ---- 1b. Two-step login (migration 031) ----------------------------------
+  // This function acts with the service key, so the database cannot see who
+  // asked. We open a second connection carrying the caller's OWN token and let
+  // the database apply the very same rule it applies to holds, roles and the
+  // reset — one rule, one wording, in one place. It passes for an account with
+  // no authenticator set up, so nobody is locked out by this shipping.
+  const asCaller = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    auth: { persistSession: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { error: twoStepError } = await asCaller.rpc("require_two_step", { p_action: "invite or create a staff login" });
+  if (twoStepError) return json(403, { error: twoStepError.message });
 
   // ---- 2. Validate input ----------------------------------------------------
   let body: { email?: string; role?: string; full_name?: string; team_role?: string | null; redirect_to?: string; password?: string };

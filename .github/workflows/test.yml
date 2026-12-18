@@ -19,3 +19,5 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run atlas:check
+      - run: npm run check:security
+      - run: npm run check:deps

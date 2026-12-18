@@ -383,3 +383,14 @@ details.more .form-grid { margin-top: var(--space-2); }
 .bar-label { font-size: 10px; color: var(--ink-muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .danger-text { color: var(--danger); }
 .nav-link[hidden] { display: none; }   /* a tab the account does not need (Approvals, migration 020) */
+
+/* ---- Two-step login (migration 031) --------------------------------------
+   The QR panel sits side by side on a desktop and stacks on a phone, where the
+   person is usually holding the phone that does the scanning. */
+.qr-panel { display: flex; gap: var(--space-4); align-items: flex-start; flex-wrap: wrap; }
+.qr-panel img { border: 1px solid var(--line, #e5e7eb); border-radius: var(--radius, 8px); background: #fff; padding: var(--space-2); }
+.two-step-secret { display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .14em; font-size: .95rem; background: var(--surface-2, #f3f4f6);
+  border: 1px solid var(--line, #e5e7eb); border-radius: var(--radius-sm, 6px); padding: var(--space-2) var(--space-3); word-break: break-all; }
+.code-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .3em; font-size: 1.25rem; text-align: center; max-width: 11ch; }
+@media (max-width: 560px) { .qr-panel { flex-direction: column; } .code-input { max-width: 100%; } }

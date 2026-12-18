@@ -2331,6 +2331,91 @@ begin
         and (select hold_reason is null and hold_set_by is null from public.outlets where id = v_out2)
       then 'PASS T70d a dispatch hold keeps the order in the warehouse; releasing it lets the order go' else 'FAIL T70d ' || coalesce(v_txt, 'no order') end);
   end;
+  -- ── T73 · the authenticator-code step (031) ───────────────────────────────
+  -- The gate is deliberately quiet for an account that has not set one up, so
+  -- shipping it locks nobody out; it starts refusing the moment that account enrols.
+  v_res := v_res || jsonb_build_array(case when
+      (select public.two_step_ok() from (select set_config('request.jwt.claims',
+        json_build_object('sub', v_admin, 'role', 'authenticated')::text, true)) _)
+    then 'PASS T73a no authenticator set up: nothing is refused, so nobody is locked out'
+    else 'FAIL T73a a super admin with no authenticator was refused' end);
+
+  insert into auth.mfa_factors (user_id, status) values (v_admin, 'verified');
+
+  -- Enrolled but the code not entered this session: every guarded action refuses.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  begin
+    perform public.set_outlet_hold(v_out2, true, false, 'test');
+    v_txt := 'allowed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%6-digit code%hold or release deliveries%'
+    then 'PASS T73b enrolled but no code this session: the hold is refused, and the message says what to do'
+    else 'FAIL T73b ' || v_txt end);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  begin
+    update public.role_permissions set action = action;
+    v_txt := 'allowed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%6-digit code%what a role may do%'
+    then 'PASS T73c permissions cannot be changed without the code' else 'FAIL T73c ' || v_txt end);
+
+  -- With the code entered (aal2) the same two go through.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  begin
+    perform public.set_outlet_hold(v_out2, false, false, null);
+    update public.role_permissions set action = action;
+    v_txt := 'allowed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'allowed'
+    then 'PASS T73d with the code entered, the same actions go through' else 'FAIL T73d ' || v_txt end);
+
+  -- An Edge Function holding the service key passes: it checks the caller itself.
+  perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
+  v_res := v_res || jsonb_build_array(case when public.two_step_ok()
+    then 'PASS T73e the service key passes the gate, so the Edge Functions still work'
+    else 'FAIL T73e the service key was refused' end);
+
+  -- Switch on + no authenticator = refused outright, which is what makes it compulsory.
+  delete from auth.mfa_factors where user_id = v_admin;
+  update public.company_settings set require_two_step = true where id;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  begin
+    perform public.set_outlet_hold(v_out2, true, false, 'test');
+    v_txt := 'allowed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  update public.company_settings set require_two_step = false where id;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%Set up two-step login first%'
+    then 'PASS T73f with the switch on, a super admin without an authenticator is refused outright'
+    else 'FAIL T73f ' || v_txt end);
+
+  -- Test mode off: the reset is disabled whatever else is true.
+  update public.company_settings set test_mode = false where id;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  begin
+    perform public.reset_test_data();
+    v_txt := 'allowed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  update public.company_settings set test_mode = true where id;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%Test mode is off%'
+    then 'PASS T73g with test mode off the reset is disabled, so it cannot wipe real data'
+    else 'FAIL T73g ' || v_txt end);
+
   -- Last, because it empties the transactional tables.
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
   set local role authenticated;
