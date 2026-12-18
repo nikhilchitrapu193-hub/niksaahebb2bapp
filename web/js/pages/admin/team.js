@@ -20,10 +20,18 @@ export async function renderTeam(container, me) {
   const superAdmin = me.profile.team_role === 'super_admin';
   const [users, teamRoles, cities, warehouses] = await Promise.all([listUsers(), listTeamRoles(), listCities(), listWarehouses()]);
   const staffRoles = teamRoles.filter((r) => r.code !== 'driver');
+  /** A driver or a customer has no admin team role; say so rather than showing the first option. */
+  const outsideLabel = (code) => (code === 'driver' ? 'Driver — delivery app' : code ? code : 'No admin role');
   const cityName = Object.fromEntries(cities.map((c) => [c.id, c.name]));
 
-  const teamRoleOptions = (current) => staffRoles.map((r) =>
-    html`<option value="${r.code}" ${r.code === current ? 'selected' : ''} ${r.code === 'super_admin' && !superAdmin ? 'disabled' : ''}>${r.name}</option>`);
+  // When the person's real role is not one of the admin roles (a driver, or a
+  // customer with none at all) the browser would otherwise select the FIRST
+  // option and show "Super admin" — which was both alarming to read and, on
+  // save, actually granted. So the real role is offered as its own option.
+  const teamRoleOptions = (current) => html`${staffRoles.some((r) => r.code === current) ? '' : html`
+      <option value="${current ?? ''}" selected>${outsideLabel(current)}</option>
+      ${current ? html`<option value="">Choose a role…</option>` : ''}`}
+    ${staffRoles.map((r) => html`<option value="${r.code}" ${r.code === current ? 'selected' : ''}>${r.name}</option>`)}`;
 
   mount(container, html`
     <div class="page-head"><div><h1>Team &amp; users</h1><p>${users.length} accounts · roles are defined under <a href="#roles">Settings → Roles</a></p></div></div>
@@ -53,7 +61,7 @@ export async function renderTeam(container, me) {
           <td><select class="select small" data-role ${locked ? 'disabled' : ''} aria-label="App">
             ${ROLES.map((r) => html`<option value="${r}" ${r === u.role ? 'selected' : ''}>${r}</option>`)}</select></td>
           <td><select class="select small" data-team-role ${locked || u.role !== 'admin' ? 'disabled' : ''} aria-label="Team role">
-            ${teamRoleOptions(u.team_role ?? 'support')}</select></td>
+            ${teamRoleOptions(u.team_role)}</select></td>
           <td>${isStaff ? html`<select class="select small" data-city ${locked ? 'disabled' : ''} aria-label="City scope">
             <option value="">All cities</option>${cities.map((c) => html`<option value="${c.id}" ${c.id === u.city_id ? 'selected' : ''}>${c.name}</option>`)}</select>` : ''}</td>
           <td>${isStaff ? html`<select class="select small" data-warehouse ${locked ? 'disabled' : ''} aria-label="Warehouse scope">
@@ -79,7 +87,13 @@ export async function renderTeam(container, me) {
 
   // The team role belongs to admin-app users only: a driver is always 'driver', a customer has none.
   on(container, 'change', '[data-role]', (_e, select) => {
-    $('[data-team-role]', select.closest('tr')).disabled = select.value !== 'admin';
+    const teamSelect = $('[data-team-role]', select.closest('tr'));
+    const toAdmin = select.value === 'admin';
+    teamSelect.disabled = !toAdmin;
+    // Moving someone into the admin app from a driver or customer account clears
+    // the box, so a team role has to be chosen. Nothing is granted just because
+    // an option happened to be showing.
+    if (toAdmin && !staffRoles.some((r) => r.code === teamSelect.value)) teamSelect.value = '';
   });
 
   // Super admin: correct a mistyped or dead email address. No email has to arrive for it to work.
@@ -132,11 +146,16 @@ export async function renderTeam(container, me) {
   on(container, 'click', '[data-save]', async (_e, button) => {
     const row = button.closest('tr');
     const role = $('[data-role]', row).value;
+    const teamRole = role === 'admin' ? $('[data-team-role]', row).value : role === 'delivery' ? 'driver' : null;
+    if (role === 'admin' && !teamRole) {
+      toast('Choose a team role before giving this person the admin app.', 'error');
+      return;
+    }
     try {
       await withBusy(button, () => setTeamMember(row.dataset.row, {
         role,
         isActive: $('[data-active]', row).checked,
-        teamRole: role === 'admin' ? $('[data-team-role]', row).value : role === 'delivery' ? 'driver' : null,
+        teamRole,
         cityId: $('[data-city]', row)?.value,
         warehouseId: $('[data-warehouse]', row)?.value,
       }));

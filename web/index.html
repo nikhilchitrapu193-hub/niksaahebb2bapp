@@ -186,13 +186,10 @@
       <a href="admin/login.html">Admin login</a>
       <a href="delivery/login.html">Delivery staff login</a>
     </div>
-    <div id="footer-contact">
-      <h4>Contact</h4>
-      <!-- Filled from support_channels() (Admin → Settings → Notifications → Support channels). -->
-      <a href="tel:+910000000000">+91 00000 00000</a>
-      <a href="mailto:help@example.com">help@example.com</a>
-      <span class="muted small">Mon–Sat, 7 am – 9 pm</span>
-    </div>
+    <!-- Filled from support_channels() (Admin → Settings → Notifications → Support
+         channels). Deliberately empty: an invented phone number or address shown
+         to customers is worse than none, so nothing appears until it is set. -->
+    <div id="footer-contact" hidden></div>
   </footer>
 
   <script src="vendor/supabase.js"></script>

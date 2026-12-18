@@ -2629,3 +2629,64 @@ test('settings: with test mode off the reset button is disabled', async () => {
   assert.ok(reset.disabled, 'the wipe is unavailable once test mode is off');
   assert.ok(!document.querySelector('#test-mode').checked);
 });
+
+// ---------------------------------------------------------------------------
+// Team roles shown truthfully (18 Dec 2026)
+// ---------------------------------------------------------------------------
+
+test('admin: a driver is not shown as "Super admin" on the Team screen', async () => {
+  const { document } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, { ...DRIVER, team_role: 'driver', email: 'd@x.com', created_at: '2026-10-01T00:00:00Z' }] },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const row = await waitFor(() => document.querySelector('tr[data-row="u-d"]'));
+  const teamRole = row.querySelector('[data-team-role]');
+  // The driver role is deliberately not an admin role, so it is not in the list.
+  // Before this fix the browser fell back to the first option — "Super admin".
+  assert.equal(teamRole.value, 'driver');
+  assert.match(teamRole.selectedOptions[0].textContent, /Driver/);
+  assert.ok(teamRole.disabled, 'a delivery account has no admin role to edit');
+});
+
+test('admin: promoting a driver to the admin app does not hand them super admin', async () => {
+  const { document, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [ADMIN, { ...DRIVER, team_role: 'driver', email: 'd@x.com', created_at: '2026-10-01T00:00:00Z' }], admin_set_team_member: () => null },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const row = await waitFor(() => document.querySelector('tr[data-row="u-d"]'));
+  const appRole = row.querySelector('[data-role]');
+  appRole.value = 'admin';
+  appRole.dispatchEvent(new document.defaultView.Event('change', { bubbles: true }));
+
+  const teamRole = row.querySelector('[data-team-role]');
+  assert.equal(teamRole.value, '', 'the role is cleared so it has to be chosen');
+  assert.ok(!teamRole.disabled, 'and the box is open to choose from');
+
+  row.querySelector('[data-save]').click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(!fake.calls.some((c) => c.name === 'admin_set_team_member'),
+    'saving without choosing a role does nothing at all');
+
+  teamRole.value = 'picker';
+  row.querySelector('[data-save]').click();
+  await waitFor(() => fake.calls.some((c) => c.name === 'admin_set_team_member'));
+  assert.equal(fake.calls.find((c) => c.name === 'admin_set_team_member').args.p_team_role, 'picker');
+});
+
+test('landing: with no support details set, no invented phone or email is shown', async () => {
+  const { document } = setup({
+    rpc: { support_channels: () => ({ name: 'Fresh Supply', phone: '', email: '', whatsapp: '', address: '' }) },
+    tables: { content_pages: [], help_articles: [], categories: [], products: [], sectors: [] },
+    body: '<div id="categories"></div><div id="featured"></div><div id="footer-contact" hidden></div><div id="footer-pages"></div><div id="footer-company"></div>',
+  });
+  await importFresh('web/js/pages/landing.js');
+  await new Promise((r) => setTimeout(r, 30));
+  const contact = document.querySelector('#footer-contact');
+  assert.ok(contact.hidden, 'the contact block stays hidden until real details are set');
+  assert.ok(!document.body.textContent.includes('example.com'), 'no invented email address');
+  assert.ok(!document.body.textContent.includes('00000'), 'no invented phone number');
+});
