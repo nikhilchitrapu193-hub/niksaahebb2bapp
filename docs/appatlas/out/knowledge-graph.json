@@ -9,15 +9,15 @@
    "region": "ap-south-1"
   },
   "discovery": {
-   "files": 348,
+   "files": 354,
    "languages": [
     [
      "js",
-     116
+     118
     ],
     [
      "md",
-     94
+     97
     ],
     [
      "yaml",
@@ -1918,6 +1918,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "dcd2623",
     "b2cfb31",
     "6316e6b",
@@ -4239,6 +4240,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "6316e6b",
     "889dc57",
     "3663d59",
@@ -4626,7 +4628,7 @@
      "what_is_this": "Everyone with an account: their app (admin or delivery), team role, city and warehouse scope and whether they are active. New staff are added from here: with a password (they can sign in at once, no email) or by an email invite. A super admin can also change anyone's email address or set their password.",
      "why_it_exists": "Staff never sign up themselves; the owner decides who gets in and what they see.",
      "what_if_i_change_it": "Changing a team role changes what that person may do the next time they load the app. Unticking Active removes all access immediately. Scope limits which rows they see.",
-     "what_if_wrong": "Giving a broad role or no scope to a new person lets them see and change other cities. A wrong email sends the invite to someone else.",
+     "what_if_wrong": "Giving a broad role or no scope to a new person lets them see and change other cities. A wrong email sends the invite to someone else. A driver or a customer shows their real role (\"Driver — delivery app\", \"No admin role\") and the box is closed; moving someone into the admin app clears it so a team role must be chosen.",
      "prerequisites": "Team view to see; inviting needs the invite-staff Edge Function (deployed) and the site address in Supabase Authentication → Redirect URLs.",
      "workflow": [
       "Add a team member: email, name, app, team role. Type a password to skip the email and tell them the password yourself; leave it empty to send an invite link",
@@ -4951,7 +4953,9 @@
     "admin: a picker sees only the Orders menu and gets ",
     "admin: team invite sends the team role; saving a row calls admin_set_team_member",
     "admin: a super admin changes a login\\'s email through user-login; a customer turned into staff is saved with a team role",
-    "admin: a super admin sets a password through user-login; adding staff with a password sends no invite email"
+    "admin: a super admin sets a password through user-login; adding staff with a password sends no invite email",
+    "admin: a driver is not shown as ",
+    "admin: promoting a driver to the admin app does not hand them super admin"
    ],
    "securityChecks": [
     {
@@ -4981,6 +4985,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "6316e6b",
     "889dc57",
     "7afa699",
@@ -5007,7 +5012,7 @@
    ],
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/admin/team.js": "1b72d7c186eb30c0",
+    "web/js/pages/admin/team.js": "f43bfd7c5cc480b5",
     "api.js#changeUserEmail": "6ce551e9f978a91f",
     "api.js#inviteStaff": "35a1560b9f2d6d1a",
     "api.js#listCities": "2881937e4bd44aa2",
@@ -5094,7 +5099,7 @@
      "q": "What happens if it is set up wrong?",
      "parts": [
       {
-       "value": "Giving a broad role or no scope to a new person lets them see and change other cities. A wrong email sends the invite to someone else.",
+       "value": "Giving a broad role or no scope to a new person lets them see and change other cities. A wrong email sends the invite to someone else. A driver or a customer shows their real role (\"Driver — delivery app\", \"No admin role\") and the box is closed; moving someone into the admin app clears it so a team role must be chosen.",
        "source": "draft"
       }
      ],
@@ -5239,16 +5244,18 @@
      "admin#settings"
     ],
     "admin": {
-     "what_is_this": "The company details printed on every invoice (name, address, phone, email, GSTIN, FSSAI, invoice note) and the tabs leading to every other settings screen.",
+     "what_is_this": "The company details printed on every invoice (name, address, phone, email, GSTIN, FSSAI, invoice note) and the tabs leading to every other settings screen. Also the Two-step login panel, where an authenticator app is set up by scanning a QR code, and the test-mode switch that the Reset test data button depends on (migration 031).",
      "why_it_exists": "Invoices are legal documents; they must carry the correct GSTIN and address.",
-     "what_if_i_change_it": "New invoices and statements show the new details at once, including reprints of old orders.",
-     "what_if_wrong": "A wrong GSTIN or address makes invoices invalid for the customer's tax claim.",
+     "what_if_i_change_it": "New invoices and statements show the new details at once, including reprints of old orders. Setting up two-step login means every later sign-in on that account asks for a 6-digit code. Turning test mode off disables Reset test data in the database itself, not just on screen.",
+     "what_if_wrong": "A wrong GSTIN or address makes invoices invalid for the customer's tax claim. If the guarded actions (holds, roles, setting a password) say to enter a code, sign out and sign in again with the authenticator code.",
      "prerequisites": "Settings edit permission to save.",
      "workflow": [
       "Open Settings",
       "Fill or correct the company details",
       "Save",
-      "Open an invoice to check how it prints"
+      "Open an invoice to check how it prints",
+      "Two-step login: Set up, scan the QR with an authenticator app, type the 6-digit code; scan it on a spare phone too",
+      "Once set up, tick \"Require two-step for every super admin\" to make it compulsory"
      ],
      "when_to_call_developer": "If saved details do not appear on invoices."
     },
@@ -5990,6 +5997,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "889dc57",
     "058d3c2",
     "8497471",
@@ -6094,7 +6102,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "The company details printed on every invoice (name, address, phone, email, GSTIN, FSSAI, invoice note) and the tabs leading to every other settings screen.",
+       "value": "The company details printed on every invoice (name, address, phone, email, GSTIN, FSSAI, invoice note) and the tabs leading to every other settings screen. Also the Two-step login panel, where an authenticator app is set up by scanning a QR code, and the test-mode switch that the Reset test data button depends on (migration 031).",
        "source": "draft"
       }
      ],
@@ -6134,7 +6142,7 @@
      "q": "What happens if I change it?",
      "parts": [
       {
-       "value": "New invoices and statements show the new details at once, including reprints of old orders.",
+       "value": "New invoices and statements show the new details at once, including reprints of old orders. Setting up two-step login means every later sign-in on that account asks for a 6-digit code. Turning test mode off disables Reset test data in the database itself, not just on screen.",
        "source": "draft"
       }
      ],
@@ -6144,7 +6152,7 @@
      "q": "What happens if it is set up wrong?",
      "parts": [
       {
-       "value": "A wrong GSTIN or address makes invoices invalid for the customer's tax claim.",
+       "value": "A wrong GSTIN or address makes invoices invalid for the customer's tax claim. If the guarded actions (holds, roles, setting a password) say to enter a code, sign out and sign in again with the authenticator code.",
        "source": "draft"
       }
      ],
@@ -6168,7 +6176,9 @@
         "Open Settings",
         "Fill or correct the company details",
         "Save",
-        "Open an invoice to check how it prints"
+        "Open an invoice to check how it prints",
+        "Two-step login: Set up, scan the QR with an authenticator app, type the 6-digit code; scan it on a spare phone too",
+        "Once set up, tick \"Require two-step for every super admin\" to make it compulsory"
        ],
        "source": "draft"
       }
@@ -6561,6 +6571,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "058d3c2",
     "8497471",
     "3663d59",
@@ -6942,6 +6953,7 @@
    "securityChecks": [],
    "tested": true,
    "commits": [
+    "23ac415",
     "058d3c2",
     "8497471",
     "3663d59",
@@ -7244,6 +7256,7 @@
    "securityChecks": [],
    "tested": true,
    "commits": [
+    "23ac415",
     "058d3c2",
     "8497471",
     "3663d59",
@@ -7542,6 +7555,7 @@
    "securityChecks": [],
    "tested": true,
    "commits": [
+    "23ac415",
     "889dc57",
     "058d3c2",
     "8497471",
@@ -11254,6 +11268,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "3663d59",
     "7afa699",
     "d129a69",
@@ -14781,6 +14796,7 @@
    "securityChecks": [],
    "tested": false,
    "commits": [
+    "23ac415",
     "058d3c2",
     "8497471",
     "3663d59",
@@ -18006,6 +18022,7 @@
    "securityChecks": [],
    "tested": true,
    "commits": [
+    "23ac415",
     "6316e6b",
     "058d3c2",
     "8497471",
@@ -18509,6 +18526,7 @@
    "securityChecks": [],
    "tested": true,
    "commits": [
+    "23ac415",
     "058d3c2",
     "8497471",
     "3663d59",
@@ -19087,6 +19105,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "3663d59",
     "2c1cdaa",
     "7afa699",
@@ -19470,6 +19489,7 @@
    "securityChecks": [],
    "tested": true,
    "commits": [
+    "23ac415",
     "058d3c2",
     "8497471",
     "3663d59",
@@ -20406,6 +20426,7 @@
    "securityChecks": [],
    "tested": false,
    "commits": [
+    "23ac415",
     "058d3c2",
     "8497471",
     "3663d59",
@@ -22840,6 +22861,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "b2cfb31",
     "6316e6b",
     "889dc57",
@@ -25248,6 +25270,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "6316e6b",
     "3663d59",
     "2c1cdaa",
@@ -26015,6 +26038,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "889dc57",
     "3663d59",
     "53f55ff",
@@ -29262,6 +29286,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "7a20820",
     "6316e6b",
     "3663d59",
@@ -29657,15 +29682,16 @@
     ],
     "admin": {
      "who_uses_it": "Everyone who signs in: customers on the customer page, staff on the admin page, drivers on the delivery page.",
-     "what_is_this": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed.",
+     "what_is_this": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed. An account with two-step login set up is asked for the 6-digit code from its authenticator app after the password, and is not signed in until the code is accepted (migration 031).",
      "why_it_exists": "Each kind of user has its own door, so a customer never lands in the admin app.",
      "what_if_i_change_it": "Nothing to configure here.",
-     "what_if_wrong": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access.",
+     "what_if_wrong": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access. A code that keeps being refused is usually a phone clock that is not set automatically; a lost authenticator is cleared from the Supabase dashboard (docs/runbook.md).",
      "prerequisites": "An account. Staff accounts come only from invitations.",
      "workflow": [
       "Open the sign-in page for your role",
       "Enter email and password",
-      "Customers: Register if new; then wait for approval"
+      "Customers: Register if new; then wait for approval",
+      "With two-step login set up: type the 6-digit code from the authenticator app"
      ],
      "when_to_call_developer": "If a confirmed, active account cannot sign in with the right password."
     },
@@ -29878,6 +29904,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "889dc57",
     "7afa699",
     "d129a69",
@@ -29927,7 +29954,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed.",
+       "value": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed. An account with two-step login set up is asked for the 6-digit code from its authenticator app after the password, and is not signed in until the code is accepted (migration 031).",
        "source": "draft"
       }
      ],
@@ -29977,7 +30004,7 @@
      "q": "What happens if it is set up wrong?",
      "parts": [
       {
-       "value": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access.",
+       "value": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access. A code that keeps being refused is usually a phone clock that is not set automatically; a lost authenticator is cleared from the Supabase dashboard (docs/runbook.md).",
        "source": "draft"
       }
      ],
@@ -30000,7 +30027,8 @@
        "value": [
         "Open the sign-in page for your role",
         "Enter email and password",
-        "Customers: Register if new; then wait for approval"
+        "Customers: Register if new; then wait for approval",
+        "With two-step login set up: type the 6-digit code from the authenticator app"
        ],
        "source": "draft"
       }
@@ -30466,7 +30494,8 @@
     "landing: public page lists categories and featured products without a session",
     "landing: pin-code check calls check_pincode and shows the answer",
     "landing: the FAQ and footer contact come from help_articles (public) and support_channels()",
-    "landing: "
+    "landing: ",
+    "landing: with no support details set, no invented phone or email is shown"
    ],
    "securityChecks": [
     {
@@ -30484,6 +30513,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "7a20820",
     "889dc57",
     "3663d59",
@@ -30515,7 +30545,7 @@
     "web/js/core/calculators.js": "3d9e784def9ed1b2",
     "web/js/core/catalogue.js": "b167277b83498acd",
     "web/js/pages/landing.js": "0dc09d24df524f55",
-    "web/js/pages/page.js": "ea445b5c38a55eb3",
+    "web/js/pages/page.js": "7b1d80fe87e6d52d",
     "api.js#checkPincode": "38f3d180400caa68",
     "api.js#getSupportChannels": "cc4df87a8d7d85a1",
     "api.js#listCategories": "80bfb703f1b3a901",
@@ -30798,6 +30828,7 @@
    "securityChecks": [],
    "tested": true,
    "commits": [
+    "23ac415",
     "7a20820",
     "3663d59",
     "7afa699",
@@ -31094,6 +31125,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "7a20820",
     "889dc57",
     "53f55ff",
@@ -31115,7 +31147,7 @@
    "evidence": {
     "web/js/core/back.js": "02919c8751242149",
     "web/js/core/notify.js": "af12b6c67b904d8e",
-    "web/js/pages/page.js": "ea445b5c38a55eb3",
+    "web/js/pages/page.js": "7b1d80fe87e6d52d",
     "api.js#getContentPage": "b5c63bef20878400",
     "api.js#getSupportChannels": "cc4df87a8d7d85a1",
     "api.js#listContentPages": "85181e4a26a7f691",
@@ -31370,6 +31402,7 @@
    "securityChecks": [],
    "tested": false,
    "commits": [
+    "23ac415",
     "7a20820",
     "7afa699",
     "d129a69",
@@ -31986,6 +32019,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "7a20820",
     "3663d59",
     "7afa699",
@@ -32385,7 +32419,7 @@
     "admin": {
      "who_uses_it": "Staff and customers trigger them through buttons (invite, Access, Send now, Pay online); a scheduler and Razorpay call some directly.",
      "what_does_it_affect": "Invites, customer login rescue, every SMS and email, and online payments.",
-     "what_is_this": "Small server programs for the jobs the browser must not do itself: adding staff and customer members, rescuing customer logins, changing a login's email or password (user-login, super admin), sending SMS and email, and taking online payments.",
+     "what_is_this": "Small server programs for the jobs the browser must not do itself: adding staff and customer members, rescuing customer logins, changing a login's email or password (user-login, super admin), sending SMS and email, and taking online payments. invite-staff and user-login also ask the database, with the caller's own token, whether two-step login was satisfied this sign-in, so a stolen password cannot use them (migration 031).",
      "why_it_exists": "They hold secret keys (service role, payment and SMS keys) that must never reach the browser.",
      "what_if_i_change_it": "Secrets are set in Supabase → Edge Functions → Secrets; deploying a new version replaces the old one at once.",
      "what_if_wrong": "A function that is not deployed makes its button fail (online payment today). A wrong secret makes messages or payments fail.",
@@ -32464,7 +32498,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "Small server programs for the jobs the browser must not do itself: adding staff and customer members, rescuing customer logins, changing a login's email or password (user-login, super admin), sending SMS and email, and taking online payments.",
+       "value": "Small server programs for the jobs the browser must not do itself: adding staff and customer members, rescuing customer logins, changing a login's email or password (user-login, super admin), sending SMS and email, and taking online payments. invite-staff and user-login also ask the database, with the caller's own token, whether two-step login was satisfied this sign-in, so a stolen password cannot use them (migration 031).",
        "source": "draft"
       }
      ],
@@ -34697,6 +34731,7 @@
    ],
    "tested": true,
    "commits": [
+    "23ac415",
     "6316e6b",
     "3663d59",
     "7ab5a10",
@@ -45284,8 +45319,8 @@
     "renderTeam"
    ],
    "summary": "everyone with an account: app role, team role, city / warehouse scope, active flag.",
-   "lines": 147,
-   "hash": "1b72d7c186eb30c0",
+   "lines": 166,
+   "hash": "f43bfd7c5cc480b5",
    "hasHeader": true
   },
   "web/js/pages/admin/tickets.js": {
@@ -45755,8 +45790,8 @@
     "renderBody"
    ],
    "summary": "renders one public content page (About, Terms, Privacy, Refund policy…) from content_pages by ?slug=…, plus the shared footer (company details, page links, contact) from support_channels() and content_pages.",
-   "lines": 56,
-   "hash": "ea445b5c38a55eb3",
+   "lines": 59,
+   "hash": "7b1d80fe87e6d52d",
    "hasHeader": true
   },
   "web/js/pages/po.js": {
@@ -61165,6 +61200,16 @@
    "decision": "1. **The hold lives on the outlet and is enforced by one trigger on `orders`** (`orders_enforce_outlet_hold`): it fires\n   when an order gets its outlet (insert, or the update that stamps `outlet_id`) and when its status becomes\n   `out_for_delivery`. No order path is edited, so a future path meets the rule without knowing about it. Only a super\n   admin sets it (`set_outlet_hold`), and a reason is required because the customer is shown it.\n2. **The Knowledge Base is guarded where it is served.** A Cloudflare Pages Function in front of `/appatlas/` asks the\n   database `has_permission('knowledge_base', 'view')` with the caller's own session token. The screen fetches the\n   files with that token and gives the iframe a `blob:` URL. No secret is stored at the host.",
    "consequences": "A hold blocks staff ordering on the customer's behalf too; that is intended (release the hold first).\nThe guard depends on the host: a static host without Functions must not publish `appatlas/out/` at all. Options\nrejected: a hold flag checked inside each order function (five edits, easy to miss one); Cloudflare Access for the\natlas (a second login, and it needs the domain's DNS on Cloudflare).",
    "hash": "b13219b202e2cb47"
+  },
+  {
+   "id": "0029",
+   "file": "docs/adr/0029-two-step-login.md",
+   "title": "ADR 0029 — Two-step login, and no recovery codes",
+   "status": "accepted",
+   "context": "",
+   "decision": "",
+   "consequences": "",
+   "hash": "5601da61a0401765"
   }
  ],
  "moduleDocs": [
@@ -61314,6 +61359,16 @@
    "file": "docs/patches/2026-12-14-security-hardening.md",
    "title": "Patch guide — security hardening (14 Dec 2026)",
    "summary": "Fixes from the security audit of 14 Dec 2026 (`claude/security-audit-2026-12-14.md`, ADR 0027). **Nothing in this patch is live yet.** Tested on a clean local Postgres 16 and with `npm test`."
+  },
+  {
+   "file": "docs/patches/2026-12-18-backups-and-launch-check.md",
+   "title": "Patch guide — Encrypted nightly backup and the launch checklist (18 Dec 2026)",
+   "summary": "Files only: no database change, no Edge Function change. Nothing runs until you add two secrets."
+  },
+  {
+   "file": "docs/patches/2026-12-18-two-step-login.md",
+   "title": "Patch guide — Batch B: two-step login and reset guards (18 Dec 2026)",
+   "summary": "Already applied to the live database and the Edge Functions. **Push this to get the screens.**"
   },
   {
    "file": "docs/patches/patch-2026-10-15-procurement-batch.md",
@@ -65705,9 +65760,94 @@
    "rpcs": [
     "two_step_status"
    ]
+  },
+  {
+   "name": "admin: a driver is not shown as ",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#team"
+   ],
+   "rpcs": [
+    "admin_list_users"
+   ]
+  },
+  {
+   "name": "admin: promoting a driver to the admin app does not hand them super admin",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#team"
+   ],
+   "rpcs": [
+    "admin_list_users",
+    "admin_set_team_member"
+   ]
+  },
+  {
+   "name": "landing: with no support details set, no invented phone or email is shown",
+   "mains": [
+    "web/js/pages/landing.js"
+   ],
+   "routes": [],
+   "rpcs": [
+    "support_channels"
+   ]
   }
  ],
  "commits": [
+  {
+   "hash": "b1a5c70429dff914e06e5e05e1c698f4e34a94ac",
+   "short": "b1a5c70",
+   "author": "c",
+   "date": "2026-12-18T15:28:02+05:30",
+   "subject": "feat: encrypted nightly backup with restore verification, launch checklist",
+   "files": [
+    ".github/workflows/backup.yml",
+    "docs/patches/2026-12-18-backups-and-launch-check.md",
+    "docs/runbook.md",
+    "package.json",
+    "scripts/check-launch.js"
+   ]
+  },
+  {
+   "hash": "23ac4150c638cf5f8e59a8fb24212de07cdb45be",
+   "short": "23ac415",
+   "author": "c",
+   "date": "2026-12-18T11:51:44+05:30",
+   "subject": "feat: batch B — two-step login, reset guards, standing security checks",
+   "files": [
+    ".github/workflows/test.yml",
+    "CLAUDE.md",
+    "appatlas/annotations/admin-settings.yaml",
+    "appatlas/annotations/infra-supabase-edge-functions.yaml",
+    "appatlas/annotations/page-login.yaml",
+    "appatlas/live-state.json",
+    "docs/adr/0029-two-step-login.md",
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json",
+    "docs/patches/2026-12-18-two-step-login.md",
+    "docs/runbook.md",
+    "package-lock.json",
+    "package.json",
+    "scripts/check-security.js",
+    "supabase/functions/invite-staff/index.ts",
+    "supabase/functions/user-login/index.ts",
+    "supabase/migrations/20261218000001_two_step_login.sql",
+    "supabase/tests/local_postgres_stub.sql",
+    "supabase/tests/security_test.sql",
+    "tests/fixtures/live-schema.json",
+    "tests/helpers/fake-supabase.js",
+    "tests/pages.test.js",
+    "web/css/components.css",
+    "web/js/core/api.js",
+    "web/js/core/auth.js",
+    "web/js/pages/admin/settings.js",
+    "web/js/pages/login.js"
+   ]
+  },
   {
    "hash": "9d79f148d30e45d2266309db4fecddcd5ffac0b9",
    "short": "9d79f14",

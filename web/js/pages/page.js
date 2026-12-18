@@ -25,7 +25,10 @@ export async function fillFooter() {
   const pagesEl = $('#footer-pages');
   if (pagesEl && linked.length) mount(pagesEl, html`<h4>Company</h4>${linked.map((p) => html`<a href="page.html?slug=${p.slug}">${p.title}</a>`)}`);
   const contactEl = $('#footer-contact');
+  // Nothing set yet: show nothing at all rather than a heading over an empty gap.
+  if (contactEl && !(ch && (ch.phone || ch.email || ch.whatsapp))) contactEl.hidden = true;
   if (contactEl && ch && (ch.phone || ch.email || ch.whatsapp)) {
+    contactEl.hidden = false;
     mount(contactEl, html`<h4>Contact</h4>
       ${ch.phone ? html`<a href="${telHref(ch.phone) ?? '#'}">${ch.phone}</a>` : ''}
       ${ch.whatsapp ? html`<a href="${whatsappHref(ch.whatsapp)}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}
