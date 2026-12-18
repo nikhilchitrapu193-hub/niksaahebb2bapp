@@ -127,7 +127,7 @@ runner cannot reach Supabase; page tests use the fake client.
 
 ---
 
-## Current build state (updated 2026-12-14)
+## Current build state (updated 2026-12-18)
 
 ### Repository
 - **GitHub**: `nikhilchitrapu193-hub/niksaahebb2bapp` (`preview` deploys to Cloudflare Pages; `main` is kept equal by merge)
@@ -135,13 +135,15 @@ runner cannot reach Supabase; page tests use the fake client.
 - **Site**: `https://www.freshsupply.dpdns.org` (Cloudflare Pages, build output `dist`, Pages Function guarding `/appatlas/`)
 
 ### Migrations vs live (snapshot taken 2026-12-14 from the live database — see the Repo vs live page)
-30 files in `supabase/migrations/`. The live migration log has 30 rows:
-* 29 files are recorded in the live log (live version numbers differ from the file names; matched by name).
+31 files in `supabase/migrations/`. The live migration log has 31 rows:
+* 30 files are recorded in the live log (live version numbers differ from the file names; matched by name).
 * `20261030000002_super_admin_reset.sql` was **applied by hand** (no log row); its function was replaced by
   `20261214000002_ops_fixes.sql`, which is logged. To tidy the log: `supabase migration repair --status applied 20261030000002`.
 * The live log has `20261028000001_customer_organisation_v2`: an empty marker row with no SQL, so nothing is missing from the repo.
-* Live: 61 tables + 2 views (RLS on every table), 161 functions (149 SECURITY DEFINER, every one with `search_path` set),
-  92 policies, 80 triggers. `tests/fixtures/live-schema.json` and `appatlas/live-state.json` were regenerated from live on 2026-12-14.
+* Live: 61 tables + 2 views (RLS on every table), 170 functions (every SECURITY DEFINER one with `search_path` set),
+  92 policies, 83 triggers. `tests/fixtures/live-schema.json` and `appatlas/live-state.json` were refreshed on 2026-12-18.
+* Two-step login (031) is live but nobody has enrolled yet, so it currently refuses nothing. See
+  `docs/runbook.md` and `docs/adr/0029-two-step-login.md`.
 * Never run `supabase db push` against this project: the version numbers do not match the file names.
 
 | File | What it does |
@@ -235,7 +237,7 @@ Both Nikhil and Saaheb have `profiles.team_role = 'super_admin'`. No separate co
 `is_super_admin()` checks `role = 'admin' AND team_role = 'super_admin'` on the profiles table.
 
 ### Edge functions (checked 2026-10-30)
-Deployed (checked 2026-12-14): `customer-access` v1, `customer-users` v2, `invite-staff` v4, `send-notifications` v1, `user-login` v1. `user-email` was deleted.
+Deployed (checked 2026-12-18): `customer-access` v1, `customer-users` v2, `invite-staff` v5, `send-notifications` v1, `user-login` v2. `user-email` was deleted. invite-staff and user-login check two-step login (031).
 **Not deployed:** `razorpay-order`, `razorpay-webhook` — so "Pay online" cannot work yet even with keys set.
 Deploy with `supabase functions deploy razorpay-order` and `supabase functions deploy razorpay-webhook`.
 

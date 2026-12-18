@@ -9,7 +9,7 @@
    "region": "ap-south-1"
   },
   "discovery": {
-   "files": 346,
+   "files": 348,
    "languages": [
     [
      "js",
@@ -17,7 +17,7 @@
     ],
     [
      "md",
-     93
+     94
     ],
     [
      "yaml",
@@ -25,7 +25,7 @@
     ],
     [
      "sql",
-     39
+     40
     ],
     [
      "html",
@@ -1218,7 +1218,8 @@
     "20261214000002_ops_fixes.sql",
     "20261214000003_delivery_hold.sql",
     "20261214000004_delivery_code_private.sql",
-    "20261214000005_delivery_code_always.sql"
+    "20261214000005_delivery_code_always.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "categories": [
@@ -2026,7 +2027,7 @@
     "function:write_audit_log": "4e5f72992b4f0088",
     "table:categories": "12c86e01e7fa12f1",
     "table:cities": "3ee19a36f64aa204",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:customer_users": "848dd5a0342a64e7",
     "table:debit_notes": "b86ea647a27ce1dc",
@@ -3661,6 +3662,7 @@
      "customer_balance",
      "customer_users_of",
      "has_permission",
+     "has_two_step_factor",
      "in_my_scope",
      "is_super_admin",
      "my_restaurant_id",
@@ -3669,6 +3671,7 @@
      "phone_for_sms",
      "queue_notification",
      "render_template",
+     "require_two_step",
      "save_outlet",
      "set_customer_document",
      "set_customer_status",
@@ -3677,6 +3680,9 @@
      "set_updated_at",
      "sync_primary_outlet_from_restaurant",
      "sync_restaurant_from_primary_outlet",
+     "two_step_ok",
+     "two_step_required",
+     "two_step_verified",
      "warehouse_for_pincode",
      "write_audit_log"
     ],
@@ -3724,6 +3730,14 @@
      {
       "text": "Outlet not found",
       "fn": "set_outlet_hold"
+     },
+     {
+      "text": "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
+      "fn": "require_two_step"
+     },
+     {
+      "text": "Sign in again and enter the 6-digit code from your authenticator app before you ….",
+      "fn": "require_two_step"
      },
      {
       "text": "Member not found",
@@ -3827,6 +3841,7 @@
    ],
    "coreTables": [
     "cities",
+    "company_settings",
     "credit_notes",
     "customer_users",
     "debit_notes",
@@ -3846,6 +3861,7 @@
     "20261005000002_auth_and_rls.sql",
     "20261005000004_inventory_and_checkout.sql",
     "20261015000001_foundation_cities_sectors_roles.sql",
+    "20261015000004_pricing_engine.sql",
     "20261015000007_fulfilment.sql",
     "20261015000008_orders_plus.sql",
     "20261020000001_launch_control.sql",
@@ -3856,7 +3872,8 @@
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
     "20261028000002_ordering_plus.sql",
-    "20261214000003_delivery_hold.sql"
+    "20261214000003_delivery_hold.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "cities": [
@@ -3885,6 +3902,28 @@
       "name": "cities_settings_write",
       "table": "cities",
       "cmd": "all",
+      "to": "authenticated",
+      "using": "(select public.has_permission('settings', 'edit'))) with check ((select public.has_permission('settings', 'edit'))",
+      "check": "(select public.has_permission('settings', 'edit'))",
+      "migration": "20261015000001_foundation_cities_sectors_roles.sql"
+     }
+    ],
+    "company_settings": [
+     {
+      "kind": "policy",
+      "name": "company_settings_select",
+      "table": "company_settings",
+      "cmd": "select",
+      "to": "authenticated",
+      "using": "(select public.app_role()) is not null",
+      "check": "",
+      "migration": "20261005000004_inventory_and_checkout.sql"
+     },
+     {
+      "kind": "policy",
+      "name": "company_settings_admin_update",
+      "table": "company_settings",
+      "cmd": "update",
       "to": "authenticated",
       "using": "(select public.has_permission('settings', 'edit'))) with check ((select public.has_permission('settings', 'edit'))",
       "check": "(select public.has_permission('settings', 'edit'))",
@@ -4184,6 +4223,18 @@
     {
      "id": "T70d",
      "text": "a dispatch hold keeps the order in the warehouse; releasing it lets the order go"
+    },
+    {
+     "id": "T73b",
+     "text": "enrolled but no code this session: the hold is refused, and the message says what to do"
+    },
+    {
+     "id": "T73d",
+     "text": "with the code entered, the same actions go through"
+    },
+    {
+     "id": "T73f",
+     "text": "with the switch on, a super admin without an authenticator is refused outright"
     }
    ],
    "tested": true,
@@ -4252,6 +4303,7 @@
     "function:customer_balance": "563bf95a79bec0e7",
     "function:customer_users_of": "02f5d5811aeb628e",
     "function:has_permission": "70055d2d5a303c31",
+    "function:has_two_step_factor": "48c99284eac4dad8",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:is_super_admin": "097aa0f273a19323",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
@@ -4260,17 +4312,22 @@
     "function:phone_for_sms": "ea35037b88b1e93e",
     "function:queue_notification": "fe0c568c21b91be7",
     "function:render_template": "e13acbae78be2259",
+    "function:require_two_step": "66bb2db44b4fc28b",
     "function:save_outlet": "b1f2ac9f395ffc3a",
     "function:set_customer_document": "be450745871d3a85",
     "function:set_customer_status": "e8df53f544b5097c",
     "function:set_customer_user": "18e91e7f06b623d5",
-    "function:set_outlet_hold": "4343c4f9db2d4cca",
+    "function:set_outlet_hold": "a0fd7ac9e065d9ed",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_primary_outlet_from_restaurant": "f6af2252ada584ee",
     "function:sync_restaurant_from_primary_outlet": "892c1f14157eef3d",
+    "function:two_step_ok": "a206c0069e4441dc",
+    "function:two_step_required": "b1391f2d16a30b46",
+    "function:two_step_verified": "149ac685a7f97a74",
     "function:warehouse_for_pincode": "f2bcdea3360fc459",
     "function:write_audit_log": "4e5f72992b4f0088",
     "table:cities": "3ee19a36f64aa204",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:customer_users": "848dd5a0342a64e7",
     "table:debit_notes": "b86ea647a27ce1dc",
@@ -4431,6 +4488,14 @@
         {
          "symptom": "Outlet not found",
          "solution": "Message from the database (set_outlet_hold). It names what to fix."
+        },
+        {
+         "symptom": "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
+         "solution": "Message from the database (require_two_step). It names what to fix."
+        },
+        {
+         "symptom": "Sign in again and enter the 6-digit code from your authenticator app before you ….",
+         "solution": "Message from the database (require_two_step). It names what to fix."
         },
         {
          "symptom": "Member not found",
@@ -4626,11 +4691,17 @@
      "admin_set_team_member",
      "default_team_role",
      "has_permission",
+     "has_two_step_factor",
      "is_super_admin",
+     "require_two_step",
      "set_updated_at",
+     "two_step_ok",
+     "two_step_required",
+     "two_step_verified",
      "write_audit_log"
     ],
     "reads": [
+     "company_settings",
      "profiles",
      "restaurants",
      "role_permissions",
@@ -4647,6 +4718,14 @@
     ],
     "roles": [],
     "errors": [
+     {
+      "text": "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
+      "fn": "require_two_step"
+     },
+     {
+      "text": "Sign in again and enter the 6-digit code from your authenticator app before you ….",
+      "fn": "require_two_step"
+     },
      {
       "text": "Choose a team role",
       "fn": "admin_set_team_member"
@@ -4687,6 +4766,7 @@
    ],
    "tablesRead": [
     "cities",
+    "company_settings",
     "restaurants",
     "role_permissions",
     "team_roles",
@@ -4694,6 +4774,7 @@
    ],
    "coreTables": [
     "cities",
+    "company_settings",
     "profiles",
     "restaurants",
     "role_permissions",
@@ -4705,10 +4786,13 @@
     "20261005000002_auth_and_rls.sql",
     "20261005000004_inventory_and_checkout.sql",
     "20261015000001_foundation_cities_sectors_roles.sql",
+    "20261015000004_pricing_engine.sql",
+    "20261020000001_launch_control.sql",
     "20261020000002_payments_credit.sql",
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
-    "20261028000001_customer_organisation.sql"
+    "20261028000001_customer_organisation.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "cities": [
@@ -4737,6 +4821,28 @@
       "name": "cities_settings_write",
       "table": "cities",
       "cmd": "all",
+      "to": "authenticated",
+      "using": "(select public.has_permission('settings', 'edit'))) with check ((select public.has_permission('settings', 'edit'))",
+      "check": "(select public.has_permission('settings', 'edit'))",
+      "migration": "20261015000001_foundation_cities_sectors_roles.sql"
+     }
+    ],
+    "company_settings": [
+     {
+      "kind": "policy",
+      "name": "company_settings_select",
+      "table": "company_settings",
+      "cmd": "select",
+      "to": "authenticated",
+      "using": "(select public.app_role()) is not null",
+      "check": "",
+      "migration": "20261005000004_inventory_and_checkout.sql"
+     },
+     {
+      "kind": "policy",
+      "name": "company_settings_admin_update",
+      "table": "company_settings",
+      "cmd": "update",
       "to": "authenticated",
       "using": "(select public.has_permission('settings', 'edit'))) with check ((select public.has_permission('settings', 'edit'))",
       "check": "(select public.has_permission('settings', 'edit'))",
@@ -4879,6 +4985,7 @@
     "889dc57",
     "7afa699",
     "d129a69",
+    "8fec94d",
     "c81f078",
     "56d6fa3"
    ],
@@ -4913,16 +5020,22 @@
     "function:admin_set_team_member": "1b77c68dfd6c3a30",
     "function:default_team_role": "d542cd8712766d69",
     "function:has_permission": "70055d2d5a303c31",
+    "function:has_two_step_factor": "48c99284eac4dad8",
     "function:is_super_admin": "097aa0f273a19323",
+    "function:require_two_step": "66bb2db44b4fc28b",
     "function:set_updated_at": "c64cd9cc61d0e6df",
+    "function:two_step_ok": "a206c0069e4441dc",
+    "function:two_step_required": "b1391f2d16a30b46",
+    "function:two_step_verified": "149ac685a7f97a74",
     "function:write_audit_log": "4e5f72992b4f0088",
     "table:cities": "3ee19a36f64aa204",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:profiles": "73072533e06cc1bc",
     "table:restaurants": "9b19b3f5ef27857f",
     "table:role_permissions": "ac14996818d7c91a",
     "table:team_roles": "44f98672225054a6",
     "table:warehouses": "4a3a1ebcb8b173bc",
-    "edge:invite-staff": "28f1a1edeb0f5b67"
+    "edge:invite-staff": "eccb1c2b0737f5a5"
    },
    "stale": [],
    "confidence": "draft",
@@ -5054,6 +5167,14 @@
       {
        "value": [
         {
+         "symptom": "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
+         "solution": "Message from the database (require_two_step). It names what to fix."
+        },
+        {
+         "symptom": "Sign in again and enter the 6-digit code from your authenticator app before you ….",
+         "solution": "Message from the database (require_two_step). It names what to fix."
+        },
+        {
          "symptom": "Choose a team role",
          "solution": "Message from the database (admin_set_team_member). It names what to fix."
         },
@@ -5149,12 +5270,20 @@
     "web/js/pages/admin/settings.js"
    ],
    "wrappers": [
+    "confirmTwoStepCode",
     "getCompanySettings",
+    "listTwoStepFactors",
+    "recordTwoStepEvent",
+    "removeTwoStep",
     "resetTestData",
-    "saveCompanySettings"
+    "saveCompanySettings",
+    "startTwoStepEnrolment",
+    "twoStepStatus"
    ],
    "rpcs": [
-    "reset_test_data"
+    "record_two_step_event",
+    "reset_test_data",
+    "two_step_status"
    ],
    "directTables": {
     "company_settings": [
@@ -5174,6 +5303,7 @@
      "credit_notes_apply",
      "enforce_outlet_hold",
      "ensure_delivery_code",
+     "has_two_step_factor",
      "is_super_admin",
      "notify_order_status",
      "notify_receipt",
@@ -5183,10 +5313,16 @@
      "payment_unallocated",
      "phone_for_sms",
      "queue_notification",
+     "record_two_step_event",
      "render_template",
+     "require_two_step",
      "reset_test_data",
      "set_updated_at",
      "sync_order_payment_status",
+     "two_step_ok",
+     "two_step_required",
+     "two_step_status",
+     "two_step_verified",
      "write_audit_log"
     ],
     "reads": [
@@ -5267,6 +5403,10 @@
       "fn": "reset_test_data"
      },
      {
+      "text": "Test mode is off: this system now holds real data, so the reset is disabled. Switch test mode on under Settings -> Company only if you are certain.",
+      "fn": "reset_test_data"
+     },
+     {
       "text": "A product cannot be a variant of itself",
       "fn": "check_product_variant"
      },
@@ -5285,6 +5425,18 @@
      {
       "text": "Orders for … are on hold: …. Please contact us to release it.",
       "fn": "enforce_outlet_hold"
+     },
+     {
+      "text": "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
+      "fn": "require_two_step"
+     },
+     {
+      "text": "Sign in again and enter the 6-digit code from your authenticator app before you ….",
+      "fn": "require_two_step"
+     },
+     {
+      "text": "Unknown two-step event …",
+      "fn": "record_two_step_event"
      }
     ]
    },
@@ -5330,6 +5482,7 @@
     "sectors"
    ],
    "coreTables": [
+    "audit_log",
     "cash_settlements",
     "company_settings",
     "coupon_redemptions",
@@ -5380,9 +5533,22 @@
     "20261028000002_ordering_plus.sql",
     "20261030000001_delivery_photos.sql",
     "20261030000002_super_admin_reset.sql",
-    "20261214000002_ops_fixes.sql"
+    "20261214000002_ops_fixes.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
+    "audit_log": [
+     {
+      "kind": "policy",
+      "name": "audit_log_select",
+      "table": "audit_log",
+      "cmd": "select",
+      "to": "authenticated",
+      "using": "(select public.has_permission('audit', 'view'))",
+      "check": "",
+      "migration": "20261015000001_foundation_cities_sectors_roles.sql"
+     }
+    ],
     "cash_settlements": [
      {
       "kind": "policy",
@@ -5803,12 +5969,19 @@
     "ready": true
    },
    "pageTests": [
-    "admin: settings form saves company details"
+    "admin: settings form saves company details",
+    "settings: the two-step panel shows a QR code and confirming it records the setup",
+    "settings: two-step cannot be removed in a session that never entered a code",
+    "settings: with test mode off the reset button is disabled"
    ],
    "securityChecks": [
     {
      "id": "T68c",
      "text": "no leftover grants: anon cannot call staff functions or write pages; nobody can TRUNCATE through the API"
+    },
+    {
+     "id": "T73g",
+     "text": "with test mode off the reset is disabled, so it cannot wipe real data"
     },
     {
      "id": "T69d",
@@ -5842,10 +6015,16 @@
    "troubleshooting": [],
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
+    "api.js#confirmTwoStepCode": "73b3fc0da8b80c26",
     "api.js#getCompanySettings": "e5d35df860d154a1",
+    "api.js#listTwoStepFactors": "fc3e61264474b22a",
+    "api.js#recordTwoStepEvent": "95a39f6424cf6f4b",
+    "api.js#removeTwoStep": "0a80b8cf306ebf97",
     "api.js#resetTestData": "58f3e9f2f8564bc8",
     "api.js#saveCompanySettings": "5d39a7dccb296bda",
+    "api.js#startTwoStepEnrolment": "00b36469be5ea89d",
+    "api.js#twoStepStatus": "63961a7951b9d58c",
     "function:allocate_customer_credits": "59fff1c012f9eaed",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
@@ -5854,6 +6033,7 @@
     "function:credit_notes_apply": "de9c8d69d58b264f",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
     "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:has_two_step_factor": "48c99284eac4dad8",
     "function:is_super_admin": "097aa0f273a19323",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
@@ -5863,13 +6043,20 @@
     "function:payment_unallocated": "0526dd913dd98bc6",
     "function:phone_for_sms": "ea35037b88b1e93e",
     "function:queue_notification": "fe0c568c21b91be7",
+    "function:record_two_step_event": "251559f052dc37fe",
     "function:render_template": "e13acbae78be2259",
-    "function:reset_test_data": "267eae57e63824a2",
+    "function:require_two_step": "66bb2db44b4fc28b",
+    "function:reset_test_data": "ebaa3fe41c2c145f",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
+    "function:two_step_ok": "a206c0069e4441dc",
+    "function:two_step_required": "b1391f2d16a30b46",
+    "function:two_step_status": "04e6e72c5f569d0b",
+    "function:two_step_verified": "149ac685a7f97a74",
     "function:write_audit_log": "4e5f72992b4f0088",
+    "table:audit_log": "6411f789d091368f",
     "table:cash_settlements": "8ac431c7a8cb0ca7",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:coupon_redemptions": "9cdabb27aa1bd822",
     "table:coupons": "e818f355911cfb3e",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -5998,6 +6185,10 @@
          "solution": "Message from the database (reset_test_data). It names what to fix."
         },
         {
+         "symptom": "Test mode is off: this system now holds real data, so the reset is disabled. Switch test mode on under Settings -> Company only if you are certain.",
+         "solution": "Message from the database (reset_test_data). It names what to fix."
+        },
+        {
          "symptom": "A product cannot be a variant of itself",
          "solution": "Message from the database (check_product_variant). It names what to fix."
         },
@@ -6016,6 +6207,18 @@
         {
          "symptom": "Orders for … are on hold: …. Please contact us to release it.",
          "solution": "Message from the database (enforce_outlet_hold). It names what to fix."
+        },
+        {
+         "symptom": "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
+         "solution": "Message from the database (require_two_step). It names what to fix."
+        },
+        {
+         "symptom": "Sign in again and enter the 6-digit code from your authenticator app before you ….",
+         "solution": "Message from the database (require_two_step). It names what to fix."
+        },
+        {
+         "symptom": "Unknown two-step event …",
+         "solution": "Message from the database (record_two_step_event). It names what to fix."
         }
        ],
        "source": "database"
@@ -6178,7 +6381,8 @@
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
-    "20261028000002_ordering_plus.sql"
+    "20261028000002_ordering_plus.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -6385,13 +6589,13 @@
     "web/js/core/launch.js": "d687cf39fa3c57fa",
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
     "web/js/pages/admin/launch.js": "251a6b33885a9cf6",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "api.js#getLaunchStatus": "fcf6558e98b37f44",
     "api.js#saveLaunchModes": "01e7ce2da1d3a623",
     "api.js#setSectorLive": "5aa712a3700455fa",
     "function:has_permission": "70055d2d5a303c31",
     "function:launch_status": "976f7c9926d3fc08",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:orders": "949af3b9c6e55359",
     "table:products": "c154212383db4e50",
     "table:profiles": "73072533e06cc1bc",
@@ -6763,7 +6967,7 @@
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
     "web/js/pages/admin/locations.js": "5957ace93166374f",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "api.js#deleteServiceZone": "38b44ef1afb6a1f0",
     "api.js#listCities": "2881937e4bd44aa2",
     "api.js#listServiceZones": "8051f206566a62e7",
@@ -7065,7 +7269,7 @@
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
     "web/js/pages/admin/sectors.js": "d9eceee1bcc8054e",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "api.js#listSectors": "caef4cd2343631eb",
     "api.js#saveSectorTerms": "8acb0fb947ee6abe",
     "table:sectors": "6e9e895465d53450"
@@ -7367,7 +7571,7 @@
    ],
    "evidence": {
     "web/js/pages/admin/roles.js": "d1f79ba72c0bf835",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "api.js#listRolePermissions": "41cd6eac8bd840f8",
     "api.js#listTeamRoles": "02fa5c3107f5f4ee",
     "api.js#setRolePermission": "a16b0436cfc853af",
@@ -10724,7 +10928,8 @@
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
-    "20261028000002_ordering_plus.sql"
+    "20261028000002_ordering_plus.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -11105,7 +11310,7 @@
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:update_purchase_order": "50f8f88ebdf482e8",
     "function:write_audit_log": "4e5f72992b4f0088",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:goods_receipt_items": "ec4a9989ed2dd715",
     "table:goods_receipts": "1f86f5b60fd36b52",
     "table:orders": "949af3b9c6e55359",
@@ -14597,7 +14802,7 @@
    "troubleshooting": [],
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "web/js/pages/admin/slots.js": "a0a16156d846ef92",
     "api.js#deleteSlotConfig": "c55ad147fb51ac1d",
     "api.js#listCities": "2881937e4bd44aa2",
@@ -17265,7 +17470,8 @@
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
     "20261028000002_ordering_plus.sql",
-    "20261214000003_delivery_hold.sql"
+    "20261214000003_delivery_hold.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "categories": [
@@ -17833,7 +18039,7 @@
     "web/js/core/notify.js": "af12b6c67b904d8e",
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
     "web/js/pages/admin/notifications.js": "7b245c16e5054184",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "api.js#deleteNotificationSetting": "691aa7cf7f2ec277",
     "api.js#getCompanySettings": "e5d35df860d154a1",
     "api.js#listNotificationSettings": "d2efd25aa54eb92f",
@@ -17888,7 +18094,7 @@
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:write_audit_log": "4e5f72992b4f0088",
     "table:categories": "12c86e01e7fa12f1",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:customer_users": "848dd5a0342a64e7",
     "table:debit_notes": "b86ea647a27ce1dc",
@@ -18328,7 +18534,7 @@
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
     "web/js/pages/admin/help-centre.js": "206b85f8e1b40c52",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "api.js#deleteHelpArticle": "cadcb47991d7a205",
     "api.js#listHelpArticles": "8913706e537d468d",
     "api.js#saveHelpArticle": "b0a589a11978b614",
@@ -18679,7 +18885,8 @@
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
-    "20261028000002_ordering_plus.sql"
+    "20261028000002_ordering_plus.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -18920,7 +19127,7 @@
     "function:set_ticket": "311ba88828f42716",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:write_audit_log": "4e5f72992b4f0088",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:customer_users": "848dd5a0342a64e7",
     "table:notification_settings": "205f3aacf1c85fa6",
     "table:notifications": "7a4d478a6afc049f",
@@ -19192,7 +19399,8 @@
     "20261015000004_pricing_engine.sql",
     "20261020000001_launch_control.sql",
     "20261027000001_notifications_support.sql",
-    "20261027000002_reports_dashboard.sql"
+    "20261027000002_reports_dashboard.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -19286,14 +19494,14 @@
    ],
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "web/js/pages/admin/website.js": "0fcb35f792bc92c0",
     "api.js#deleteContentPage": "254ab31aa40519b1",
     "api.js#getCompanySettings": "e5d35df860d154a1",
     "api.js#listContentPages": "85181e4a26a7f691",
     "api.js#saveCompanySettings": "5d39a7dccb296bda",
     "api.js#saveContentPage": "52d0bcdff390f152",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:content_pages": "d08f2fa8cf855f8f"
    },
    "stale": [],
@@ -20221,7 +20429,7 @@
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
     "web/js/pages/admin/coupons.js": "48d668b2b45c5962",
-    "web/js/pages/admin/settings.js": "9243994edf3d1f2a",
+    "web/js/pages/admin/settings.js": "cafe55b50ca00cbe",
     "api.js#listCouponRedemptions": "a98d195ad0f32db0",
     "api.js#listCoupons": "7842d6d77d3973a2",
     "api.js#listSectors": "caef4cd2343631eb",
@@ -22056,7 +22264,8 @@
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
     "20261028000002_ordering_plus.sql",
-    "20261214000003_delivery_hold.sql"
+    "20261214000003_delivery_hold.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "categories": [
@@ -22713,7 +22922,7 @@
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:write_audit_log": "4e5f72992b4f0088",
     "table:categories": "12c86e01e7fa12f1",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:coupon_redemptions": "9cdabb27aa1bd822",
     "table:coupons": "e818f355911cfb3e",
     "table:customer_users": "848dd5a0342a64e7",
@@ -24499,7 +24708,8 @@
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
     "20261028000002_ordering_plus.sql",
-    "20261214000003_delivery_hold.sql"
+    "20261214000003_delivery_hold.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "categories": [
@@ -25119,7 +25329,7 @@
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:write_audit_log": "4e5f72992b4f0088",
     "table:categories": "12c86e01e7fa12f1",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:customer_users": "848dd5a0342a64e7",
     "table:debit_notes": "b86ea647a27ce1dc",
@@ -25575,7 +25785,8 @@
     "20261028000001_customer_organisation.sql",
     "20261028000002_ordering_plus.sql",
     "20261029000001_support_channels_full.sql",
-    "20261214000002_ops_fixes.sql"
+    "20261214000002_ops_fixes.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -25844,7 +26055,7 @@
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:support_channels": "9c4efc232e2a560b",
     "function:write_audit_log": "4e5f72992b4f0088",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:customer_users": "848dd5a0342a64e7",
     "table:help_articles": "e332e6fc98a7cceb",
     "table:notification_settings": "205f3aacf1c85fa6",
@@ -28414,7 +28625,8 @@
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
     "20261028000002_ordering_plus.sql",
-    "20261214000003_delivery_hold.sql"
+    "20261214000003_delivery_hold.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "categories": [
@@ -29164,7 +29376,7 @@
     "function:validate_coupon": "0d562f6ffc24a46b",
     "function:write_audit_log": "4e5f72992b4f0088",
     "table:categories": "12c86e01e7fa12f1",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:coupon_redemptions": "9cdabb27aa1bd822",
     "table:coupons": "e818f355911cfb3e",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -29477,11 +29689,15 @@
    ],
    "wrappers": [
     "claimFirstAdmin",
+    "confirmTwoStepCode",
     "listCities",
-    "listPublicSectors"
+    "listPublicSectors",
+    "listTwoStepFactors",
+    "recordTwoStepEvent"
    ],
    "rpcs": [
-    "claim_first_admin"
+    "claim_first_admin",
+    "record_two_step_event"
    ],
    "directTables": {
     "cities": [
@@ -29497,6 +29713,7 @@
     "functions": [
      "claim_first_admin",
      "default_team_role",
+     "record_two_step_event",
      "set_updated_at",
      "write_audit_log"
     ],
@@ -29510,6 +29727,10 @@
     "permissions": [],
     "roles": [],
     "errors": [
+     {
+      "text": "Unknown two-step event …",
+      "fn": "record_two_step_event"
+     },
      {
       "text": "Not authenticated",
       "fn": "claim_first_admin"
@@ -29525,6 +29746,7 @@
     "sectors"
    ],
    "coreTables": [
+    "audit_log",
     "cities",
     "profiles",
     "sectors"
@@ -29536,9 +29758,22 @@
     "20261015000001_foundation_cities_sectors_roles.sql",
     "20261020000002_payments_credit.sql",
     "20261022000002_customer_edit_window.sql",
-    "20261028000001_customer_organisation.sql"
+    "20261028000001_customer_organisation.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
+    "audit_log": [
+     {
+      "kind": "policy",
+      "name": "audit_log_select",
+      "table": "audit_log",
+      "cmd": "select",
+      "to": "authenticated",
+      "using": "(select public.has_permission('audit', 'view'))",
+      "check": "",
+      "migration": "20261015000001_foundation_cities_sectors_roles.sql"
+     }
+    ],
     "cities": [
      {
       "kind": "policy",
@@ -29631,7 +29866,9 @@
     "login: every sector that may self-register is offered, with its description as a hint",
     "login: a sector that is not live is not offered on the sign-up form",
     "login: ",
-    "login: a sector page link pre-selects the sector on the register form"
+    "login: a sector page link pre-selects the sector on the register form",
+    "login: an account with an authenticator is asked for the code before it gets in",
+    "login: a code that is not accepted explains what to do and keeps them out"
    ],
    "securityChecks": [
     {
@@ -29666,14 +29903,19 @@
    "evidence": {
     "web/js/core/geo.js": "f6243a54180c1640",
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/login.js": "ea91fcf2f712c360",
+    "web/js/pages/login.js": "aa67bdc9d9477fa5",
     "api.js#claimFirstAdmin": "d6814bac1b28772a",
+    "api.js#confirmTwoStepCode": "73b3fc0da8b80c26",
     "api.js#listCities": "2881937e4bd44aa2",
     "api.js#listPublicSectors": "9a5c1810640b5f8f",
+    "api.js#listTwoStepFactors": "fc3e61264474b22a",
+    "api.js#recordTwoStepEvent": "95a39f6424cf6f4b",
     "function:claim_first_admin": "4d86079e6893e9d5",
     "function:default_team_role": "d542cd8712766d69",
+    "function:record_two_step_event": "251559f052dc37fe",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:write_audit_log": "4e5f72992b4f0088",
+    "table:audit_log": "6411f789d091368f",
     "table:cities": "3ee19a36f64aa204",
     "table:profiles": "73072533e06cc1bc",
     "table:sectors": "6e9e895465d53450"
@@ -29791,6 +30033,10 @@
       },
       {
        "value": [
+        {
+         "symptom": "Unknown two-step event …",
+         "solution": "Message from the database (record_two_step_event). It names what to fix."
+        },
         {
          "symptom": "Not authenticated",
          "solution": "Message from the database (claim_first_admin). It names what to fix."
@@ -29947,7 +30193,8 @@
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
     "20261029000001_support_channels_full.sql",
-    "20261214000002_ops_fixes.sql"
+    "20261214000002_ops_fixes.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "categories": [
@@ -30281,7 +30528,7 @@
     "function:support_channels": "9c4efc232e2a560b",
     "table:categories": "12c86e01e7fa12f1",
     "table:cities": "3ee19a36f64aa204",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:content_pages": "d08f2fa8cf855f8f",
     "table:help_articles": "e332e6fc98a7cceb",
     "table:products": "c154212383db4e50",
@@ -30499,7 +30746,8 @@
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
-    "20261028000002_ordering_plus.sql"
+    "20261028000002_ordering_plus.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -30575,7 +30823,7 @@
     "web/js/pages/invoice.js": "1676afbddc9cf796",
     "api.js#getCompanySettings": "e5d35df860d154a1",
     "api.js#getOrder": "da3dfbf1bf451cc9",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:orders": "949af3b9c6e55359"
    },
    "stale": [],
@@ -30770,7 +31018,8 @@
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
     "20261029000001_support_channels_full.sql",
-    "20261214000002_ops_fixes.sql"
+    "20261214000002_ops_fixes.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -30871,7 +31120,7 @@
     "api.js#getSupportChannels": "cc4df87a8d7d85a1",
     "api.js#listContentPages": "85181e4a26a7f691",
     "function:support_channels": "9c4efc232e2a560b",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:content_pages": "d08f2fa8cf855f8f"
    },
    "stale": [],
@@ -31072,7 +31321,8 @@
     "20261015000006_procurement.sql",
     "20261020000001_launch_control.sql",
     "20261027000001_notifications_support.sql",
-    "20261027000002_reports_dashboard.sql"
+    "20261027000002_reports_dashboard.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -31144,7 +31394,7 @@
     "web/js/pages/po.js": "e8441ae2d4ff8486",
     "api.js#getCompanySettings": "e5d35df860d154a1",
     "api.js#getPurchaseOrder": "25bb7c4e7c044bb5",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:purchase_orders": "8ba407f6a472465f"
    },
    "stale": [],
@@ -31588,7 +31838,8 @@
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
-    "20261028000002_ordering_plus.sql"
+    "20261028000002_ordering_plus.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "company_settings": [
@@ -31761,7 +32012,7 @@
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:statement_events": "7be9899ad9fa8a07",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:debit_notes": "b86ea647a27ce1dc",
     "table:orders": "949af3b9c6e55359",
@@ -33914,7 +34165,8 @@
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
     "20261028000002_ordering_plus.sql",
-    "20261214000003_delivery_hold.sql"
+    "20261214000003_delivery_hold.sql",
+    "20261218000001_two_step_login.sql"
    ],
    "policies": {
     "categories": [
@@ -34513,7 +34765,7 @@
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:write_audit_log": "4e5f72992b4f0088",
     "table:categories": "12c86e01e7fa12f1",
-    "table:company_settings": "05c9739dd78c974a",
+    "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:customer_users": "848dd5a0342a64e7",
     "table:debit_notes": "b86ea647a27ce1dc",
@@ -35204,6 +35456,7 @@
     "admin-payments-receipts",
     "admin-purchase-orders",
     "admin-settings",
+    "admin-team",
     "admin-tickets",
     "admin-trips",
     "admin-website",
@@ -36212,6 +36465,11 @@
    "customer_users_of": [
     "admin-customers"
    ],
+   "has_two_step_factor": [
+    "admin-customers",
+    "admin-settings",
+    "admin-team"
+   ],
    "is_super_admin": [
     "admin-customers",
     "admin-settings",
@@ -36220,6 +36478,11 @@
    "notify_customer_approved": [
     "admin-customers",
     "restaurant-account"
+   ],
+   "require_two_step": [
+    "admin-customers",
+    "admin-settings",
+    "admin-team"
    ],
    "save_outlet": [
     "admin-customers",
@@ -36247,6 +36510,21 @@
     "admin-customers",
     "restaurant-account"
    ],
+   "two_step_ok": [
+    "admin-customers",
+    "admin-settings",
+    "admin-team"
+   ],
+   "two_step_required": [
+    "admin-customers",
+    "admin-settings",
+    "admin-team"
+   ],
+   "two_step_verified": [
+    "admin-customers",
+    "admin-settings",
+    "admin-team"
+   ],
    "warehouse_for_pincode": [
     "admin-customers",
     "restaurant-account"
@@ -36268,7 +36546,14 @@
     "admin-issues",
     "admin-settings"
    ],
+   "record_two_step_event": [
+    "admin-settings",
+    "page-login"
+   ],
    "reset_test_data": [
+    "admin-settings"
+   ],
+   "two_step_status": [
     "admin-settings"
    ],
    "launch_status": [
@@ -37086,6 +37371,10 @@
    "setUserPassword": [
     "admin-team"
    ],
+   "confirmTwoStepCode": [
+    "admin-settings",
+    "page-login"
+   ],
    "getCompanySettings": [
     "admin-notifications",
     "admin-purchase-orders",
@@ -37096,6 +37385,17 @@
     "page-statement",
     "restaurant-cart"
    ],
+   "listTwoStepFactors": [
+    "admin-settings",
+    "page-login"
+   ],
+   "recordTwoStepEvent": [
+    "admin-settings",
+    "page-login"
+   ],
+   "removeTwoStep": [
+    "admin-settings"
+   ],
    "resetTestData": [
     "admin-settings"
    ],
@@ -37103,6 +37403,12 @@
     "admin-notifications",
     "admin-settings",
     "admin-website"
+   ],
+   "startTwoStepEnrolment": [
+    "admin-settings"
+   ],
+   "twoStepStatus": [
+    "admin-settings"
    ],
    "getLaunchStatus": [
     "admin-launch"
@@ -37844,9 +38150,15 @@
     "web/js/pages/admin/settings.js"
    ],
    "apiCalls": [
+    "confirmTwoStepCode",
     "getCompanySettings",
+    "listTwoStepFactors",
+    "recordTwoStepEvent",
+    "removeTwoStep",
     "resetTestData",
-    "saveCompanySettings"
+    "saveCompanySettings",
+    "startTwoStepEnrolment",
+    "twoStepStatus"
    ],
    "summary": "company details printed on every invoice, plus the tab strip that leads to the other settings screens (launch, locations, sectors, slots, notifications, help centre, roles)."
   },
@@ -39167,8 +39479,11 @@
    ],
    "apiCalls": [
     "claimFirstAdmin",
+    "confirmTwoStepCode",
     "listCities",
-    "listPublicSectors"
+    "listPublicSectors",
+    "listTwoStepFactors",
+    "recordTwoStepEvent"
    ],
    "summary": "the sign-in page shared by the three login areas."
   },
@@ -42057,6 +42372,79 @@
    "auth": false,
    "calls": [],
    "hash": "58f3e9f2f8564bc8"
+  },
+  "twoStepStatus": {
+   "name": "twoStepStatus",
+   "line": 1477,
+   "rpcs": [
+    "two_step_status"
+   ],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": false,
+   "calls": [],
+   "hash": "63961a7951b9d58c"
+  },
+  "recordTwoStepEvent": {
+   "name": "recordTwoStepEvent",
+   "line": 1482,
+   "rpcs": [
+    "record_two_step_event"
+   ],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": false,
+   "calls": [],
+   "hash": "95a39f6424cf6f4b"
+  },
+  "listTwoStepFactors": {
+   "name": "listTwoStepFactors",
+   "line": 1487,
+   "rpcs": [],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": true,
+   "calls": [],
+   "hash": "fc3e61264474b22a"
+  },
+  "startTwoStepEnrolment": {
+   "name": "startTwoStepEnrolment",
+   "line": 1494,
+   "rpcs": [],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": true,
+   "calls": [],
+   "hash": "00b36469be5ea89d"
+  },
+  "confirmTwoStepCode": {
+   "name": "confirmTwoStepCode",
+   "line": 1504,
+   "rpcs": [],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": true,
+   "calls": [],
+   "hash": "73b3fc0da8b80c26"
+  },
+  "removeTwoStep": {
+   "name": "removeTwoStep",
+   "line": 1518,
+   "rpcs": [],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": true,
+   "calls": [
+    "recordTwoStepEvent",
+    "twoStepStatus"
+   ],
+   "hash": "0a80b8cf306ebf97"
   }
  },
  "modules": {
@@ -42091,6 +42479,7 @@
     "checkPincode",
     "claimFirstAdmin",
     "completeDelivery",
+    "confirmTwoStepCode",
     "createOnlinePaymentOrder",
     "createPurchaseOrder",
     "createTrip",
@@ -42188,6 +42577,7 @@
     "listTicketMessages",
     "listTickets",
     "listTrips",
+    "listTwoStepFactors",
     "listUsers",
     "listVehicles",
     "listWarehouseStock",
@@ -42202,6 +42592,8 @@
     "receiveGoods",
     "recordPayment",
     "recordTripDeparture",
+    "recordTwoStepEvent",
+    "removeTwoStep",
     "replyTicket",
     "reportIssue",
     "resetTestData",
@@ -42254,7 +42646,9 @@
     "setUserPassword",
     "settleDriverCash",
     "slotOpen",
+    "startTwoStepEnrolment",
     "tripPhotoUrl",
+    "twoStepStatus",
     "updateMyDeliveryArea",
     "updateMyLocation",
     "updateMyProfile",
@@ -42272,8 +42666,8 @@
     "writeOffExpired"
    ],
    "summary": "every call the app makes to the backend, in one place.",
-   "lines": 1465,
-   "hash": "44a8bfe0cad2add1",
+   "lines": 1527,
+   "hash": "f85e4f5cfa6b0513",
    "hasHeader": true
   },
   "web/js/core/auth.js": {
@@ -42312,11 +42706,12 @@
     "signOut",
     "signUpRestaurant",
     "signUpStaff",
+    "twoStepPending",
     "updatePassword"
    ],
    "summary": "sign-in, sign-up, sign-out and the per-page access guard.",
-   "lines": 154,
-   "hash": "0f13f05656ed6aed",
+   "lines": 169,
+   "hash": "d0169705e4ce11b7",
    "hasHeader": true
   },
   "web/js/core/back.js": {
@@ -44770,7 +45165,13 @@
      "names": [
       "getCompanySettings",
       "saveCompanySettings",
-      "resetTestData"
+      "resetTestData",
+      "twoStepStatus",
+      "listTwoStepFactors",
+      "startTwoStepEnrolment",
+      "confirmTwoStepCode",
+      "recordTwoStepEvent",
+      "removeTwoStep"
      ]
     },
     {
@@ -44785,8 +45186,8 @@
     "settingsTabs"
    ],
    "summary": "company details printed on every invoice, plus the tab strip that leads to the other settings screens (launch, locations, sectors, slots, notifications, help centre, roles).",
-   "lines": 108,
-   "hash": "9243994edf3d1f2a",
+   "lines": 218,
+   "hash": "cafe55b50ca00cbe",
    "hasHeader": true
   },
   "web/js/pages/admin/slots.js": {
@@ -45274,7 +45675,8 @@
       "resendConfirmation",
       "loadCurrentUser",
       "homeFor",
-      "loginFor"
+      "loginFor",
+      "twoStepPending"
      ]
     },
     {
@@ -45288,7 +45690,10 @@
      "names": [
       "claimFirstAdmin",
       "listCities",
-      "listPublicSectors"
+      "listPublicSectors",
+      "listTwoStepFactors",
+      "confirmTwoStepCode",
+      "recordTwoStepEvent"
      ]
     },
     {
@@ -45307,8 +45712,8 @@
    ],
    "exports": [],
    "summary": "the sign-in page shared by the three login areas.",
-   "lines": 262,
-   "hash": "ea91fcf2f712c360",
+   "lines": 292,
+   "hash": "aa67bdc9d9477fa5",
    "hasHeader": true
   },
   "web/js/pages/page.js": {
@@ -46515,6 +46920,7 @@
      "notify_customers",
      "phone",
      "pricing_mode",
+     "require_two_step",
      "seo_description",
      "seo_title",
      "show_prices_incl_gst",
@@ -46523,6 +46929,7 @@
      "support_email",
      "support_phone",
      "support_whatsapp",
+     "test_mode",
      "updated_at"
     ],
     "comment": "",
@@ -46530,7 +46937,9 @@
      "show_prices_incl_gst": "Catalogue shows prices including GST when true. Invoices always show the split.",
      "pricing_mode": "simple = prices are typed on the product form; the pricing engine screens are hidden. advanced = price board, rules, benchmarks, price lists.",
      "stock_mode": "counted = the stock ledger reserves and returns quantities per order. simple = only the in-stock flag matters; orders never touch stock.",
-     "notify_customers": "Master switch: off = nothing is queued for customers (staff messages still go). The per-event switches are in notification_settings."
+     "notify_customers": "Master switch: off = nothing is queued for customers (staff messages still go). The per-event switches are in notification_settings.",
+     "require_two_step": "When true, a super admin with no authenticator set up is refused the guarded actions outright. Turn on only after enrolling.",
+     "test_mode": "While true, reset_test_data() may run. Switch off before real customers (go-live checklist)."
     },
     "migrations": [
      "20261005000004_inventory_and_checkout.sql",
@@ -46538,7 +46947,8 @@
      "20261015000004_pricing_engine.sql",
      "20261020000001_launch_control.sql",
      "20261027000001_notifications_support.sql",
-     "20261027000002_reports_dashboard.sql"
+     "20261027000002_reports_dashboard.sql",
+     "20261218000001_two_step_login.sql"
     ],
     "createdIn": "20261005000004_inventory_and_checkout.sql",
     "rlsInRepo": true
@@ -53588,9 +53998,10 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": false,
-    "bodyHash": "267eae57e63824a2",
+    "bodyHash": "ebaa3fe41c2c145f",
     "reads": [
      "cash_settlements",
+     "company_settings",
      "coupon_redemptions",
      "coupons",
      "credit_notes",
@@ -53650,19 +54061,22 @@
      "warehouse_stock"
     ],
     "calls": [
-     "is_super_admin"
+     "is_super_admin",
+     "require_two_step"
     ],
     "permissions": [],
     "roles": [],
     "errors": [
-     "Only super admins can reset test data"
+     "Only super admins can reset test data",
+     "Test mode is off: this system now holds real data, so the reset is disabled. Switch test mode on under Settings -> Company only if you are certain."
     ],
     "usesAuthUid": true,
     "migrations": [
      "20261030000002_super_admin_reset.sql",
-     "20261214000002_ops_fixes.sql"
+     "20261214000002_ops_fixes.sql",
+     "20261218000001_two_step_login.sql"
     ],
-    "definedIn": "20261214000002_ops_fixes.sql",
+    "definedIn": "20261218000001_two_step_login.sql",
     "createdIn": "20261030000002_super_admin_reset.sql",
     "comment": "Super-admin only. Wipes all transactional data (orders, trips, payments, stock, procurement, support, notifications) while keeping users, products, categories, pricing and configuration. Returns a JSON summary of what was deleted."
    },
@@ -53712,13 +54126,14 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": false,
-    "bodyHash": "4343c4f9db2d4cca",
+    "bodyHash": "a0fd7ac9e065d9ed",
     "reads": [],
     "writes": [
      "outlets"
     ],
     "calls": [
-     "is_super_admin"
+     "is_super_admin",
+     "require_two_step"
     ],
     "permissions": [],
     "roles": [],
@@ -53729,9 +54144,10 @@
     ],
     "usesAuthUid": true,
     "migrations": [
-     "20261214000003_delivery_hold.sql"
+     "20261214000003_delivery_hold.sql",
+     "20261218000001_two_step_login.sql"
     ],
-    "definedIn": "20261214000003_delivery_hold.sql",
+    "definedIn": "20261218000001_two_step_login.sql",
     "createdIn": "20261214000003_delivery_hold.sql",
     "comment": ""
    },
@@ -53786,6 +54202,244 @@
     ],
     "definedIn": "20261214000005_delivery_code_always.sql",
     "createdIn": "20261214000005_delivery_code_always.sql",
+    "comment": ""
+   },
+   "two_step_verified": {
+    "kind": "function",
+    "name": "two_step_verified",
+    "args": [],
+    "returns": "boolean",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "149ac685a7f97a74",
+    "reads": [],
+    "writes": [],
+    "calls": [],
+    "permissions": [],
+    "roles": [],
+    "errors": [],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
+    "comment": ""
+   },
+   "has_two_step_factor": {
+    "kind": "function",
+    "name": "has_two_step_factor",
+    "args": [],
+    "returns": "boolean",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "48c99284eac4dad8",
+    "reads": [],
+    "writes": [],
+    "calls": [],
+    "permissions": [],
+    "roles": [],
+    "errors": [],
+    "usesAuthUid": true,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
+    "comment": ""
+   },
+   "two_step_required": {
+    "kind": "function",
+    "name": "two_step_required",
+    "args": [],
+    "returns": "boolean",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "b1391f2d16a30b46",
+    "reads": [
+     "company_settings"
+    ],
+    "writes": [],
+    "calls": [
+     "is_super_admin"
+    ],
+    "permissions": [],
+    "roles": [],
+    "errors": [],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
+    "comment": ""
+   },
+   "two_step_ok": {
+    "kind": "function",
+    "name": "two_step_ok",
+    "args": [],
+    "returns": "boolean",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "a206c0069e4441dc",
+    "reads": [],
+    "writes": [],
+    "calls": [
+     "has_two_step_factor",
+     "two_step_required",
+     "two_step_verified"
+    ],
+    "permissions": [],
+    "roles": [],
+    "errors": [],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
+    "comment": ""
+   },
+   "require_two_step": {
+    "kind": "function",
+    "name": "require_two_step",
+    "args": [
+     "p_action"
+    ],
+    "returns": "void",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "66bb2db44b4fc28b",
+    "reads": [],
+    "writes": [],
+    "calls": [
+     "has_two_step_factor",
+     "two_step_ok"
+    ],
+    "permissions": [],
+    "roles": [],
+    "errors": [
+     "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
+     "Sign in again and enter the 6-digit code from your authenticator app before you …."
+    ],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
+    "comment": ""
+   },
+   "two_step_status": {
+    "kind": "function",
+    "name": "two_step_status",
+    "args": [],
+    "returns": "jsonb",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "04e6e72c5f569d0b",
+    "reads": [],
+    "writes": [],
+    "calls": [
+     "has_two_step_factor",
+     "is_super_admin",
+     "two_step_required",
+     "two_step_verified"
+    ],
+    "permissions": [],
+    "roles": [],
+    "errors": [],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
+    "comment": ""
+   },
+   "record_two_step_event": {
+    "kind": "function",
+    "name": "record_two_step_event",
+    "args": [
+     "p_event"
+    ],
+    "returns": "void",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "251559f052dc37fe",
+    "reads": [],
+    "writes": [
+     "audit_log"
+    ],
+    "calls": [],
+    "permissions": [],
+    "roles": [],
+    "errors": [
+     "Unknown two-step event …"
+    ],
+    "usesAuthUid": true,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
+    "comment": ""
+   },
+   "enforce_two_step_write": {
+    "kind": "function",
+    "name": "enforce_two_step_write",
+    "args": [],
+    "returns": "trigger",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": true,
+    "bodyHash": "b1769b81043efdc9",
+    "reads": [],
+    "writes": [],
+    "calls": [
+     "require_two_step"
+    ],
+    "permissions": [],
+    "roles": [],
+    "errors": [],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
+    "comment": ""
+   },
+   "enforce_two_step_settings": {
+    "kind": "function",
+    "name": "enforce_two_step_settings",
+    "args": [],
+    "returns": "trigger",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": true,
+    "bodyHash": "53c634a687882feb",
+    "reads": [],
+    "writes": [],
+    "calls": [
+     "require_two_step"
+    ],
+    "permissions": [],
+    "roles": [],
+    "errors": [],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261218000001_two_step_login.sql"
+    ],
+    "definedIn": "20261218000001_two_step_login.sql",
+    "createdIn": "20261218000001_two_step_login.sql",
     "comment": ""
    }
   },
@@ -55512,6 +56166,27 @@
     "table": "orders",
     "function": "ensure_delivery_code",
     "migration": "20261214000005_delivery_code_always.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "two_step_role_permissions",
+    "table": "role_permissions",
+    "function": "enforce_two_step_write",
+    "migration": "20261218000001_two_step_login.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "two_step_company_settings",
+    "table": "company_settings",
+    "function": "enforce_two_step_settings",
+    "migration": "20261218000001_two_step_login.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "two_step_team_roles",
+    "table": "team_roles",
+    "function": "enforce_two_step_write",
+    "migration": "20261218000001_two_step_login.sql"
    }
   ],
   "buckets": {
@@ -56076,6 +56751,26 @@
     "created": [
      "function:ensure_delivery_code",
      "function:set_order_status"
+    ]
+   },
+   {
+    "file": "20261218000001_two_step_login.sql",
+    "path": "/home/claude/audit/src/fresh-supply/supabase/migrations/20261218000001_two_step_login.sql",
+    "name": "two_step_login",
+    "version": "20261218000001",
+    "hash": "2178a833c8742eb2",
+    "created": [
+     "function:two_step_verified",
+     "function:has_two_step_factor",
+     "function:two_step_required",
+     "function:two_step_ok",
+     "function:require_two_step",
+     "function:two_step_status",
+     "function:record_two_step_event",
+     "function:enforce_two_step_write",
+     "function:enforce_two_step_settings",
+     "function:set_outlet_hold",
+     "function:reset_test_data"
     ]
    }
   ]
@@ -57525,6 +58220,21 @@
      "name": "warehouses_set_updated_at",
      "table": "warehouses",
      "function": "set_updated_at"
+    },
+    {
+     "name": "two_step_role_permissions",
+     "table": "role_permissions",
+     "function": "enforce_two_step_write"
+    },
+    {
+     "name": "two_step_team_roles",
+     "table": "team_roles",
+     "function": "enforce_two_step_write"
+    },
+    {
+     "name": "two_step_company_settings",
+     "table": "company_settings",
+     "function": "enforce_two_step_settings"
     }
    ],
    "functions": {
@@ -58487,9 +59197,63 @@
      "overloads": 1,
      "search_path_set": true,
      "security_definer": true
+    },
+    "two_step_verified": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": false
+    },
+    "has_two_step_factor": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": false
+    },
+    "two_step_required": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": false
+    },
+    "two_step_ok": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": false
+    },
+    "require_two_step": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": false
+    },
+    "two_step_status": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": false
+    },
+    "record_two_step_event": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": false
+    },
+    "enforce_two_step_write": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": true
+    },
+    "enforce_two_step_settings": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": true
     }
    },
-   "generated": "2026-12-14",
+   "generated": "2026-12-18",
    "migrations": [
     {
      "name": "core_schema",
@@ -58610,6 +59374,10 @@
     {
      "name": "delivery_code_always",
      "version": "20261214071254"
+    },
+    {
+     "name": "two_step_login",
+     "version": "20261218061400"
     }
    ],
    "team_roles": [
@@ -59225,7 +59993,7 @@
   "edge_functions": [
    {
     "slug": "invite-staff",
-    "version": 4,
+    "version": 5,
     "verify_jwt": true
    },
    {
@@ -59245,11 +60013,11 @@
    },
    {
     "slug": "user-login",
-    "version": 1,
+    "version": 2,
     "verify_jwt": true
    }
   ],
-  "edge_functions_checked": "2026-12-14"
+  "edge_functions_checked": "2026-12-18"
  },
  "repoVsLive": {
   "migrations": {
@@ -59848,6 +60616,28 @@
      ],
      "live": "applied",
      "liveVersion": "20261214071254"
+    },
+    {
+     "file": "20261218000001_two_step_login.sql",
+     "path": "/home/claude/audit/src/fresh-supply/supabase/migrations/20261218000001_two_step_login.sql",
+     "name": "two_step_login",
+     "version": "20261218000001",
+     "hash": "2178a833c8742eb2",
+     "created": [
+      "function:two_step_verified",
+      "function:has_two_step_factor",
+      "function:two_step_required",
+      "function:two_step_ok",
+      "function:require_two_step",
+      "function:two_step_status",
+      "function:record_two_step_event",
+      "function:enforce_two_step_write",
+      "function:enforce_two_step_settings",
+      "function:set_outlet_hold",
+      "function:reset_test_data"
+     ],
+     "live": "applied",
+     "liveVersion": "20261218061400"
     }
    ],
    "liveOnly": [
@@ -59903,8 +60693,8 @@
   ],
   "edgeLiveOnly": [],
   "bucketsNotLive": [],
-  "liveGenerated": "2026-12-14",
-  "edgeChecked": "2026-12-14"
+  "liveGenerated": "2026-12-18",
+  "edgeChecked": "2026-12-18"
  },
  "edge": {
   "customer-access": {
@@ -59960,13 +60750,16 @@
    "files": [
     "supabase/functions/invite-staff/index.ts"
    ],
-   "header": "invite-staff — Supabase Edge Function\n\nLets an ADMIN invite a new admin or delivery person by email, straight from\nthe Team screen. Creating users needs the service-role key, which must never\nreach a browser, so this small server-side function does it:\n\n  1. Check the caller's JWT belongs to an active admin with team:edit.\n  2. auth.admin.inviteUserByEmail() — Supabase emails a magic link; or, when\n     a password is given, auth.admin.createUser() and no email at all.\n  3. Set the new profile's role (the sign-up trigger always creates\n     'restaurant'; only this function and admin_set_team_member change it).\n\nDeploy:  supabase functions deploy invite-staff   (or via the dashboard)\nCall:    supabase.functions.invoke('invite-staff', { body: { email, role, full_name, redirect_to } })\nThe invitee follows the emailed link to /reset.html?role=<role>, sets a\npassword, and signs in on their role's login page.",
+   "header": "invite-staff — Supabase Edge Function\n\nLets an ADMIN invite a new admin or delivery person by email, straight from\nthe Team screen. Creating users needs the service-role key, which must never\nreach a browser, so this small server-side function does it:\n\n  1. Check the caller's JWT belongs to an active admin with team:edit, and\n     that two-step login was satisfied this sign-in (migration 031).\n  2. auth.admin.inviteUserByEmail() — Supabase emails a magic link; or, when\n     a password is given, auth.admin.createUser() and no email at all.\n  3. Set the new profile's role (the sign-up trigger always creates\n     'restaurant'; only this function and admin_set_team_member change it).\n\nDeploy:  supabase functions deploy invite-staff   (or via the dashboard)\nCall:    supabase.functions.invoke('invite-staff', { body: { email, role, full_name, redirect_to } })\nThe invitee follows the emailed link to /reset.html?role=<role>, sets a\npassword, and signs in on their role's login page.",
    "summary": "Supabase Edge Function Lets an ADMIN invite a new admin or delivery person by email, straight from the Team screen.",
    "secrets": [
+    "SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
     "SUPABASE_URL"
    ],
-   "rpcs": [],
+   "rpcs": [
+    "require_two_step"
+   ],
    "tables": [
     "profiles",
     "role_permissions",
@@ -59975,7 +60768,7 @@
    "hosts": [],
    "usesServiceRole": true,
    "checksSignature": false,
-   "hash": "28f1a1edeb0f5b67"
+   "hash": "eccb1c2b0737f5a5"
   },
   "razorpay-order": {
    "name": "razorpay-order",
@@ -60072,13 +60865,16 @@
    "files": [
     "supabase/functions/user-login/index.ts"
    ],
-   "header": "user-login — Supabase Edge Function (14 Dec 2026)\n\nA SUPER ADMIN corrects any login (staff, driver or customer) from the Team\nscreen, so nobody is stuck waiting for an email that never arrives:\n  set_email     change the email address (mistyped, lost mailbox)\n  set_password  set a password to pass on by phone or WhatsApp\nBoth need the service-role key, so they run here. Both mark the email as\nconfirmed, so nothing has to be delivered for the login to work.\nOne audit_log row per action: who, whose login, old and new address — never\nthe password.\n\nDeploy:  supabase functions deploy user-login\nCall:    supabase.functions.invoke('user-login', { body: { action, user_id, email? , password? } })",
-   "summary": "Supabase Edge Function (14 Dec 2026) A SUPER ADMIN corrects any login (staff, driver or customer) from the Team screen, so nobody is stuck waiting for an email that never arrives: set_email change the email address (mistyped, lost mailbox) set_password set a password to pass on by phone or WhatsApp Both need the service-role key, so they run here.",
+   "header": "user-login — Supabase Edge Function (14 Dec 2026)\n\nA SUPER ADMIN corrects any login (staff, driver or customer) from the Team\nscreen, so nobody is stuck waiting for an email that never arrives:\n  set_email     change the email address (mistyped, lost mailbox)\n  set_password  set a password to pass on by phone or WhatsApp\nA super admin with two-step login set up must have entered the 6-digit code\nthis sign-in (migration 031); the check is below, item 1b.\nBoth need the service-role key, so they run here. Both mark the email as\nconfirmed, so nothing has to be delivered for the login to work.\nOne audit_log row per action: who, whose login, old and new address — never\nthe password.\n\nDeploy:  supabase functions deploy user-login\nCall:    supabase.functions.invoke('user-login', { body: { action, user_id, email? , password? } })",
+   "summary": "Supabase Edge Function (14 Dec 2026) A SUPER ADMIN corrects any login (staff, driver or customer) from the Team screen, so nobody is stuck waiting for an email that never arrives: set_email change the email address (mistyped, lost mailbox) set_password set a password to pass on by phone or WhatsApp A super admin with two-step login set up must have entered the 6-digit code this sign-in (migration 031); the check is below, item 1b.",
    "secrets": [
+    "SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
     "SUPABASE_URL"
    ],
-   "rpcs": [],
+   "rpcs": [
+    "require_two_step"
+   ],
    "tables": [
     "audit_log",
     "profiles"
@@ -60086,7 +60882,7 @@
    "hosts": [],
    "usesServiceRole": true,
    "checksSignature": false,
-   "hash": "a0d58bc045cfdb80"
+   "hash": "210950bfa02c3fc3"
   }
  },
  "adrs": [
@@ -60498,6 +61294,11 @@
    "file": "docs/patches/2026-12-14-hold-logins-private-atlas.md",
    "title": "Patch guide — delivery hold, logins without email, private Knowledge Base (14 Dec 2026, third patch)",
    "summary": "Follows `2026-12-14-operations-fixes.md` (live). See \"Live status\" at the end for what is already applied."
+  },
+  {
+   "file": "docs/patches/2026-12-14-knowledge-base-refresh.md",
+   "title": "Patch guide — Knowledge Base refreshed from the live database (14 Dec 2026, seventh patch)",
+   "summary": "No code change, no database change. Data and guides only."
   },
   {
    "file": "docs/patches/2026-12-14-operations-fixes.md",
@@ -63511,6 +64312,68 @@
    ]
   },
   {
+   "id": "T73a",
+   "text": "no authenticator set up: nothing is refused, so nobody is locked out",
+   "functions": [
+    "two_step_ok"
+   ],
+   "tables": []
+  },
+  {
+   "id": "T73b",
+   "text": "enrolled but no code this session: the hold is refused, and the message says what to do",
+   "functions": [
+    "set_outlet_hold"
+   ],
+   "tables": []
+  },
+  {
+   "id": "T73c",
+   "text": "permissions cannot be changed without the code",
+   "functions": [],
+   "tables": [
+    "role_permissions"
+   ]
+  },
+  {
+   "id": "T73d",
+   "text": "with the code entered, the same actions go through",
+   "functions": [
+    "set_outlet_hold"
+   ],
+   "tables": [
+    "role_permissions"
+   ]
+  },
+  {
+   "id": "T73e",
+   "text": "the service key passes the gate, so the Edge Functions still work",
+   "functions": [
+    "two_step_ok"
+   ],
+   "tables": []
+  },
+  {
+   "id": "T73f",
+   "text": "with the switch on, a super admin without an authenticator is refused outright",
+   "functions": [
+    "set_outlet_hold"
+   ],
+   "tables": [
+    "company_settings"
+   ]
+  },
+  {
+   "id": "T73g",
+   "text": "with test mode off the reset is disabled, so it cannot wipe real data",
+   "functions": [
+    "reset_test_data"
+   ],
+   "tables": [
+    "company_settings"
+   ]
+  },
+  {
    "id": "T69d",
    "text": "reset_test_data finishes: orders and stock cleared, audit log kept",
    "functions": [
@@ -64789,9 +65652,90 @@
    "mains": [],
    "routes": [],
    "rpcs": []
+  },
+  {
+   "name": "login: an account with an authenticator is asked for the code before it gets in",
+   "mains": [
+    "web/js/pages/login.js"
+   ],
+   "routes": [],
+   "rpcs": []
+  },
+  {
+   "name": "login: a code that is not accepted explains what to do and keeps them out",
+   "mains": [
+    "web/js/pages/login.js"
+   ],
+   "routes": [],
+   "rpcs": []
+  },
+  {
+   "name": "settings: the two-step panel shows a QR code and confirming it records the setup",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#settings"
+   ],
+   "rpcs": [
+    "record_two_step_event",
+    "two_step_status"
+   ]
+  },
+  {
+   "name": "settings: two-step cannot be removed in a session that never entered a code",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#settings"
+   ],
+   "rpcs": [
+    "two_step_status"
+   ]
+  },
+  {
+   "name": "settings: with test mode off the reset button is disabled",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#settings"
+   ],
+   "rpcs": [
+    "two_step_status"
+   ]
   }
  ],
  "commits": [
+  {
+   "hash": "9d79f148d30e45d2266309db4fecddcd5ffac0b9",
+   "short": "9d79f14",
+   "author": "c",
+   "date": "2026-12-18T11:33:46+05:30",
+   "subject": "sync: patch 7 (knowledge base refresh)",
+   "files": [
+    "CLAUDE.md",
+    "appatlas/annotations/admin-atlas.yaml",
+    "appatlas/annotations/admin-customers.yaml",
+    "appatlas/annotations/admin-orders.yaml",
+    "appatlas/annotations/admin-payments.yaml",
+    "appatlas/annotations/admin-roles.yaml",
+    "appatlas/annotations/admin-team.yaml",
+    "appatlas/annotations/admin-trips.yaml",
+    "appatlas/annotations/delivery-app.yaml",
+    "appatlas/annotations/infra-supabase-edge-functions.yaml",
+    "appatlas/annotations/page-invoice.yaml",
+    "appatlas/annotations/page-po.yaml",
+    "appatlas/annotations/page-statement.yaml",
+    "appatlas/annotations/restaurant-orders.yaml",
+    "appatlas/live-state.json",
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json",
+    "docs/patches/2026-12-14-knowledge-base-refresh.md",
+    "tests/fixtures/live-schema.json"
+   ]
+  },
   {
    "hash": "7a2082089850542817e52b27b4438e22870c6e1a",
    "short": "7a20820",
@@ -66940,7 +67884,7 @@
    },
    {
     "file": "web/js/pages/login.js",
-    "lines": 262
+    "lines": 292
    },
    {
     "file": "web/js/pages/restaurant/main.js",
@@ -67183,7 +68127,12 @@
     "web/js/core/auth.js",
     "web/js/core/shell.js"
    ],
-   "wrappersUsingAuth": [],
+   "wrappersUsingAuth": [
+    "listTwoStepFactors",
+    "startTwoStepEnrolment",
+    "confirmTwoStepCode",
+    "removeTwoStep"
+   ],
    "sqlFunctionsUsingAuthUid": [
     "app_role",
     "my_restaurant_id",
@@ -67238,7 +68187,9 @@
     "accept_quote",
     "record_trip_departure",
     "reset_test_data",
-    "set_outlet_hold"
+    "set_outlet_hold",
+    "has_two_step_factor",
+    "record_two_step_event"
    ],
    "edgeFunctions": [
     "customer-access",
@@ -67249,11 +68200,11 @@
   },
   "postgres": {
    "tables": 63,
-   "functions": 160,
-   "definer": 148,
+   "functions": 169,
+   "definer": 157,
    "policies": 103,
-   "triggers": 81,
-   "migrations": 30
+   "triggers": 84,
+   "migrations": 31
   },
   "storage": {
    "buckets": [
@@ -67370,11 +68321,14 @@
    {
     "name": "invite-staff",
     "secrets": [
+     "SUPABASE_ANON_KEY",
      "SUPABASE_SERVICE_ROLE_KEY",
      "SUPABASE_URL"
     ],
     "hosts": [],
-    "rpcs": [],
+    "rpcs": [
+     "require_two_step"
+    ],
     "deployed": true
    },
    {
@@ -67439,11 +68393,14 @@
    {
     "name": "user-login",
     "secrets": [
+     "SUPABASE_ANON_KEY",
      "SUPABASE_SERVICE_ROLE_KEY",
      "SUPABASE_URL"
     ],
     "hosts": [],
-    "rpcs": [],
+    "rpcs": [
+     "require_two_step"
+    ],
     "deployed": true
    }
   ]

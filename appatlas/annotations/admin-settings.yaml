@@ -8,14 +8,16 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "admin#settings"
 admin:
-  what_is_this: "The company details printed on every invoice (name, address, phone, email, GSTIN, FSSAI, invoice note) and the tabs leading to every other settings screen."
+  what_is_this: "The company details printed on every invoice (name, address, phone, email, GSTIN, FSSAI, invoice note) and the tabs leading to every other settings screen. Also the Two-step login panel, where an authenticator app is set up by scanning a QR code, and the test-mode switch that the Reset test data button depends on (migration 031)."
   why_it_exists: "Invoices are legal documents; they must carry the correct GSTIN and address."
-  what_if_i_change_it: "New invoices and statements show the new details at once, including reprints of old orders."
-  what_if_wrong: "A wrong GSTIN or address makes invoices invalid for the customer's tax claim."
+  what_if_i_change_it: "New invoices and statements show the new details at once, including reprints of old orders. Setting up two-step login means every later sign-in on that account asks for a 6-digit code. Turning test mode off disables Reset test data in the database itself, not just on screen."
+  what_if_wrong: "A wrong GSTIN or address makes invoices invalid for the customer's tax claim. If the guarded actions (holds, roles, setting a password) say to enter a code, sign out and sign in again with the authenticator code."
   prerequisites: "Settings edit permission to save."
   workflow:
     - "Open Settings"
     - "Fill or correct the company details"
     - "Save"
     - "Open an invoice to check how it prints"
+    - "Two-step login: Set up, scan the QR with an authenticator app, type the 6-digit code; scan it on a spare phone too"
+    - "Once set up, tick \"Require two-step for every super admin\" to make it compulsory"
   when_to_call_developer: "If saved details do not appear on invoices."

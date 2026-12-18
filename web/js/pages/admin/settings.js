@@ -5,7 +5,8 @@
 // =============================================================================
 
 import { html, mount, on, $, withBusy, toast, reportError, confirmDialog } from '../../core/ui.js';
-import { getCompanySettings, saveCompanySettings, resetTestData } from '../../core/api.js';
+import { getCompanySettings, saveCompanySettings, resetTestData, twoStepStatus, listTwoStepFactors,
+  startTwoStepEnrolment, confirmTwoStepCode, recordTwoStepEvent, removeTwoStep } from '../../core/api.js';
 import { can } from '../../core/permissions.js';
 
 /** Shared tab strip for every settings screen. `active` is the route, e.g. '#locations'. */
@@ -29,6 +30,9 @@ export function settingsTabs(me, active) {
 
 export async function renderSettings(container, me) {
   const s = await getCompanySettings();
+  // Never let this screen fail because two-step could not be read (an older
+  // database, say): the panel just says it is unavailable.
+  const two = await twoStepStatus().catch(() => null);
   const readOnly = !can(me, 'settings', 'edit');
   const isSuperAdmin = me.profile?.team_role === 'super_admin';
 
@@ -50,6 +54,30 @@ export async function renderSettings(container, me) {
                  : html`<div><button class="btn primary" type="submit">Save settings</button></div>`}
     </form>
 
+    ${two ? html`
+      <div class="card card-pad stack" id="two-step" style="margin-top:var(--space-6)">
+        <div>
+          <h2 style="margin-bottom:var(--space-1)">Two-step login</h2>
+          <p class="small muted">A 6-digit code from an authenticator app on your phone, asked for after your password.
+            Google Authenticator, Microsoft Authenticator, Authy, 1Password and the iPhone Passwords app all work, and all are free.
+            With it set up, the dangerous actions — setting someone's password, changing an email, inviting staff,
+            holding deliveries, changing roles — are refused unless the code was entered this sign-in.</p>
+        </div>
+        ${two.enrolled
+          ? html`<p class="banner success" style="margin:0">Set up and active on this account.${two.session_verified ? '' : ' You have not entered a code this sign-in, so the guarded actions will ask you to sign in again.'}</p>
+             <div class="row-wrap"><button class="btn danger" id="two-step-remove" ${two.session_verified ? '' : 'disabled'}>Remove two-step</button>
+               ${two.session_verified ? '' : html`<span class="hint">To remove it, sign out and sign in again with your code.</span>`}</div>`
+          : html`<p class="banner warn" style="margin:0">Not set up on this account.${two.is_super_admin ? ' As a super admin you are the account most worth protecting.' : ''}</p>
+             <div><button class="btn primary" id="two-step-start">Set up two-step login</button></div>`}
+        <div id="two-step-enrol" hidden></div>
+        ${two.is_super_admin ? html`<label class="check" style="border-top:1px solid var(--line,#e5e7eb);padding-top:var(--space-4)">
+            <input type="checkbox" id="require-two-step" ${s.require_two_step ? 'checked' : ''} ${two.enrolled ? '' : 'disabled'}>
+            Require two-step for every super admin
+            <span class="muted small">(${two.enrolled
+              ? 'with this on, a super admin who has not set it up is refused those actions outright'
+              : 'set yours up first, so turning this on cannot lock you out'})</span></label>` : ''}
+      </div>` : ''}
+
     ${isSuperAdmin ? html`
       <div class="card card-pad" style="border:2px solid var(--danger,#dc2626);margin-top:var(--space-6)">
         <h2 style="color:var(--danger,#dc2626);margin-bottom:var(--space-2)">⚠️ Danger zone</h2>
@@ -64,8 +92,13 @@ export async function renderSettings(container, me) {
               Users, products, categories, pricing and configuration are kept.
             </p>
           </div>
-          <button class="btn danger" id="reset-btn" style="white-space:nowrap">Reset test data</button>
+          <button class="btn danger" id="reset-btn" ${s.test_mode ? '' : 'disabled'} style="white-space:nowrap">Reset test data</button>
         </div>
+
+        <label class="check" style="border-top:1px solid var(--line,#e5e7eb);margin-top:var(--space-4);padding-top:var(--space-4)">
+          <input type="checkbox" id="test-mode" ${s.test_mode ? 'checked' : ''}>
+          Test mode — the reset above works only while this is on
+          <span class="muted small">(switch it off before real customers; the reset is then refused by the database itself, not just hidden here)</span></label>
       </div>` : ''}
   `);
 
@@ -79,7 +112,84 @@ export async function renderSettings(container, me) {
     } catch (error) { reportError(error); }
   });
 
+  // ---- Two-step login -------------------------------------------------------
+  on(container, 'click', '#two-step-start', async (_e, btn) => {
+    try {
+      const { factorId, qr, secret } = await withBusy(btn, () => startTwoStepEnrolment());
+      const box = $('#two-step-enrol', container);
+      box.hidden = false;
+      mount(box, html`
+        <div class="stack" style="border-top:1px solid var(--line,#e5e7eb);padding-top:var(--space-4);margin-top:var(--space-4)">
+          <p class="small"><strong>1.</strong> Open your authenticator app and scan this.
+            <strong>2.</strong> Type the 6-digit code it shows.</p>
+          <div class="qr-panel">${qr ? html`<img src="${qr}" alt="QR code for your authenticator app" width="200" height="200">` : ''}
+            <div><p class="small muted" style="margin:0 0 var(--space-1)">Can't scan? Type this into the app by hand:</p>
+              <code class="two-step-secret">${secret}</code>
+              <p class="small muted" style="margin-top:var(--space-2)">Scan it on a second phone too if you have one — that spare is your way back in if this phone is lost.</p></div></div>
+          <form id="two-step-form" class="row-wrap" novalidate>
+            <input class="input code-input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,9}" maxlength="9" required placeholder="123456">
+            <input type="hidden" name="factorId" value="${factorId}">
+            <button class="btn primary" type="submit">Confirm code</button>
+          </form>
+          <p class="form-error" id="two-step-error" role="alert"></p>
+        </div>`);
+    } catch (error) { reportError(error); }
+  });
+
+  on(container, 'submit', '#two-step-form', async (event, form) => {
+    event.preventDefault();
+    const { code, factorId } = Object.fromEntries(new FormData(form));
+    const errorLine = $('#two-step-error', container);
+    errorLine.textContent = '';
+    if (!/^[0-9 ]{6,9}$/.test(code ?? '')) { errorLine.textContent = 'Type the 6 digits shown in the app.'; return; }
+    try {
+      await withBusy($('button[type="submit"]', form), () => confirmTwoStepCode(factorId, code));
+      await recordTwoStepEvent('enrolled');
+      toast('Two-step login is on. From the next sign-in you will be asked for a code.', 'success');
+      await renderSettings(container, me);
+    } catch (error) {
+      await recordTwoStepEvent('code_rejected');
+      errorLine.textContent = /invalid|expired/i.test(error.message)
+        ? 'That code was not accepted. Wait for the next one and type it without spaces. If it keeps failing, check that your phone clock is set automatically.'
+        : error.message;
+    }
+  });
+
+  on(container, 'click', '#two-step-remove', async (_e, btn) => {
+    const confirmed = await confirmDialog(
+      'Remove two-step login from your account? Your password alone will then be enough for the guarded actions.',
+      { confirmText: 'Remove it', danger: true });
+    if (!confirmed) return;
+    try {
+      const [factor] = await listTwoStepFactors();
+      if (factor) await withBusy(btn, () => removeTwoStep(factor.id));
+      toast('Two-step login removed.', 'success');
+      await renderSettings(container, me);
+    } catch (error) { reportError(error); }
+  });
+
+  on(container, 'change', '#require-two-step', async (_e, box) => {
+    try {
+      await saveCompanySettings({ require_two_step: box.checked });
+      toast(box.checked ? 'Two-step is now required for super admins.' : 'Two-step is no longer required.', 'success');
+    } catch (error) { box.checked = !box.checked; reportError(error); }
+  });
+
   if (isSuperAdmin) {
+    on(container, 'change', '#test-mode', async (_e, box) => {
+      if (!box.checked) {
+        try { await saveCompanySettings({ test_mode: false }); toast('Test mode off — the reset is now disabled.', 'success'); await renderSettings(container, me); }
+        catch (error) { box.checked = true; reportError(error); }
+        return;
+      }
+      const confirmed = await confirmDialog(
+        'Turning test mode back on re-enables "Reset test data", which erases every order, payment and stock movement.\n\nOnly do this if this system holds no real data.',
+        { confirmText: 'Turn test mode on', danger: true });
+      if (!confirmed) { box.checked = false; return; }
+      try { await saveCompanySettings({ test_mode: true }); await renderSettings(container, me); }
+      catch (error) { box.checked = false; reportError(error); }
+    });
+
     on(container, 'click', '#reset-btn', async (_e, btn) => {
       const confirmed = await confirmDialog(
         'This will permanently delete all orders, trips, payments, stock, procurement, support tickets, notifications, quotes, standing orders and coupons.\n\nUsers, products, categories, pricing and configuration are kept.\n\nThis cannot be undone. Are you sure?',

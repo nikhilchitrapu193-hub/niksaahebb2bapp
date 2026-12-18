@@ -24,6 +24,21 @@ export async function signIn(email, password) {
 }
 
 /**
+ * After a correct password: does this account still owe a 6-digit code?
+ * Supabase answers from the session — nextLevel is aal2 when an authenticator is
+ * set up, currentLevel is aal2 only once the code has been accepted. A failure
+ * to answer never blocks sign-in; the database gates still protect the dangerous
+ * actions (migration 031).
+ */
+export async function twoStepPending() {
+  try {
+    const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error) return false;
+    return data?.nextLevel === 'aal2' && data?.currentLevel !== 'aal2';
+  } catch { return false; }
+}
+
+/**
  * Register a new RESTAURANT account. The database trigger handle_new_user()
  * reads these metadata fields and creates the profile + restaurant rows.
  * The role is never taken from here: sign-up always produces a restaurant.

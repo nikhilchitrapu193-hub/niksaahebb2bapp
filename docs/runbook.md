@@ -415,3 +415,63 @@ settings, with the person and the old and new values. Filter by table or person;
 | "A mandi purchase needs the bill amount" | Type the total on the bill; the *Paid in cash* tick and the photo are how finance reconciles it later. |
 | Dispatch fails | No driver assigned to the order. |
 | Everything fails after weeks idle | Free project paused — resume it in the dashboard. |
+
+---
+
+## Two-step login (migration 031)
+
+A 6-digit code from an authenticator app, asked for after the password. Free: Supabase Auth provides it
+on every plan, and the code is generated on the phone itself, so there is no SMS and nothing to deliver.
+
+### Setting it up
+Settings → Two-step login → **Set up two-step login** → scan the QR code with Google Authenticator,
+Microsoft Authenticator, Authy, 1Password or the iPhone Passwords app → type the 6-digit code once.
+**Scan the same QR on a second phone at this point.** That spare is the quickest way back in if the first
+phone is lost, and it costs nothing to set up.
+
+### What it guards
+Setting another person's password · changing another person's email · inviting or creating a staff login ·
+placing or lifting a delivery hold · changing what a role may do · adding or removing a role ·
+`reset_test_data` · the two-step and test-mode switches · removing the authenticator itself.
+
+Everything else is untouched: orders, picking, dispatch, delivery, payments, products, prices, stock,
+purchase orders, customers, reports and invoices all work exactly as before, for every role.
+
+### Who it applies to
+Nobody by default. The gate passes for any account that has not set up an authenticator, which is why
+shipping it locks nobody out. It starts applying to an account the moment that account enrols. Once the
+super admin has enrolled, tick **Require two-step for every super admin** to make it compulsory — then a
+super admin with no authenticator is refused those actions outright.
+
+### A code that is not accepted
+Almost always the phone's clock. Turn on automatic date and time on the phone and try the next code.
+Type the six digits with no spaces.
+
+### A lost authenticator (the recovery route)
+1. Try the spare phone first.
+2. Otherwise, open the Supabase dashboard → Authentication → Users → the person → remove the
+   multi-factor authentication factor. The dashboard login is itself protected by two-factor, which is
+   why that protection matters.
+3. The person then signs in with their password alone and sets up two-step again from Settings.
+
+There are no printed recovery codes. That is deliberate: a recovery code is a way past the second step
+using only something typed, which is the hole the second step exists to close. The decision is recorded
+in `docs/adr/0029-two-step-login.md`.
+
+### Test mode
+`reset_test_data` erases every order, payment and stock movement. It now runs only while **test mode** is
+on (Settings → Danger zone) and only for a super admin who has entered their code. Switch test mode off
+before real customers; the database then refuses the reset itself, not just the screen.
+
+## The standing checks
+
+Run before every push, or any time you want reassurance:
+
+    npm run check:all        # everything below, in order
+    npm test                 # 202 tests: every screen, every page, the fake backend
+    npm run atlas:check      # the Knowledge Base matches the code
+    npm run check:security   # row security, privileged functions, snapshot freshness, personal data
+    npm run check:deps       # known vulnerabilities in dependencies
+
+GitHub runs all of them on every push to `preview` and `main`. A red tick there means one of these failed;
+open the run to see which rule, and the message names the fix.
