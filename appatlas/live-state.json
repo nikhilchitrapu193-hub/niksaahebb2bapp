@@ -1458,6 +1458,71 @@
         "name": "two_step_company_settings",
         "table": "company_settings",
         "function": "enforce_two_step_settings"
+      },
+      {
+        "name": "audit_order_items",
+        "table": "order_items",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_team_roles",
+        "table": "team_roles",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_driver_cash",
+        "table": "driver_cash",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_delivery_returns",
+        "table": "delivery_returns",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_order_delivery_codes",
+        "table": "order_delivery_codes",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_goods_receipt_items",
+        "table": "goods_receipt_items",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_trip_orders",
+        "table": "trip_orders",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_coupon_redemptions",
+        "table": "coupon_redemptions",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_scheduled_prices",
+        "table": "scheduled_prices",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_product_city_availability",
+        "table": "product_city_availability",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_log_no_update",
+        "table": "audit_log",
+        "function": "block_audit_log_write"
+      },
+      {
+        "name": "audit_log_no_delete",
+        "table": "audit_log",
+        "function": "block_audit_log_write"
+      },
+      {
+        "name": "audit_log_no_truncate",
+        "table": "audit_log",
+        "function": "block_audit_log_write"
       }
     ],
     "functions": {
@@ -2474,9 +2539,15 @@
         "search_path_set": true,
         "security_definer": true,
         "trigger": true
+      },
+      "block_audit_log_write": {
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true,
+        "trigger": true
       }
     },
-    "generated": "2026-12-18",
+    "generated": "2026-12-23",
     "migrations": [
       {
         "name": "core_schema",
@@ -2601,6 +2672,10 @@
       {
         "name": "two_step_login",
         "version": "20261218061400"
+      },
+      {
+        "name": "audit_completeness",
+        "version": "20261223000001"
       }
     ],
     "team_roles": [

@@ -1204,7 +1204,16 @@ test('admin: a picker has no Procurement menu and sees "No access" on #procureme
 // ---------------------------------------------------------------------------
 // Fulfilment (migration 012) and Orders + (migration 013) screens.
 // ---------------------------------------------------------------------------
-const TOMORROW = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+// The day after today in Asia/Kolkata, exactly as the app's tomorrowIso() does it.
+// Computed in UTC this was wrong between midnight and 05:30 IST — the window in
+// which the UTC date is still yesterday — so the trips test failed only at night.
+const TOMORROW = (() => {
+  const istToday = new Intl.DateTimeFormat('en-CA',
+    { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const d = new Date(`${istToday}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+})();
 const FULFIL_RPC = { ...ADMIN_RPC, pick_list: () => [], expiring_batches: () => [], driver_cash_summary: () => [] };
 
 test('admin: pick list shows what to pick and a near-expiry write-off', async () => {
