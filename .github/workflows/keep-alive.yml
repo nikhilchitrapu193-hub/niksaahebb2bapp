@@ -1,0 +1,97 @@
+# =============================================================================
+# Keep-alive and uptime check
+#
+# Two jobs in one, every six hours:
+#   1. Is the website answering? Is the database answering?
+#   2. The database query itself counts as activity, which is what stops a free
+#      Supabase project being paused after about a week of quiet. While the app
+#      has no users, nothing else would touch it.
+#
+# No secrets. The key it uses is the publishable one already shipped to every
+# visitor's browser in web/js/core/config.js, and it is read from that file so
+# the two can never drift apart. It only reads a public table.
+#
+# If either check fails the job fails, and GitHub emails whoever owns the repo.
+# =============================================================================
+
+name: Keep-alive and uptime
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'      # 05:47, 11:47, 17:47, 23:47 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Website and database
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the public settings the browser already uses
+        id: config
+        run: |
+          set -euo pipefail
+          url=$(grep -oP "supabaseUrl:\s*'\K[^']+" web/js/core/config.js)
+          key=$(grep -oP "supabaseKey:\s*'\K[^']+" web/js/core/config.js)
+          [ -n "$url" ] && [ -n "$key" ] || { echo "::error::Could not read supabaseUrl / supabaseKey from web/js/core/config.js"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "::add-mask::$key"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Is the database awake?
+        id: db
+        env:
+          URL: ${{ steps.config.outputs.url }}
+          KEY: ${{ steps.config.outputs.key }}
+        run: |
+          set -euo pipefail
+          start=$(date +%s%3N)
+          code=$(curl -sS -o /tmp/db.json -w '%{http_code}' --max-time 30 \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+            "$URL/rest/v1/sectors?select=code&limit=1" || echo 000)
+          ms=$(( $(date +%s%3N) - start ))
+          echo "ms=$ms" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != "200" ]; then
+            echo "::error title=The database did not answer::HTTP $code. A paused project answers 503 or times out; restore it from the Supabase dashboard."
+            head -c 400 /tmp/db.json || true
+            exit 1
+          fi
+          echo "Database answered in ${ms} ms."
+
+      - name: Is the website up?
+        id: web
+        run: |
+          set -euo pipefail
+          start=$(date +%s%3N)
+          code=$(curl -sS -o /tmp/home.html -w '%{http_code}' --max-time 30 \
+            https://www.freshsupply.dpdns.org/ || echo 000)
+          ms=$(( $(date +%s%3N) - start ))
+          echo "ms=$ms" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != "200" ]; then
+            echo "::error title=The website did not answer::HTTP $code from https://www.freshsupply.dpdns.org/"
+            exit 1
+          fi
+          # A 200 that is not the app means a broken deploy, which a plain ping misses.
+          grep -qi "Fresh Supply" /tmp/home.html || {
+            echo "::error title=The website answered, but not with the app::Check the latest Cloudflare Pages deploy."
+            exit 1
+          }
+          echo "Website answered in ${ms} ms."
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| Database | ${{ steps.db.outputs.code || 'not reached' }} · ${{ steps.db.outputs.ms || '—' }} ms |"
+            echo "| Website | ${{ steps.web.outputs.code || 'not reached' }} · ${{ steps.web.outputs.ms || '—' }} ms |"
+            echo ""
+            echo "This run also counts as database activity, which is what keeps the free project from pausing."
+          } >> "$GITHUB_STEP_SUMMARY"

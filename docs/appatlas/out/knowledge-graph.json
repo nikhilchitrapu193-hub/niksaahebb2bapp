@@ -9,7 +9,7 @@
    "region": "ap-south-1"
   },
   "discovery": {
-   "files": 354,
+   "files": 358,
    "languages": [
     [
      "js",
@@ -17,7 +17,7 @@
     ],
     [
      "md",
-     97
+     99
     ],
     [
      "yaml",
@@ -25,7 +25,7 @@
     ],
     [
      "sql",
-     40
+     41
     ],
     [
      "html",
@@ -771,6 +771,7 @@
      "app_role",
      "apply_stock_movement",
      "assign_delivery",
+     "block_audit_log_write",
      "category_path",
      "check_product_variant",
      "compute_price_from",
@@ -905,6 +906,10 @@
      {
       "text": "You do not have permission to pack orders",
       "fn": "set_packed_quantities"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -1985,6 +1990,7 @@
     "function:app_role": "46b43c5b522f1cce",
     "function:apply_stock_movement": "e4c716af15be9d20",
     "function:assign_delivery": "bd390b74e8ebd696",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:category_path": "40ce7cad6b05404b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:compute_price_from": "1fbe5df31ebacd17",
@@ -2025,7 +2031,7 @@
     "function:slot_open": "d7192dafabecd145",
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:categories": "12c86e01e7fa12f1",
     "table:cities": "3ee19a36f64aa204",
     "table:company_settings": "8261ebbc01e89bf7",
@@ -2214,6 +2220,10 @@
          "solution": "Message from the database (set_packed_quantities). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
          "solution": "Message from the database (enforce_outlet_hold). It names what to fix."
         },
@@ -2271,10 +2281,6 @@
         },
         {
          "symptom": "Customer not found",
-         "solution": "Message from the database (record_payment). It names what to fix."
-        },
-        {
-         "symptom": "Enter the UTR / transaction or cheque number for a … receipt",
          "solution": "Message from the database (record_payment). It names what to fix."
         }
        ],
@@ -2844,6 +2850,7 @@
     "functions": [
      "adjust_stock",
      "apply_stock_movement",
+     "block_audit_log_write",
      "check_product_variant",
      "default_warehouse_id",
      "has_permission",
@@ -2925,6 +2932,10 @@
      {
       "text": "source must be po, mandi or direct",
       "fn": "receive_goods"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Product not found",
@@ -3306,13 +3317,14 @@
     "api.js#uploadBillPhoto": "fe382377bd59b387",
     "function:adjust_stock": "57e70b669794db66",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:default_warehouse_id": "78ed2425d9cf106c",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:receive_goods": "4d0a5983ac8cffe4",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:goods_receipt_items": "ec4a9989ed2dd715",
     "table:goods_receipts": "1f86f5b60fd36b52",
     "table:orders": "949af3b9c6e55359",
@@ -3481,6 +3493,10 @@
         {
          "symptom": "source must be po, mandi or direct",
          "solution": "Message from the database (receive_goods). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Product not found",
@@ -3659,6 +3675,7 @@
      "admin_outstanding_balances",
      "allocated_to_debit_note",
      "allocated_to_order",
+     "block_audit_log_write",
      "credit_note_unallocated",
      "customer_balance",
      "customer_users_of",
@@ -3731,6 +3748,10 @@
      {
       "text": "Outlet not found",
       "fn": "set_outlet_hold"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
@@ -4301,6 +4322,7 @@
     "function:admin_outstanding_balances": "cd20e6c63c4524d5",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:customer_balance": "563bf95a79bec0e7",
     "function:customer_users_of": "02f5d5811aeb628e",
@@ -4327,7 +4349,7 @@
     "function:two_step_required": "b1391f2d16a30b46",
     "function:two_step_verified": "149ac685a7f97a74",
     "function:warehouse_for_pincode": "f2bcdea3360fc459",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:cities": "3ee19a36f64aa204",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -4490,6 +4512,10 @@
         {
          "symptom": "Outlet not found",
          "solution": "Message from the database (set_outlet_hold). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Set up two-step login first (Settings -> Two-step login), then sign in again, before you ….",
@@ -4691,6 +4717,7 @@
     "functions": [
      "admin_list_users",
      "admin_set_team_member",
+     "block_audit_log_write",
      "default_team_role",
      "has_permission",
      "has_two_step_factor",
@@ -4755,6 +4782,10 @@
      {
       "text": "You do not have permission to edit the team",
       "fn": "admin_set_team_member"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "You do not have permission to see the team",
@@ -4985,6 +5016,7 @@
    ],
    "tested": true,
    "commits": [
+    "a9da2e2",
     "23ac415",
     "6316e6b",
     "889dc57",
@@ -5023,6 +5055,7 @@
     "api.js#setUserPassword": "883ff2d7932d4695",
     "function:admin_list_users": "077532adf93d0b4b",
     "function:admin_set_team_member": "1b77c68dfd6c3a30",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:default_team_role": "d542cd8712766d69",
     "function:has_permission": "70055d2d5a303c31",
     "function:has_two_step_factor": "48c99284eac4dad8",
@@ -5032,7 +5065,7 @@
     "function:two_step_ok": "a206c0069e4441dc",
     "function:two_step_required": "b1391f2d16a30b46",
     "function:two_step_verified": "149ac685a7f97a74",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:cities": "3ee19a36f64aa204",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:profiles": "73072533e06cc1bc",
@@ -5208,6 +5241,10 @@
          "solution": "Message from the database (admin_set_team_member). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "You do not have permission to see the team",
          "solution": "Message from the database (admin_list_users). It names what to fix."
         }
@@ -5305,6 +5342,7 @@
      "allocate_customer_credits",
      "allocated_to_debit_note",
      "allocated_to_order",
+     "block_audit_log_write",
      "check_product_variant",
      "credit_note_unallocated",
      "credit_notes_apply",
@@ -5412,6 +5450,10 @@
      {
       "text": "Test mode is off: this system now holds real data, so the reset is disabled. Switch test mode on under Settings -> Company only if you are certain.",
       "fn": "reset_test_data"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "A product cannot be a variant of itself",
@@ -5541,7 +5583,8 @@
     "20261030000001_delivery_photos.sql",
     "20261030000002_super_admin_reset.sql",
     "20261214000002_ops_fixes.sql",
-    "20261218000001_two_step_login.sql"
+    "20261218000001_two_step_login.sql",
+    "20261223000001_audit_completeness.sql"
    ],
    "policies": {
     "audit_log": [
@@ -6036,6 +6079,7 @@
     "function:allocate_customer_credits": "59fff1c012f9eaed",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:credit_notes_apply": "de9c8d69d58b264f",
@@ -6061,8 +6105,8 @@
     "function:two_step_required": "b1391f2d16a30b46",
     "function:two_step_status": "04e6e72c5f569d0b",
     "function:two_step_verified": "149ac685a7f97a74",
-    "function:write_audit_log": "4e5f72992b4f0088",
-    "table:audit_log": "6411f789d091368f",
+    "function:write_audit_log": "0645b69cd57dacf7",
+    "table:audit_log": "29dc795724580e5d",
     "table:cash_settlements": "8ac431c7a8cb0ca7",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:coupon_redemptions": "9cdabb27aa1bd822",
@@ -6197,6 +6241,10 @@
         {
          "symptom": "Test mode is off: this system now holds real data, so the reset is disabled. Switch test mode on under Settings -> Company only if you are certain.",
          "solution": "Message from the database (reset_test_data). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "A product cannot be a variant of itself",
@@ -7760,10 +7808,10 @@
      "admin#audit"
     ],
     "admin": {
-     "what_is_this": "Who changed what and when: prices, orders, payments, customers, team members, permissions and settings, with old and new values. Stock movements have their own ledger under Inventory.",
+     "what_is_this": "Who changed what and when: prices, orders, payments, customers, team members, permissions and settings, with old and new values. Since migration 032 it also covers the lines inside an order, roles, driver cash, returns, goods received, trips, coupons and scheduled prices, and it records the person's name and role as they were at the time, so history stays readable after an account is removed. Entries can no longer be changed or deleted by anyone, the service key included. A delivery code is never copied into it. Stock movements have their own ledger under Inventory.",
      "why_it_exists": "To answer \"who changed this price?\" or \"who approved this customer?\" without guessing.",
      "what_if_i_change_it": "Nothing can be changed here; the log is written automatically by the database.",
-     "what_if_wrong": "It cannot be set up wrongly.",
+     "what_if_wrong": "It cannot be set up wrongly. If an entry looks missing, check whether the table keeps its own ledger instead (stock, prices, order status).",
      "prerequisites": "Audit view permission.",
      "workflow": [
       "Open Audit log",
@@ -7848,7 +7896,8 @@
     "20261020000002_payments_credit.sql",
     "20261027000001_notifications_support.sql",
     "20261027000002_reports_dashboard.sql",
-    "20261028000001_customer_organisation.sql"
+    "20261028000001_customer_organisation.sql",
+    "20261223000001_audit_completeness.sql"
    ],
    "policies": {
     "audit_log": [
@@ -7964,7 +8013,7 @@
     "api.js#listUsers": "ad853bdc2f30a46d",
     "function:admin_list_users": "077532adf93d0b4b",
     "function:has_permission": "70055d2d5a303c31",
-    "table:audit_log": "6411f789d091368f",
+    "table:audit_log": "29dc795724580e5d",
     "table:profiles": "73072533e06cc1bc",
     "table:restaurants": "9b19b3f5ef27857f",
     "table:role_permissions": "ac14996818d7c91a"
@@ -7976,7 +8025,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "Who changed what and when: prices, orders, payments, customers, team members, permissions and settings, with old and new values. Stock movements have their own ledger under Inventory.",
+       "value": "Who changed what and when: prices, orders, payments, customers, team members, permissions and settings, with old and new values. Since migration 032 it also covers the lines inside an order, roles, driver cash, returns, goods received, trips, coupons and scheduled prices, and it records the person's name and role as they were at the time, so history stays readable after an account is removed. Entries can no longer be changed or deleted by anyone, the service key included. A delivery code is never copied into it. Stock movements have their own ledger under Inventory.",
        "source": "draft"
       }
      ],
@@ -8026,7 +8075,7 @@
      "q": "What happens if it is set up wrong?",
      "parts": [
       {
-       "value": "It cannot be set up wrongly.",
+       "value": "It cannot be set up wrongly. If an entry looks missing, check whether the table keeps its own ledger instead (stock, prices, order status).",
        "source": "draft"
       }
      ],
@@ -8176,6 +8225,7 @@
     "functions": [
      "app_role",
      "apply_prices",
+     "block_audit_log_write",
      "cancel_scheduled_price",
      "category_path",
      "check_product_variant",
@@ -8217,6 +8267,10 @@
      {
       "text": "Staff only",
       "fn": "publish_due_prices"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "A product cannot be a variant of itself",
@@ -8615,6 +8669,7 @@
     "api.js#saveSupplierQuote": "53e9ce0372114c5a",
     "function:app_role": "46b43c5b522f1cce",
     "function:apply_prices": "17b045c8d1e427c2",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:cancel_scheduled_price": "ccf943f085229f66",
     "function:category_path": "40ce7cad6b05404b",
     "function:check_product_variant": "4465cd26f7d92186",
@@ -8628,7 +8683,7 @@
     "function:publish_price": "c84470371e4893a1",
     "function:round_price": "835bf3194c139ed3",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:benchmark_sources": "6ce61f1cb8f6d28c",
     "table:categories": "12c86e01e7fa12f1",
     "table:price_history": "49f502a09f2bf4fc",
@@ -8755,6 +8810,10 @@
         {
          "symptom": "Staff only",
          "solution": "Message from the database (publish_due_prices). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "A product cannot be a variant of itself",
@@ -10036,6 +10095,7 @@
    "edgeFunctions": [],
    "reach": {
     "functions": [
+     "block_audit_log_write",
      "buying_list",
      "category_path",
      "create_purchase_order",
@@ -10094,6 +10154,10 @@
      {
       "text": "You do not have permission to create purchase orders",
       "fn": "create_purchase_order"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "You do not have permission to view the buying list",
@@ -10447,6 +10511,7 @@
     "api.js#getBuyingList": "163bd7c49e54b06d",
     "api.js#listSuppliers": "ca2b31e6c8e72f86",
     "api.js#listWarehouses": "943eaef5709e760d",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:buying_list": "119b2bb64b48b70a",
     "function:category_path": "40ce7cad6b05404b",
     "function:create_purchase_order": "8143a2bf608f39a0",
@@ -10454,7 +10519,7 @@
     "function:in_my_scope": "694957ad195a2d4e",
     "function:preferred_rate": "1124fb52f9660120",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:categories": "12c86e01e7fa12f1",
     "table:order_items": "189bbf926d8ba51f",
     "table:orders": "949af3b9c6e55359",
@@ -10597,6 +10662,10 @@
          "solution": "Message from the database (create_purchase_order). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "You do not have permission to view the buying list",
          "solution": "Message from the database (buying_list). It names what to fix."
         }
@@ -10715,6 +10784,7 @@
    "reach": {
     "functions": [
      "apply_stock_movement",
+     "block_audit_log_write",
      "check_product_variant",
      "create_purchase_order",
      "default_warehouse_id",
@@ -10780,6 +10850,10 @@
      {
       "text": "You do not have permission to change purchase orders",
       "fn": "update_purchase_order"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "A purchase order with receipts cannot be cancelled; close it instead",
@@ -11315,6 +11389,7 @@
     "api.js#updatePurchaseOrder": "05c0b5d6317c9085",
     "api.js#uploadBillPhoto": "fe382377bd59b387",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:create_purchase_order": "8143a2bf608f39a0",
     "function:default_warehouse_id": "78ed2425d9cf106c",
@@ -11324,7 +11399,7 @@
     "function:set_purchase_order_status": "191cb7851919e9bd",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:update_purchase_order": "50f8f88ebdf482e8",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:goods_receipt_items": "ec4a9989ed2dd715",
     "table:goods_receipts": "1f86f5b60fd36b52",
@@ -11469,6 +11544,10 @@
          "solution": "Message from the database (update_purchase_order). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "A purchase order with receipts cannot be cancelled; close it instead",
          "solution": "Message from the database (set_purchase_order_status). It names what to fix."
         },
@@ -11538,10 +11617,6 @@
         },
         {
          "symptom": "You do not have permission to receive stock",
-         "solution": "Message from the database (receive_goods). It names what to fix."
-        },
-        {
-         "symptom": "source must be po, mandi or direct",
          "solution": "Message from the database (receive_goods). It names what to fix."
         }
        ],
@@ -11644,6 +11719,7 @@
    "reach": {
     "functions": [
      "apply_stock_movement",
+     "block_audit_log_write",
      "check_product_variant",
      "default_warehouse_id",
      "has_permission",
@@ -11725,6 +11801,10 @@
      {
       "text": "source must be po, mandi or direct",
       "fn": "receive_goods"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Product not found",
@@ -12085,13 +12165,14 @@
     "api.js#receiveGoods": "932b34d1bbec41bb",
     "api.js#uploadBillPhoto": "fe382377bd59b387",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:default_warehouse_id": "78ed2425d9cf106c",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:receive_goods": "4d0a5983ac8cffe4",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:goods_receipt_items": "ec4a9989ed2dd715",
     "table:goods_receipts": "1f86f5b60fd36b52",
     "table:orders": "949af3b9c6e55359",
@@ -12268,6 +12349,10 @@
         {
          "symptom": "source must be po, mandi or direct",
          "solution": "Message from the database (receive_goods). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Product not found",
@@ -12717,6 +12802,7 @@
    "reach": {
     "functions": [
      "apply_stock_movement",
+     "block_audit_log_write",
      "category_path",
      "check_product_variant",
      "expiring_batches",
@@ -12771,6 +12857,10 @@
      {
       "text": "Stock cannot go below zero in this warehouse",
       "fn": "apply_stock_movement"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "A product cannot be a variant of itself",
@@ -13079,6 +13169,7 @@
     "api.js#listWarehouses": "943eaef5709e760d",
     "api.js#writeOffExpired": "a37aa6750370d2fb",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:category_path": "40ce7cad6b05404b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:expiring_batches": "dba490710c2c3d69",
@@ -13086,7 +13177,7 @@
     "function:in_my_scope": "694957ad195a2d4e",
     "function:pick_list": "df78f8ba75fc4607",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "function:write_off_expired": "6dec0847f5396006",
     "table:categories": "12c86e01e7fa12f1",
     "table:order_items": "189bbf926d8ba51f",
@@ -13213,6 +13304,10 @@
          "solution": "Message from the database (apply_stock_movement). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "A product cannot be a variant of itself",
          "solution": "Message from the database (check_product_variant). It names what to fix."
         },
@@ -13335,6 +13430,7 @@
      "allocate_customer_credits",
      "allocated_to_debit_note",
      "allocated_to_order",
+     "block_audit_log_write",
      "create_trip",
      "credit_note_unallocated",
      "dispatch_trip",
@@ -13417,6 +13513,10 @@
      {
       "text": "You do not have permission to change trips",
       "fn": "set_trip_status"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "You do not have permission to see the drivers",
@@ -13725,6 +13825,7 @@
     "function:allocate_customer_credits": "59fff1c012f9eaed",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:create_trip": "590d6199399bd2b6",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:dispatch_trip": "eb6ba37516af5fa6",
@@ -13745,7 +13846,7 @@
     "function:set_trip_status": "b6b0de9aefb6bdd6",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:order_delivery_codes": "d8a488992cae75ba",
     "table:order_status_history": "d569dda5c393b0a8",
     "table:orders": "949af3b9c6e55359",
@@ -13902,6 +14003,10 @@
          "solution": "Message from the database (set_trip_status). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "You do not have permission to see the drivers",
          "solution": "Message from the database (list_drivers). It names what to fix."
         },
@@ -14038,6 +14143,7 @@
    "edgeFunctions": [],
    "reach": {
     "functions": [
+     "block_audit_log_write",
      "driver_cash_summary",
      "has_permission",
      "settle_driver_cash",
@@ -14072,6 +14178,10 @@
      {
       "text": "You do not have permission to settle driver cash",
       "fn": "settle_driver_cash"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "You do not have permission to view driver cash",
@@ -14208,10 +14318,11 @@
     "web/js/pages/admin/fulfilment.js": "5835d966497fa18f",
     "api.js#getDriverCashSummary": "287c65b8a1a17194",
     "api.js#settleDriverCash": "5d4234c74c43011d",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:driver_cash_summary": "4971bb749648b40d",
     "function:has_permission": "70055d2d5a303c31",
     "function:settle_driver_cash": "c08826f4268c1a3e",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:cash_settlements": "8ac431c7a8cb0ca7",
     "table:driver_cash": "a8448da089d9a568",
     "table:profiles": "73072533e06cc1bc",
@@ -14320,6 +14431,10 @@
         {
          "symptom": "You do not have permission to settle driver cash",
          "solution": "Message from the database (settle_driver_cash). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "You do not have permission to view driver cash",
@@ -15022,6 +15137,7 @@
      "allocate_customer_credits",
      "allocated_to_debit_note",
      "allocated_to_order",
+     "block_audit_log_write",
      "credit_note_unallocated",
      "credit_notes_apply",
      "enforce_outlet_hold",
@@ -15090,6 +15206,10 @@
      {
       "text": "You do not have permission to resolve this issue",
       "fn": "resolve_issue"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -15258,6 +15378,7 @@
     "function:allocate_customer_credits": "59fff1c012f9eaed",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:credit_notes_apply": "de9c8d69d58b264f",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
@@ -15276,7 +15397,7 @@
     "function:resolve_issue": "32734aa4c044eee7",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:order_issues": "952978c9210b685e",
     "table:orders": "949af3b9c6e55359",
@@ -15391,6 +15512,10 @@
         {
          "symptom": "You do not have permission to resolve this issue",
          "solution": "Message from the database (resolve_issue). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -15511,6 +15636,7 @@
      "allocate_payment",
      "allocated_to_debit_note",
      "allocated_to_order",
+     "block_audit_log_write",
      "credit_note_unallocated",
      "customer_balance",
      "customer_credit_limit",
@@ -15589,6 +15715,10 @@
      {
       "text": "You do not have permission to void receipts",
       "fn": "void_payment"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -16003,6 +16133,7 @@
     "function:allocate_payment": "25c976ca67878b1e",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:customer_balance": "563bf95a79bec0e7",
     "function:customer_credit_limit": "14ad58940dfded67",
@@ -16026,7 +16157,7 @@
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:void_payment": "79d9fea71d15472b",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:debit_notes": "b86ea647a27ce1dc",
     "table:orders": "949af3b9c6e55359",
@@ -16167,6 +16298,10 @@
          "solution": "Message from the database (void_payment). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
          "solution": "Message from the database (enforce_outlet_hold). It names what to fix."
         },
@@ -16240,10 +16375,6 @@
         },
         {
          "symptom": "Give a reason for the debit note",
-         "solution": "Message from the database (raise_debit_note). It names what to fix."
-        },
-        {
-         "symptom": "That order does not belong to this customer",
          "solution": "Message from the database (raise_debit_note). It names what to fix."
         }
        ],
@@ -16353,6 +16484,7 @@
      "allocate_payment",
      "allocated_to_debit_note",
      "allocated_to_order",
+     "block_audit_log_write",
      "credit_note_unallocated",
      "customer_balance",
      "customer_credit_limit",
@@ -16431,6 +16563,10 @@
      {
       "text": "You do not have permission to void receipts",
       "fn": "void_payment"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -16843,6 +16979,7 @@
     "function:allocate_payment": "25c976ca67878b1e",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:customer_balance": "563bf95a79bec0e7",
     "function:customer_credit_limit": "14ad58940dfded67",
@@ -16866,7 +17003,7 @@
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:void_payment": "79d9fea71d15472b",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:debit_notes": "b86ea647a27ce1dc",
     "table:orders": "949af3b9c6e55359",
@@ -16999,6 +17136,10 @@
          "solution": "Message from the database (void_payment). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
          "solution": "Message from the database (enforce_outlet_hold). It names what to fix."
         },
@@ -17072,10 +17213,6 @@
         },
         {
          "symptom": "Give a reason for the debit note",
-         "solution": "Message from the database (raise_debit_note). It names what to fix."
-        },
-        {
-         "symptom": "That order does not belong to this customer",
          "solution": "Message from the database (raise_debit_note). It names what to fix."
         }
        ],
@@ -17186,6 +17323,7 @@
      "allocated_to_debit_note",
      "allocated_to_order",
      "apply_stock_movement",
+     "block_audit_log_write",
      "category_path",
      "check_product_variant",
      "claim_notifications",
@@ -17281,6 +17419,10 @@
     ],
     "roles": [],
     "errors": [
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
+     },
      {
       "text": "The outlet is switched off",
       "fn": "place_standing_order"
@@ -18070,6 +18212,7 @@
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:category_path": "40ce7cad6b05404b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:claim_notifications": "5494b2803704f97c",
@@ -18109,7 +18252,7 @@
     "function:slot_open": "d7192dafabecd145",
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -18267,6 +18410,10 @@
       {
        "value": [
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "The outlet is switched off",
          "solution": "Message from the database (place_standing_order). It names what to fix."
         },
@@ -18361,10 +18508,6 @@
         {
          "symptom": "Stock cannot go below zero in this warehouse",
          "solution": "Message from the database (apply_stock_movement). It names what to fix."
-        },
-        {
-         "symptom": "A product cannot be a variant of itself",
-         "solution": "Message from the database (check_product_variant). It names what to fix."
         }
        ],
        "source": "database"
@@ -18767,6 +18910,7 @@
     "functions": [
      "admin_list_users",
      "app_role",
+     "block_audit_log_write",
      "has_permission",
      "in_my_scope",
      "my_restaurant_id",
@@ -18821,6 +18965,10 @@
      {
       "text": "You cannot change this ticket",
       "fn": "set_ticket"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "This ticket is closed; open a new one",
@@ -19135,6 +19283,7 @@
     "api.js#setTicket": "16a9d7f949a5acb5",
     "function:admin_list_users": "077532adf93d0b4b",
     "function:app_role": "46b43c5b522f1cce",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
@@ -19145,7 +19294,7 @@
     "function:reply_ticket": "e8fd340677c39d1a",
     "function:set_ticket": "311ba88828f42716",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:customer_users": "848dd5a0342a64e7",
     "table:notification_settings": "205f3aacf1c85fa6",
@@ -19269,6 +19418,10 @@
         {
          "symptom": "You cannot change this ticket",
          "solution": "Message from the database (set_ticket). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "This ticket is closed; open a new one",
@@ -20663,6 +20816,7 @@
    "edgeFunctions": [],
    "reach": {
     "functions": [
+     "block_audit_log_write",
      "customer_price",
      "has_permission",
      "in_my_scope",
@@ -20702,6 +20856,10 @@
      {
       "text": "You cannot change this standing order",
       "fn": "set_standing_order_active"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Quote not found",
@@ -21017,6 +21175,7 @@
     "api.js#saveQuote": "b1677f6dd66337ba",
     "api.js#setQuoteStatus": "805445ef9b067053",
     "api.js#setStandingOrderActive": "cefc5aab02ad2c66",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:customer_price": "337ad71389f056f1",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
@@ -21026,7 +21185,7 @@
     "function:set_quote_status": "e7ea89a03f092411",
     "function:set_standing_order_active": "6d9f47892060ccd0",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:customer_users": "848dd5a0342a64e7",
     "table:outlets": "124fef2e7af78df3",
     "table:price_list_items": "704e099776619b8c",
@@ -21138,6 +21297,10 @@
         {
          "symptom": "You cannot change this standing order",
          "solution": "Message from the database (set_standing_order_active). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Quote not found",
@@ -21953,6 +22116,7 @@
      "app_role",
      "apply_stock_movement",
      "approve_order",
+     "block_audit_log_write",
      "cancel_order",
      "category_path",
      "check_product_variant",
@@ -22061,6 +22225,10 @@
      {
       "text": "You cannot report an issue on this order",
       "fn": "report_issue"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "A purchase order / indent number is required for … orders",
@@ -22906,6 +23074,7 @@
     "function:app_role": "46b43c5b522f1cce",
     "function:apply_stock_movement": "e4c716af15be9d20",
     "function:approve_order": "611afa86db05f8c0",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:cancel_order": "010958e674d2811d",
     "function:category_path": "40ce7cad6b05404b",
     "function:check_product_variant": "4465cd26f7d92186",
@@ -22942,7 +23111,7 @@
     "function:slot_open": "d7192dafabecd145",
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:coupon_redemptions": "9cdabb27aa1bd822",
@@ -23095,6 +23264,10 @@
          "solution": "Message from the database (report_issue). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "A purchase order / indent number is required for … orders",
          "solution": "Message from the database (edit_order). It names what to fix."
         },
@@ -23172,10 +23345,6 @@
         },
         {
          "symptom": "Choose a warehouse",
-         "solution": "Message from the database (apply_stock_movement). It names what to fix."
-        },
-        {
-         "symptom": "Product not found",
          "solution": "Message from the database (apply_stock_movement). It names what to fix."
         }
        ],
@@ -23758,6 +23927,7 @@
      "allocated_to_order",
      "apply_stock_movement",
      "approve_order",
+     "block_audit_log_write",
      "check_product_variant",
      "credit_note_unallocated",
      "enforce_outlet_hold",
@@ -23827,6 +23997,10 @@
      {
       "text": "This order is not waiting for approval (…)",
       "fn": "approve_order"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -24103,6 +24277,7 @@
     "function:allocated_to_order": "35d26df37d158ca8",
     "function:apply_stock_movement": "e4c716af15be9d20",
     "function:approve_order": "611afa86db05f8c0",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
@@ -24120,7 +24295,7 @@
     "function:render_template": "e13acbae78be2259",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:customer_users": "848dd5a0342a64e7",
     "table:order_items": "189bbf926d8ba51f",
     "table:order_status_history": "d569dda5c393b0a8",
@@ -24247,6 +24422,10 @@
         {
          "symptom": "This order is not waiting for approval (…)",
          "solution": "Message from the database (approve_order). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -24380,6 +24559,7 @@
      "allocated_to_order",
      "app_role",
      "apply_stock_movement",
+     "block_audit_log_write",
      "category_path",
      "check_product_variant",
      "compute_price_from",
@@ -24484,6 +24664,10 @@
      {
       "text": "You cannot change this standing order",
       "fn": "set_standing_order_active"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Add at least one product",
@@ -25310,6 +25494,7 @@
     "function:allocated_to_order": "35d26df37d158ca8",
     "function:app_role": "46b43c5b522f1cce",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:category_path": "40ce7cad6b05404b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:compute_price_from": "1fbe5df31ebacd17",
@@ -25350,7 +25535,7 @@
     "function:slot_open": "d7192dafabecd145",
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -25484,6 +25669,10 @@
          "solution": "Message from the database (set_standing_order_active). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "Add at least one product",
          "solution": "Message from the database (save_standing_order). It names what to fix."
         },
@@ -25569,10 +25758,6 @@
         },
         {
          "symptom": "This order would take your account to ₹… against a credit limit of ₹…. Pay down your balance or choose cash on delivery.",
-         "solution": "Message from the database (place_order_core). It names what to fix."
-        },
-        {
-         "symptom": "We are not taking orders from … yet",
          "solution": "Message from the database (place_order_core). It names what to fix."
         }
        ],
@@ -25672,6 +25857,7 @@
    "reach": {
     "functions": [
      "app_role",
+     "block_audit_log_write",
      "has_permission",
      "in_my_scope",
      "my_restaurant_id",
@@ -25726,6 +25912,10 @@
      {
       "text": "You cannot change this ticket",
       "fn": "set_ticket"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "This ticket is closed; open a new one",
@@ -26067,6 +26257,7 @@
     "api.js#replyTicket": "c1254521d539a7fb",
     "api.js#setTicket": "16a9d7f949a5acb5",
     "function:app_role": "46b43c5b522f1cce",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
@@ -26078,7 +26269,7 @@
     "function:set_ticket": "311ba88828f42716",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:support_channels": "9c4efc232e2a560b",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:customer_users": "848dd5a0342a64e7",
     "table:help_articles": "e332e6fc98a7cceb",
@@ -26202,6 +26393,10 @@
         {
          "symptom": "You cannot change this ticket",
          "solution": "Message from the database (set_ticket). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "This ticket is closed; open a new one",
@@ -26349,6 +26544,7 @@
      "allocated_to_debit_note",
      "allocated_to_order",
      "app_role",
+     "block_audit_log_write",
      "credit_note_unallocated",
      "customer_balance",
      "customer_credit_limit",
@@ -26423,6 +26619,10 @@
      {
       "text": "Restaurant name is required",
       "fn": "update_my_restaurant"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Not authenticated",
@@ -26922,6 +27122,7 @@
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
     "function:app_role": "46b43c5b522f1cce",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:customer_balance": "563bf95a79bec0e7",
     "function:customer_credit_limit": "14ad58940dfded67",
@@ -26950,7 +27151,7 @@
     "function:update_my_profile": "4032b5e7446c7965",
     "function:update_my_restaurant": "53894a01708ed2d5",
     "function:warehouse_for_pincode": "f2bcdea3360fc459",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:cities": "3ee19a36f64aa204",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:customer_users": "848dd5a0342a64e7",
@@ -27092,6 +27293,10 @@
         {
          "symptom": "Restaurant name is required",
          "solution": "Message from the database (update_my_restaurant). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Not authenticated",
@@ -27280,6 +27485,7 @@
      "allocated_to_order",
      "app_role",
      "apply_stock_movement",
+     "block_audit_log_write",
      "check_product_variant",
      "complete_delivery",
      "credit_note_unallocated",
@@ -27370,6 +27576,10 @@
      {
       "text": "You cannot move this order from … to …",
       "fn": "set_order_status"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -27895,6 +28105,7 @@
     "function:allocated_to_order": "35d26df37d158ca8",
     "function:app_role": "46b43c5b522f1cce",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:complete_delivery": "9134e6688ccfb895",
     "function:credit_note_unallocated": "916831cfba8145b6",
@@ -27917,7 +28128,7 @@
     "function:set_order_status": "ecb7c0407b29ebb6",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:customer_users": "848dd5a0342a64e7",
     "table:delivery_returns": "4bcb8d43034754ba",
     "table:driver_cash": "a8448da089d9a568",
@@ -28073,6 +28284,10 @@
         {
          "symptom": "You cannot move this order from … to …",
          "solution": "Message from the database (set_order_status). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -28272,6 +28487,7 @@
      "app_role",
      "apply_coupon_to_order",
      "apply_stock_movement",
+     "block_audit_log_write",
      "category_path",
      "check_product_variant",
      "compute_price_from",
@@ -28387,6 +28603,10 @@
      {
       "text": "You cannot change this standing order",
       "fn": "set_standing_order_active"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Add at least one product",
@@ -29352,6 +29572,7 @@
     "function:app_role": "46b43c5b522f1cce",
     "function:apply_coupon_to_order": "c0565721c31529c5",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:category_path": "40ce7cad6b05404b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:compute_price_from": "1fbe5df31ebacd17",
@@ -29399,7 +29620,7 @@
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:validate_coupon": "0d562f6ffc24a46b",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:coupon_redemptions": "9cdabb27aa1bd822",
@@ -29557,6 +29778,10 @@
          "solution": "Message from the database (set_standing_order_active). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "Add at least one product",
          "solution": "Message from the database (save_standing_order). It names what to fix."
         },
@@ -29643,10 +29868,6 @@
         {
          "symptom": "…",
          "solution": "Message from the database (place_order_core). It names what to fix."
-        },
-        {
-         "symptom": "\"…\" is out of stock today",
-         "solution": "Message from the database (rebuild_order_lines). It names what to fix."
         }
        ],
        "source": "database"
@@ -29737,6 +29958,7 @@
    "edgeFunctions": [],
    "reach": {
     "functions": [
+     "block_audit_log_write",
      "claim_first_admin",
      "default_team_role",
      "record_two_step_event",
@@ -29756,6 +29978,10 @@
      {
       "text": "Unknown two-step event …",
       "fn": "record_two_step_event"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Not authenticated",
@@ -29785,7 +30011,8 @@
     "20261020000002_payments_credit.sql",
     "20261022000002_customer_edit_window.sql",
     "20261028000001_customer_organisation.sql",
-    "20261218000001_two_step_login.sql"
+    "20261218000001_two_step_login.sql",
+    "20261223000001_audit_completeness.sql"
    ],
    "policies": {
     "audit_log": [
@@ -29937,12 +30164,13 @@
     "api.js#listPublicSectors": "9a5c1810640b5f8f",
     "api.js#listTwoStepFactors": "fc3e61264474b22a",
     "api.js#recordTwoStepEvent": "95a39f6424cf6f4b",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:claim_first_admin": "4d86079e6893e9d5",
     "function:default_team_role": "d542cd8712766d69",
     "function:record_two_step_event": "251559f052dc37fe",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
-    "table:audit_log": "6411f789d091368f",
+    "function:write_audit_log": "0645b69cd57dacf7",
+    "table:audit_log": "29dc795724580e5d",
     "table:cities": "3ee19a36f64aa204",
     "table:profiles": "73072533e06cc1bc",
     "table:sectors": "6e9e895465d53450"
@@ -30064,6 +30292,10 @@
         {
          "symptom": "Unknown two-step event …",
          "solution": "Message from the database (record_two_step_event). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Not authenticated",
@@ -30513,6 +30745,7 @@
    ],
    "tested": true,
    "commits": [
+    "a9da2e2",
     "23ac415",
     "7a20820",
     "889dc57",
@@ -31125,6 +31358,7 @@
    ],
    "tested": true,
    "commits": [
+    "a9da2e2",
     "23ac415",
     "7a20820",
     "889dc57",
@@ -33073,6 +33307,7 @@
      "allocate_customer_credits",
      "allocated_to_debit_note",
      "allocated_to_order",
+     "block_audit_log_write",
      "credit_note_unallocated",
      "enforce_outlet_hold",
      "ensure_delivery_code",
@@ -33128,6 +33363,10 @@
      {
       "text": "The amount must be more than 0",
       "fn": "record_online_payment"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -33305,6 +33544,7 @@
     "function:allocate_customer_credits": "59fff1c012f9eaed",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
     "function:ensure_delivery_code": "ff93da28e3fcbdd5",
@@ -33320,7 +33560,7 @@
     "function:render_template": "e13acbae78be2259",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:debit_notes": "b86ea647a27ce1dc",
     "table:orders": "949af3b9c6e55359",
@@ -33444,6 +33684,10 @@
          "solution": "Message from the database (record_online_payment). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
          "solution": "Message from the database (enforce_outlet_hold). It names what to fix."
         },
@@ -33528,6 +33772,7 @@
    "reach": {
     "functions": [
      "app_role",
+     "block_audit_log_write",
      "check_product_variant",
      "publish_due_prices",
      "publish_price",
@@ -33551,6 +33796,10 @@
      {
       "text": "Staff only",
       "fn": "publish_due_prices"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "A product cannot be a variant of itself",
@@ -33700,11 +33949,12 @@
    ],
    "evidence": {
     "function:app_role": "46b43c5b522f1cce",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:publish_due_prices": "93e10d37fee5d1f2",
     "function:publish_price": "c84470371e4893a1",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:price_history": "49f502a09f2bf4fc",
     "table:products": "c154212383db4e50",
     "table:profiles": "73072533e06cc1bc",
@@ -33815,6 +34065,10 @@
          "solution": "Message from the database (publish_due_prices). It names what to fix."
         },
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "A product cannot be a variant of itself",
          "solution": "Message from the database (check_product_variant). It names what to fix."
         },
@@ -33911,6 +34165,7 @@
      "allocated_to_debit_note",
      "allocated_to_order",
      "apply_stock_movement",
+     "block_audit_log_write",
      "category_path",
      "check_product_variant",
      "claim_notifications",
@@ -34000,6 +34255,10 @@
     "permissions": [],
     "roles": [],
     "errors": [
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
+     },
      {
       "text": "The outlet is switched off",
       "fn": "place_standing_order"
@@ -34761,6 +35020,7 @@
     "function:allocated_to_debit_note": "d74564b6efa4e568",
     "function:allocated_to_order": "35d26df37d158ca8",
     "function:apply_stock_movement": "e4c716af15be9d20",
+    "function:block_audit_log_write": "d461df086cd6e32b",
     "function:category_path": "40ce7cad6b05404b",
     "function:check_product_variant": "4465cd26f7d92186",
     "function:claim_notifications": "5494b2803704f97c",
@@ -34798,7 +35058,7 @@
     "function:slot_open": "d7192dafabecd145",
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "4e5f72992b4f0088",
+    "function:write_audit_log": "0645b69cd57dacf7",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "8261ebbc01e89bf7",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -34949,6 +35209,10 @@
       {
        "value": [
         {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
+        {
          "symptom": "The outlet is switched off",
          "solution": "Message from the database (place_standing_order). It names what to fix."
         },
@@ -35043,10 +35307,6 @@
         {
          "symptom": "Stock cannot go below zero in this warehouse",
          "solution": "Message from the database (apply_stock_movement). It names what to fix."
-        },
-        {
-         "symptom": "A product cannot be a variant of itself",
-         "solution": "Message from the database (check_product_variant). It names what to fix."
         }
        ],
        "source": "database"
@@ -35991,6 +36251,37 @@
    ],
    "assign_delivery": [
     "admin-orders"
+   ],
+   "block_audit_log_write": [
+    "admin-customers",
+    "admin-driver-cash",
+    "admin-fulfilment",
+    "admin-inventory",
+    "admin-issues",
+    "admin-notifications",
+    "admin-orders",
+    "admin-payments",
+    "admin-payments-receipts",
+    "admin-pricing",
+    "admin-procurement",
+    "admin-purchase-orders",
+    "admin-quotes",
+    "admin-receipts",
+    "admin-settings",
+    "admin-team",
+    "admin-tickets",
+    "admin-trips",
+    "delivery-app",
+    "job-online-payment-webhook",
+    "job-scheduled-prices",
+    "job-send-notifications",
+    "page-login",
+    "restaurant-account",
+    "restaurant-approvals",
+    "restaurant-cart",
+    "restaurant-help",
+    "restaurant-orders",
+    "restaurant-plus"
    ],
    "category_path": [
     "admin-fulfilment",
@@ -47155,15 +47446,20 @@
      "action",
      "changed_at",
      "changed_by",
+     "changed_by_name",
+     "changed_by_role",
      "changes",
      "id",
      "row_id",
      "table_name"
     ],
     "comment": "",
-    "columnComments": {},
+    "columnComments": {
+     "changed_by_name": "The person's name at the moment of the change, so history stays readable after an account is removed."
+    },
     "migrations": [
-     "20261015000001_foundation_cities_sectors_roles.sql"
+     "20261015000001_foundation_cities_sectors_roles.sql",
+     "20261223000001_audit_completeness.sql"
     ],
     "createdIn": "20261015000001_foundation_cities_sectors_roles.sql",
     "rlsInRepo": true
@@ -48720,8 +49016,10 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": true,
-    "bodyHash": "4e5f72992b4f0088",
-    "reads": [],
+    "bodyHash": "0645b69cd57dacf7",
+    "reads": [
+     "profiles"
+    ],
     "writes": [
      "audit_log"
     ],
@@ -48733,9 +49031,10 @@
     "migrations": [
      "20261015000001_foundation_cities_sectors_roles.sql",
      "20261015000004_pricing_engine.sql",
-     "20261015000005_catalogue_plus.sql"
+     "20261015000005_catalogue_plus.sql",
+     "20261223000001_audit_completeness.sql"
     ],
-    "definedIn": "20261015000005_catalogue_plus.sql",
+    "definedIn": "20261223000001_audit_completeness.sql",
     "createdIn": "20261015000001_foundation_cities_sectors_roles.sql",
     "comment": ""
    },
@@ -54476,6 +54775,31 @@
     "definedIn": "20261218000001_two_step_login.sql",
     "createdIn": "20261218000001_two_step_login.sql",
     "comment": ""
+   },
+   "block_audit_log_write": {
+    "kind": "function",
+    "name": "block_audit_log_write",
+    "args": [],
+    "returns": "trigger",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": true,
+    "bodyHash": "d461df086cd6e32b",
+    "reads": [],
+    "writes": [],
+    "calls": [],
+    "permissions": [],
+    "roles": [],
+    "errors": [
+     "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone."
+    ],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261223000001_audit_completeness.sql"
+    ],
+    "definedIn": "20261223000001_audit_completeness.sql",
+    "createdIn": "20261223000001_audit_completeness.sql",
+    "comment": ""
    }
   },
   "policies": {
@@ -56222,6 +56546,97 @@
     "table": "team_roles",
     "function": "enforce_two_step_write",
     "migration": "20261218000001_two_step_login.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_order_items",
+    "table": "order_items",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_team_roles",
+    "table": "team_roles",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_driver_cash",
+    "table": "driver_cash",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_delivery_returns",
+    "table": "delivery_returns",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_order_delivery_codes",
+    "table": "order_delivery_codes",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_goods_receipt_items",
+    "table": "goods_receipt_items",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_trip_orders",
+    "table": "trip_orders",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_coupon_redemptions",
+    "table": "coupon_redemptions",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_scheduled_prices",
+    "table": "scheduled_prices",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_product_city_availability",
+    "table": "product_city_availability",
+    "function": "write_audit_log",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_log_no_update",
+    "table": "audit_log",
+    "function": "block_audit_log_write",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_log_no_delete",
+    "table": "audit_log",
+    "function": "block_audit_log_write",
+    "migration": "20261223000001_audit_completeness.sql"
+   },
+   {
+    "kind": "trigger",
+    "name": "audit_log_no_truncate",
+    "table": "audit_log",
+    "function": "block_audit_log_write",
+    "migration": "20261223000001_audit_completeness.sql"
    }
   ],
   "buckets": {
@@ -56806,6 +57221,17 @@
      "function:enforce_two_step_settings",
      "function:set_outlet_hold",
      "function:reset_test_data"
+    ]
+   },
+   {
+    "file": "20261223000001_audit_completeness.sql",
+    "path": "/home/claude/audit/src/fresh-supply/supabase/migrations/20261223000001_audit_completeness.sql",
+    "name": "audit_completeness",
+    "version": "20261223000001",
+    "hash": "b2e6eafdb33c84db",
+    "created": [
+     "function:write_audit_log",
+     "function:block_audit_log_write"
     ]
    }
   ]
@@ -58270,6 +58696,71 @@
      "name": "two_step_company_settings",
      "table": "company_settings",
      "function": "enforce_two_step_settings"
+    },
+    {
+     "name": "audit_order_items",
+     "table": "order_items",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_team_roles",
+     "table": "team_roles",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_driver_cash",
+     "table": "driver_cash",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_delivery_returns",
+     "table": "delivery_returns",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_order_delivery_codes",
+     "table": "order_delivery_codes",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_goods_receipt_items",
+     "table": "goods_receipt_items",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_trip_orders",
+     "table": "trip_orders",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_coupon_redemptions",
+     "table": "coupon_redemptions",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_scheduled_prices",
+     "table": "scheduled_prices",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_product_city_availability",
+     "table": "product_city_availability",
+     "function": "write_audit_log"
+    },
+    {
+     "name": "audit_log_no_update",
+     "table": "audit_log",
+     "function": "block_audit_log_write"
+    },
+    {
+     "name": "audit_log_no_delete",
+     "table": "audit_log",
+     "function": "block_audit_log_write"
+    },
+    {
+     "name": "audit_log_no_truncate",
+     "table": "audit_log",
+     "function": "block_audit_log_write"
     }
    ],
    "functions": {
@@ -59286,9 +59777,15 @@
      "search_path_set": true,
      "security_definer": true,
      "trigger": true
+    },
+    "block_audit_log_write": {
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true,
+     "trigger": true
     }
    },
-   "generated": "2026-12-18",
+   "generated": "2026-12-23",
    "migrations": [
     {
      "name": "core_schema",
@@ -59413,6 +59910,10 @@
     {
      "name": "two_step_login",
      "version": "20261218061400"
+    },
+    {
+     "name": "audit_completeness",
+     "version": "20261223000001"
     }
    ],
    "team_roles": [
@@ -60673,6 +61174,19 @@
      ],
      "live": "applied",
      "liveVersion": "20261218061400"
+    },
+    {
+     "file": "20261223000001_audit_completeness.sql",
+     "path": "/home/claude/audit/src/fresh-supply/supabase/migrations/20261223000001_audit_completeness.sql",
+     "name": "audit_completeness",
+     "version": "20261223000001",
+     "hash": "b2e6eafdb33c84db",
+     "created": [
+      "function:write_audit_log",
+      "function:block_audit_log_write"
+     ],
+     "live": "applied",
+     "liveVersion": "20261223000001"
     }
    ],
    "liveOnly": [
@@ -60728,7 +61242,7 @@
   ],
   "edgeLiveOnly": [],
   "bucketsNotLive": [],
-  "liveGenerated": "2026-12-18",
+  "liveGenerated": "2026-12-23",
   "edgeChecked": "2026-12-18"
  },
  "edge": {
@@ -61364,6 +61878,16 @@
    "file": "docs/patches/2026-12-18-backups-and-launch-check.md",
    "title": "Patch guide — Encrypted nightly backup and the launch checklist (18 Dec 2026)",
    "summary": "Files only: no database change, no Edge Function change. Nothing runs until you add two secrets."
+  },
+  {
+   "file": "docs/patches/2026-12-18-public-page-checkup.md",
+   "title": "Patch guide — public page check-up (18 Dec 2026)",
+   "summary": "A sweep of every public page for the kind of fault found on the footer. Files only."
+  },
+  {
+   "file": "docs/patches/2026-12-18-team-role-display-and-footer.md",
+   "title": "Patch guide — the Team screen told the truth about roles, and the footer stopped inventing contacts (18 Dec 2026)",
+   "summary": "Files only. No database change, no Edge Function change."
   },
   {
    "file": "docs/patches/2026-12-18-two-step-login.md",
@@ -64429,6 +64953,53 @@
    ]
   },
   {
+   "id": "T74a",
+   "text": "a price changed inside an order is recorded, with its old and new value",
+   "functions": [],
+   "tables": [
+    "audit_log",
+    "order_items"
+   ]
+  },
+  {
+   "id": "T74b",
+   "text": "the log keeps the person's name, so history survives their account being removed",
+   "functions": [],
+   "tables": [
+    "audit_log"
+   ]
+  },
+  {
+   "id": "T74c",
+   "text": "a delivery code is never copied into the log",
+   "functions": [],
+   "tables": [
+    "audit_log"
+   ]
+  },
+  {
+   "id": "T74d",
+   "text": "the log cannot be edited, even here",
+   "functions": [],
+   "tables": [
+    "audit_log"
+   ]
+  },
+  {
+   "id": "T74e",
+   "text": "the log cannot be deleted from",
+   "functions": [],
+   "tables": [
+    "audit_log"
+   ]
+  },
+  {
+   "id": "T74f",
+   "text": "every table that was missing a change log now has one",
+   "functions": [],
+   "tables": []
+  },
+  {
    "id": "T69d",
    "text": "reset_test_data finishes: orders and stock cleared, audit log kept",
    "functions": [
@@ -65798,6 +66369,35 @@
   }
  ],
  "commits": [
+  {
+   "hash": "edc3535729a391a3bdf854bb62800c5c1ef8e5bd",
+   "short": "edc3535",
+   "author": "c",
+   "date": "2026-12-18T19:30:13+05:30",
+   "subject": "fix: public page check-up",
+   "files": [
+    "docs/patches/2026-12-18-public-page-checkup.md",
+    "tests/static.test.js",
+    "web/index.html"
+   ]
+  },
+  {
+   "hash": "a9da2e277fd49838e6d756c5aff56f147241d33c",
+   "short": "a9da2e2",
+   "author": "c",
+   "date": "2026-12-18T19:20:42+05:30",
+   "subject": "fix: team role display and footer contacts",
+   "files": [
+    "appatlas/annotations/admin-team.yaml",
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json",
+    "docs/patches/2026-12-18-team-role-display-and-footer.md",
+    "tests/pages.test.js",
+    "web/index.html",
+    "web/js/pages/admin/team.js",
+    "web/js/pages/page.js"
+   ]
+  },
   {
    "hash": "b1a5c70429dff914e06e5e05e1c698f4e34a94ac",
    "short": "b1a5c70",
@@ -68340,11 +68940,11 @@
   },
   "postgres": {
    "tables": 63,
-   "functions": 169,
-   "definer": 157,
+   "functions": 170,
+   "definer": 158,
    "policies": 103,
-   "triggers": 84,
-   "migrations": 31
+   "triggers": 97,
+   "migrations": 32
   },
   "storage": {
    "buckets": [

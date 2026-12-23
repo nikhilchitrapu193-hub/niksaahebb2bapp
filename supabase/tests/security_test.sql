@@ -2387,6 +2387,7 @@ begin
 
   -- Switch on + no authenticator = refused outright, which is what makes it compulsory.
   delete from auth.mfa_factors where user_id = v_admin;
+  perform set_config('request.jwt.claims', '', true);
   update public.company_settings set require_two_step = true where id;
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
   set local role authenticated;
@@ -2396,12 +2397,16 @@ begin
   exception when others then v_txt := sqlerrm;
   end;
   reset role;
+  -- Clear the claims first: with the switch on and this user holding no
+  -- authenticator, the settings gate would (correctly) refuse the reset.
+  perform set_config('request.jwt.claims', '', true);
   update public.company_settings set require_two_step = false where id;
   v_res := v_res || jsonb_build_array(case when v_txt like '%Set up two-step login first%'
     then 'PASS T73f with the switch on, a super admin without an authenticator is refused outright'
     else 'FAIL T73f ' || v_txt end);
 
   -- Test mode off: the reset is disabled whatever else is true.
+  perform set_config('request.jwt.claims', '', true);
   update public.company_settings set test_mode = false where id;
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   set local role authenticated;
@@ -2411,10 +2416,65 @@ begin
   exception when others then v_txt := sqlerrm;
   end;
   reset role;
+  perform set_config('request.jwt.claims', '', true);
   update public.company_settings set test_mode = true where id;
   v_res := v_res || jsonb_build_array(case when v_txt like '%Test mode is off%'
     then 'PASS T73g with test mode off the reset is disabled, so it cannot wipe real data'
     else 'FAIL T73g ' || v_txt end);
+
+  -- ── T74 · the change log (032) ────────────────────────────────────────────
+  -- The log is the only account of what happened, so it must cover the lines
+  -- inside an order, keep who did it, never carry a delivery code, and never be
+  -- rewritable — by anyone, service key included.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  update public.order_items set unit_price = unit_price + 1
+   where order_id = (select order_id from public.order_items limit 1);
+  -- The newest order_items entry may be a packing update from an earlier test,
+  -- so look for the price change specifically.
+  select changes::text into v_txt from public.audit_log
+   where table_name = 'order_items' and action = 'update' and changes ? 'unit_price'
+   order by changed_at desc limit 1;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%unit_price%' and v_txt like '%old%'
+    then 'PASS T74a a price changed inside an order is recorded, with its old and new value'
+    else 'FAIL T74a order_items change not recorded: ' || coalesce(v_txt, 'nothing') end);
+
+  select changed_by_name into v_txt from public.audit_log
+   where table_name = 'order_items' order by changed_at desc limit 1;
+  v_res := v_res || jsonb_build_array(case when v_txt is not null
+    then 'PASS T74b the log keeps the person''s name, so history survives their account being removed'
+    else 'FAIL T74b no name recorded' end);
+
+  v_res := v_res || jsonb_build_array(case when not exists (
+      select 1 from public.audit_log a join public.order_delivery_codes c on a.row_id = c.order_id::text
+      where a.table_name = 'order_delivery_codes' and a.changes::text like '%' || c.code || '%')
+    then 'PASS T74c a delivery code is never copied into the log'
+    else 'FAIL T74c a delivery code reached the log' end);
+
+  begin
+    update public.audit_log set changes = '{}'::jsonb where id = (select id from public.audit_log limit 1);
+    v_txt := 'allowed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%cannot be changed or deleted%'
+    then 'PASS T74d the log cannot be edited, even here' else 'FAIL T74d ' || v_txt end);
+
+  begin
+    delete from public.audit_log where id = (select id from public.audit_log limit 1);
+    v_txt := 'allowed';
+  exception when others then v_txt := sqlerrm;
+  end;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%cannot be changed or deleted%'
+    then 'PASS T74e the log cannot be deleted from' else 'FAIL T74e ' || v_txt end);
+
+  v_res := v_res || jsonb_build_array(case when (
+      select count(*) from (values ('order_items'),('team_roles'),('driver_cash'),('delivery_returns'),
+                                   ('order_delivery_codes'),('goods_receipt_items'),('trip_orders'),
+                                   ('coupon_redemptions'),('scheduled_prices'),('product_city_availability')) t(name)
+      where not exists (select 1 from pg_trigger g
+                        where g.tgrelid = ('public.' || t.name)::regclass and not g.tgisinternal
+                          and g.tgname like 'audit_%')) = 0
+    then 'PASS T74f every table that was missing a change log now has one'
+    else 'FAIL T74f a table is still without its log trigger' end);
 
   -- Last, because it empties the transactional tables.
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);

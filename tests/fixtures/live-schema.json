@@ -1,8 +1,8 @@
 {
   "_comment": "Live schema snapshot for tests/schema.test.js. Regenerate with supabase/tests/schema_snapshot.sql after applying a migration.",
-  "generated": "2026-12-18",
+  "generated": "2026-12-23",
   "tables": {
-    "audit_log": ["id","table_name","row_id","action","changed_by","changed_at","changes"],
+    "audit_log": ["id","table_name","row_id","action","changed_by","changed_at","changes","changed_by_name","changed_by_role"],
     "benchmark_prices": ["id","source_id","product_id","price_date","price","market","note","entered_by","created_at"],
     "benchmark_sources": ["id","code","name","kind","url","is_active","sort_order"],
     "cash_settlements": ["id","driver_id","amount","note","settled_by","created_at"],
