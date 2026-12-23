@@ -17,9 +17,49 @@ function check({ data, error }) {
   return data;
 }
 
-/** Log in with email + password. Returns the Supabase session. */
-export async function signIn(email, password) {
-  const data = check(await supabase.auth.signInWithPassword({ email: email.trim(), password }));
+/**
+ * May this address try this email right now? Asked before the password is sent
+ * (migration 033). Five wrong passwords from one network address make that
+ * address wait. A failure to answer never blocks sign-in.
+ *
+ * What this is not: a lock inside Supabase. Someone guessing passwords with a
+ * script, not through these pages, never asks this question — two-step login
+ * is what stops them. This slows guessing through the site and leaves a record.
+ */
+export async function loginGate(email) {
+  try {
+    const { data, error } = await supabase.rpc('login_gate', { p_email: email });
+    if (error || !data) return { allowed: true, wait_seconds: 0 };
+    return data;
+  } catch { return { allowed: true, wait_seconds: 0 }; }
+}
+
+/** History only: never let a logging failure stop someone signing in. */
+export async function recordLoginAttempt(email, succeeded, app) {
+  try { await supabase.rpc('record_login_attempt', { p_email: email, p_succeeded: succeeded, p_app: app ?? null }); } catch { /* ignore */ }
+}
+
+/** "Try again in 1 minute" / "in 12 minutes". */
+export function waitMessage(seconds) {
+  const minutes = Math.max(1, Math.ceil(Number(seconds || 0) / 60));
+  return `Too many wrong passwords. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or use "Forgot password".`;
+}
+
+/**
+ * Log in with email + password. Returns the Supabase session.
+ * `app` ('admin' | 'restaurant' | 'delivery') only labels the sign-in history.
+ */
+export async function signIn(email, password, app) {
+  const address = email.trim();
+  const gate = await loginGate(address);
+  if (!gate.allowed) throw new Error(waitMessage(gate.wait_seconds));
+  const { data, error } = await supabase.auth.signInWithPassword({ email: address, password });
+  if (error) {
+    // Only a wrong password counts as a failed attempt; "email not confirmed" is not a guess.
+    if (/invalid login credentials/i.test(error.message)) await recordLoginAttempt(address, false, app);
+    throw new Error(error.message);
+  }
+  await recordLoginAttempt(address, true, app);
   return data.session;
 }
 

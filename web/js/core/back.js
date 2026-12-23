@@ -7,7 +7,7 @@
 // back to; otherwise it closes the tab (which returns to the app underneath),
 // and if the browser will not close it, opens `fallback`.
 // Mark any element with data-back (optionally data-back="<url>") and call
-// wireBack() once on the page.
+// wireBack() once on the page. The same call wires [data-print] buttons.
 // =============================================================================
 
 import { webRoot } from './config.js';
@@ -29,9 +29,14 @@ export function goBack(fallback = backFallback(), win = window) {
   return 'close';
 }
 
-/** Make every [data-back] under `root` call goBack(). */
-export function wireBack(root = document) {
+/**
+ * Make every [data-back] under `root` call goBack(), and every [data-print]
+ * open the print dialog. (Print used to be an onclick="print()" in the HTML;
+ * the content security policy refuses inline handlers, so it lives here.)
+ */
+export function wireBack(root = document, win = window) {
   root.addEventListener('click', (event) => {
+    if (event.target.closest?.('[data-print]')) { event.preventDefault(); win.print(); return; }
     const el = event.target.closest?.('[data-back]');
     if (!el) return;
     event.preventDefault();

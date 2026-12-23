@@ -15,10 +15,12 @@
 // a friendly "no access" page; the database refuses the data anyway.
 // =============================================================================
 
-import { requireRole } from '../../core/auth.js';
+import { requireRole, signOut } from '../../core/auth.js';
+import { startIdleSignOut } from '../../core/idle.js';
+import { config } from '../../core/config.js';
 import { renderShell, startRouter } from '../../core/shell.js';
-import { $, html, mount } from '../../core/ui.js';
-import { getDashboardStats, getCompanySettings } from '../../core/api.js';
+import { $, html, mount, toast } from '../../core/ui.js';
+import { getDashboardStats, getCompanySettings, listSecurityAlerts } from '../../core/api.js';
 import { can, visibleNav } from '../../core/permissions.js';
 import { hiddenModules } from '../../core/launch.js';
 import { renderDashboard } from './dashboard.js';
@@ -56,6 +58,7 @@ import { renderReports } from './reports.js';
 import { renderCoupons } from './coupons.js';
 import { renderQuotes } from './quotes.js';
 import { renderAtlas } from './atlas.js';
+import { renderSecurity } from './security.js';
 
 /** Sub-pages keep their parent menu item highlighted. */
 const PARENT_OF = { '#launch': '#settings', '#locations': '#settings', '#sectors': '#settings', '#roles': '#settings',
@@ -63,7 +66,7 @@ const PARENT_OF = { '#launch': '#settings', '#locations': '#settings', '#sectors
                     '#purchase-orders': '#procurement', '#receipts': '#procurement', '#rate-cards': '#procurement',
                     '#trips': '#fulfilment', '#driver-cash': '#fulfilment', '#delivery-charges': '#fulfilment',
                     '#slots': '#settings', '#issues': '#orders', '#payments-receipts': '#payments',
-                    '#notifications': '#settings', '#help-centre': '#settings', '#website': '#settings', '#tickets': '#orders', '#coupons': '#settings', '#quotes': '#orders' };
+                    '#notifications': '#settings', '#help-centre': '#settings', '#website': '#settings', '#tickets': '#orders', '#coupons': '#settings', '#quotes': '#orders', '#security': '#settings' };
 
 const me = await requireRole('admin');
 if (me) {
@@ -77,6 +80,20 @@ if (me) {
   if (can(me, 'customers', 'view')) {
     getDashboardStats().then((s) => shell.setBadge('#customers', s.pending_restaurants)).catch(() => {});
   }
+  // …and, for people who may see the audit log, how many alerts are waiting (the list is on the dashboard).
+  if (can(me, 'audit', 'view')) {
+    listSecurityAlerts().then((alerts) => shell.setBadge('#dashboard', alerts.filter((a) => a.severity !== 'low').length)).catch(() => {});
+  }
+
+  // An admin screen left open signs itself out (idle.js). The login page says why.
+  startIdleSignOut({
+    minutes: config.adminIdleMinutes,
+    onWarn: () => toast('No activity for a while — signing out in a minute. Tap or press a key to stay signed in.', 'info'),
+    onExpire: () => {
+      try { sessionStorage.setItem('fs:notice', `You were signed out after ${config.adminIdleMinutes} minutes without activity.`); } catch { /* ignore */ }
+      signOut('admin');
+    },
+  });
 
   /** Wrap a screen so it only renders when `me` may view `module` and the module is switched on. */
   const guard = (module, render) => (container) => {
@@ -105,6 +122,7 @@ if (me) {
       '#team':      guard('team', (c) => renderTeam(c, me)),
       '#settings':  guard('settings', (c) => renderSettings(c, me)),
       '#launch':    guard('settings', (c) => renderLaunch(c, me)),
+      '#security':  guard('settings', (c) => renderSecurity(c, me)),
       '#locations': guard('settings', (c) => renderLocations(c, me)),
       '#sectors':   guard('settings', (c) => renderSectors(c, me)),
       '#roles':     guard('team', (c) => renderRoles(c, me)),

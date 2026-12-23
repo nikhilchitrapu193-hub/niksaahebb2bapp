@@ -11,6 +11,7 @@
 // the page themselves (a published Claude artifact).
 // =============================================================================
 
+import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,9 +37,24 @@ function pageData(k, root) {
   return { ...k, features, securityChecks: k.securityChecks.map(({ id, text }) => ({ id, text })) };
 }
 
+/**
+ * The one piece of script the page runs, exactly as it is written into the page.
+ * It holds no data (the data sits in an inert JSON block), so it only changes
+ * when the viewer's own code does. The site's content security policy allows
+ * this script by its hash and nothing else inline — see inlineScriptHash().
+ */
+export function inlineScript() {
+  const js = readFileSync(join(here, '../site/app.js'), 'utf8');
+  return `\n"use strict";\nconst matchTroubleshooting = ${matchTroubleshooting.toString()};\n${js}\n`;
+}
+
+/** 'sha256-…' of inlineScript(), in the form a Content-Security-Policy header takes. */
+export function inlineScriptHash(script = inlineScript()) {
+  return `sha256-${createHash('sha256').update(script, 'utf8').digest('base64')}`;
+}
+
 export function renderSite(k, { root, fragment = false }) {
   const css = readFileSync(join(here, '../site/app.css'), 'utf8');
-  const js = readFileSync(join(here, '../site/app.js'), 'utf8');
   // </script> inside the JSON would end the script tag early; the \u003c escape keeps it inert.
   const data = JSON.stringify(pageData(k, root)).replace(/</g, '\\u003c');
   const title = `<title>${k.project.name} Atlas</title>`;
@@ -66,11 +82,7 @@ ${fragment ? '' : '</head>\n<body>'}
   </div>
 </div>
 <script id="atlas-data" type="application/json">${data}</script>
-<script>
-"use strict";
-const matchTroubleshooting = ${matchTroubleshooting.toString()};
-${js}
-</script>
+<script>${inlineScript()}</script>
 ${fragment ? '' : '</body>\n</html>'}
 `;
 }

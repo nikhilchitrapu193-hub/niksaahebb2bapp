@@ -17,6 +17,8 @@ export const config = Object.freeze({
   currency: 'INR',
   locale: 'en-IN',
   timeZone: 'Asia/Kolkata',
+  // Admin app only: sign out after this many minutes without a tap, key or scroll (idle.js). 0 = never.
+  adminIdleMinutes: 30,
 
   // Storage bucket holding product photos (created in migration 003)
   photoBucket: 'product-photos',

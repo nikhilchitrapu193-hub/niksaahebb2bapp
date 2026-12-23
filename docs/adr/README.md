@@ -32,3 +32,8 @@ Short notes on *why* we chose something. Add a new numbered file for each signif
 | [0026](0026-appatlas-deterministic-knowledge-base.md) | AppAtlas: a deterministic knowledge base built from the code; AI only once, offline, for draft annotations |
 | [0027](0027-sign-up-metadata-is-untrusted.md) | Sign-up metadata is untrusted input; visitors read listed columns only |
 | [0028](0028-delivery-hold-and-private-atlas.md) | A delivery hold is a trigger on orders; the Knowledge Base is guarded at the host |
+| [0029](0029-two-step-login.md) | Two-step login enforced in the database; no recovery codes |
+| [0030](0030-security-monitoring-in-the-database.md) | Alerts are worked out by the database, and the safeguards check themselves |
+| [0031](0031-content-security-policy.md) | An enforced content security policy, with one hashed exception |
+| [0032](0032-order-safeguards.md) | One tap one order, no silent overwrite, the invoice as issued; a fresh container per screen visit |
+| [0033](0033-privacy-tools.md) | Privacy tools: built, and switched off until the words are right |

@@ -41,6 +41,20 @@ create table if not exists auth.mfa_factors (
   status text not null default 'unverified',
   created_at timestamptz default now()
 );
+-- Supabase keeps one row per signed-in device here; active_sessions(), end_session()
+-- and the "code never entered" alert (033) read it. Column types match the live table.
+do $$ begin
+  if not exists (select 1 from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'auth' and t.typname = 'aal_level') then
+    create type auth.aal_level as enum ('aal1', 'aal2', 'aal3');
+  end if;
+end $$;
+create table if not exists auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  created_at timestamptz default now(), updated_at timestamptz default now(),
+  factor_id uuid, aal auth.aal_level default 'aal1', not_after timestamptz,
+  refreshed_at timestamp, user_agent text, ip inet
+);
 grant usage on schema auth to anon, authenticated;
 grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
 

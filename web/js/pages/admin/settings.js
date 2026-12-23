@@ -1,7 +1,7 @@
 // =============================================================================
 // settings.js — company details printed on every invoice, plus the tab strip
 // that leads to the other settings screens (launch, locations, sectors, slots,
-// notifications, help centre, roles).
+// notifications, help centre, security & privacy, roles).
 // =============================================================================
 
 import { html, mount, on, $, withBusy, toast, reportError, confirmDialog } from '../../core/ui.js';
@@ -21,6 +21,7 @@ export function settingsTabs(me, active) {
     { href: '#help-centre', label: 'Help centre', show: true },
     { href: '#website', label: 'Website', show: true },
     { href: '#coupons', label: 'Coupons', show: true },
+    { href: '#security', label: 'Security & privacy', show: true },
     { href: '#roles', label: 'Roles & permissions', show: can(me, 'team', 'view') },
   ];
   return html`<div class="tabs" role="tablist">

@@ -1,0 +1,27 @@
+# job-housekeeping.yaml — AppAtlas guide for "Nightly housekeeping". DRAFT until a person checks it against the app and runs:
+#   node tools/appatlas/cli.js review job-housekeeping --by "Your name"
+feature_id: "job-housekeeping"
+name: "Nightly housekeeping"
+module: "jobs"
+status: "draft"
+drafted_by: "Claude (AI) on 2026-12-23, from migration 035 and docs/data-protection.md — not yet checked by a person"
+screens: []
+admin:
+  who_uses_it: "Nobody directly: the database runs it every night at 02:53 India time."
+  what_is_this: "Deletes technical records once there is no reason to keep them: rate-limit counters after a day, order submission keys after 7 days, and sign-in history and browser error reports after 400 days."
+  why_it_exists: "The free database has 500 MB for everything, and personal data should not be kept longer than it is needed. Sign-in history and error reports are logs, and India's data-protection rules ask for logs to be kept at least one year — so they are kept a year and a month, not less."
+  what_does_it_affect: "Only those four tables. Orders, invoices, payments, the change log, consent records, tickets, documents and photos are never touched by it."
+  what_if_i_change_it: "The periods are in tidy_housekeeping() and change only by migration. Shortening the two log periods below a year would go against the data-protection rules."
+  what_if_wrong: "If the job does not run, nothing breaks; the tables simply grow. Run it by hand in the SQL editor: select public.tidy_housekeeping();"
+  prerequisites: "Migration 035 applied; pg_cron enabled in Supabase (it is)."
+  workflow:
+    - "Nothing to do. To check it exists: Supabase → Integrations → Cron → tidy-housekeeping"
+  when_to_call_developer: "If Audit log → Sign-ins shows entries much older than 13 months."
+evidence:
+  functions:
+    - "tidy_housekeeping"
+  tables:
+    - "rate_limit_hits"
+    - "order_submissions"
+    - "login_attempts"
+    - "client_errors"

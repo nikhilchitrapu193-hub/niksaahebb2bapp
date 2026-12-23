@@ -195,6 +195,53 @@ payments, debit_notes, payment_allocations, notification_settings, support_ticke
 `write_audit_log()` trigger with `changed_by = auth.uid()`. For updates `changes` holds only the changed columns:
 `{"price": {"old": 32, "new": 33}}`. Stock has its own ledger (`stock_movements`) and is not duplicated here.
 
+## Security monitoring (migration 033)
+
+| Call (`api.js` / `auth.js`) | Database | Who | Notes |
+|---|---|---|---|
+| `loginGate(email)` | `login_gate(p_email)` → `{ allowed, wait_seconds }` | anyone | Five wrong passwords for one email **from one network address** make that address wait 60 s, then 300 s, then 900 s. No address known → never locks. Same answer whether or not the account exists |
+| `recordLoginAttempt(email, ok, app)` | `record_login_attempt(p_email, p_succeeded, p_app)` | anyone | A failure is capped at 30 an hour per address. A success is only stored for the signed-in account itself. A mistyped address is counted (hash) but not stored |
+| `listSignIns()` | table `login_attempts` | audit:view | `created_at, email, succeeded, ip, app`. Kept 400 days |
+| `logClientError(kind, message, source, page)` | `log_client_error(…)` | anyone | `kind` error / rejection / csp. Trimmed, capped at 20 an hour per address. Called by `core/errors.js`, never by pages |
+| `listClientErrors()` | table `client_errors` | audit:view | Kept 400 days |
+| `listSecurityAlerts(days)` | `security_alerts(p_days)` → `[{ key, severity, title, detail, at }]` | audit:view | Computed on request from `audit_log`, `login_attempts`, `auth.sessions`, `client_errors` and `security_guard()`. Nothing is stored except dismissals |
+| `dismissAlert(key)` | `dismiss_alert(p_key)` | super admin | Remembered in `alert_dismissals`; logged |
+| `listActiveSessions()` | `active_sessions()` | signed in | Own sessions; a super admin gets everyone's. Read from Supabase's `auth.sessions` |
+| `endSession(id)` | `end_session(p_session_id)` | owner, or super admin (+ two-step) | Deletes the session; its refresh token goes with it. The access token it already holds lasts until it expires |
+| `signOutOtherSessions()` | Supabase Auth `signOut({ scope: 'others' })` | signed in | |
+| — | `security_guard()` → rows of `(check_name, object, detail)` | database owner only | Every safeguard that is **not** in place. No rows = fine. Read by `security_alerts()`, test T81 and the nightly GitHub job. The exception lists are at the top of the function |
+| — | `request_ip()`, `rate_limit_ok(bucket, max, seconds)`, `write_audit_event(table, row_id, action, changes)` | other functions only | Helpers. The address is `cf-connecting-ip`, then `x-real-ip`, then the first `x-forwarded-for` |
+
+`company_settings.work_start_hour` / `work_end_hour` (India time) decide what "outside working hours" means.
+
+## Order safeguards (migration 034)
+
+| Call | Database | Notes |
+|---|---|---|
+| `placeOrder(items, { …, idempotencyKey })` | `place_order(…, p_idempotency_key text default null)` | The same key from the same person returns the order already placed, with `duplicate: true`. Keys are per person, in `order_submissions`, kept 7 days. `newSubmissionKey()` makes one |
+| `editOrder(id, items, { …, expectedUpdatedAt })` | `edit_order(…, p_expected_updated_at timestamptz default null)` | Refused with "This order was changed after you opened it" if `orders.updated_at` differs. Pass the string exactly as read |
+| — | `orders.invoice_snapshot` (jsonb), set by trigger `orders_invoice_snapshot` when status becomes `delivered` | `{ taken_at, seller: { name, address, phone, email, gstin, fssai, invoice_note }, buyer: { gstin, fssai } }`. Read through `core/invoice-details.js` |
+| `getRestaurantTaxIds(restaurantId)` | table `restaurants` | For staff printing an invoice before delivery |
+| `assertFileContent(file)` | — | Called by every upload helper: the first bytes must be those of a JPEG, PNG, WebP or PDF |
+
+`placeOrder` and `editOrder` repeat the call without the new argument if the database answers "no such
+function" (`PGRST202`), so screens and database can be deployed in either order.
+The previous functions are `place_order_v8_legacy` and `edit_order_v1_legacy`, closed to callers.
+
+## Privacy tools (migration 035)
+
+| Call | Database | Who | Notes |
+|---|---|---|---|
+| `consentStatus()` | `consent_status()` → `{ enabled, version, accepted, required, marketing }` | signed in | `required` is true only when the notice is switched on and this account has not accepted the current version |
+| `recordConsent(version)` | `record_consent(p_version)` | signed in | Refused if `version` is not the current one. One row per account per version in `consents` |
+| `setMarketingConsent(on)` | `set_marketing_consent(p_on)` | signed in | A new row each time; the latest wins |
+| `myDataExport()` | `my_data_export()` → jsonb | signed in | Account, consents, sign-ins; for customers also business, outlets, up to 1000 orders with lines, payments, tickets and their own messages. 5 an hour. Logged |
+| `requestDataAction(kind, note)` | `request_data_action(p_kind, p_note)` → `{ ticket_number }` | signed in | `kind` deletion / correction. Opens a high-priority ticket for customers; always writes the change log and raises an alert. 3 a day. **Deletes nothing** |
+| `getSupportChannels()` | `support_channels()` | anyone | Now also `grievance_name`, `grievance_email`, `grievance_phone` (blank until set) |
+| — | `tidy_housekeeping()`, nightly by pg_cron | — | Deletes rate-limit counters (1 day), submission keys (7 days), sign-ins and browser errors (400 days). Nothing else |
+
+`company_settings`: `consent_notice_enabled` (default false), `consent_version`, `grievance_name`, `grievance_email`, `grievance_phone`.
+
 ## Edge Functions
 
 | Function | Who | Body | Does |

@@ -131,3 +131,18 @@ Inside one customer account: **owner** (the sign-up login — everything), **app
 rejects held orders, may order without being held), **outlet manager** (orders for one outlet or all; held for approval
 when the account needs it; sees only their outlet's orders). All three carry the app role `restaurant`; the customer
 role comes from `customer_users` (`my_customer_role()`). Details in `docs/modules/customer-organisation.md`.
+
+## Security monitoring and privacy (migrations 033 and 035) — no new permission
+
+Nothing new to tick under Roles & permissions; the existing ones reach further.
+
+| Permission | Now also allows |
+|---|---|
+| `audit: view` | The dashboard's **Needs a look** card and the count on the menu; Audit log → Alerts, Sign-ins, App errors. These show email addresses and network addresses, so give `audit: view` only to people who should see who signs in from where |
+| `audit: export` | Export sign-ins as CSV |
+| `settings: view` | Open Settings → Security & privacy and see **your own** signed-in devices |
+| `settings: edit` | Save working hours, the privacy notice switch and version, the grievance contact |
+| Super admin | See **everyone's** signed-in devices; end anyone's session (with the two-step code where one is set up); dismiss alerts |
+| Everyone signed in (customers and drivers too) | 👤 → their own devices, a copy of their own data, a correction or deletion request, offers yes / no |
+
+A customer can never see alerts, sign-ins or anybody else's sessions: the database refuses, not the screen.

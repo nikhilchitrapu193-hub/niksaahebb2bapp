@@ -8,7 +8,7 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "page#statement"
 admin:
-  what_is_this: "A printable statement for one customer between two dates: invoices, receipts, credit and debit notes and the running balance."
+  what_is_this: "A printable statement for one customer between two dates: invoices, receipts, credit and debit notes and the running balance. The Print button is wired by back.js (data-print), because the site's security policy refuses inline handlers."
   why_it_exists: "Finance sends statements to credit customers; customers print their own."
   what_if_i_change_it: "Nothing; it is computed from orders and payments."
   what_if_wrong: "If the balance looks wrong, a receipt was applied to the wrong invoice or voided."

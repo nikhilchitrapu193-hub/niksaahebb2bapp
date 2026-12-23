@@ -1344,7 +1344,8 @@ test('delivery: driver completes a delivery with the OTP and a doorstep return',
   await waitFor(() => /photo of the delivered items/.test(document.querySelector('#pod-error').textContent));
   assert.ok(!fake.calls.some((c) => c.name === 'complete_delivery'), 'refused without a photo');
   const photo = document.querySelector('#pod-photo');
-  Object.defineProperty(photo, 'files', { value: [new document.defaultView.File(['jpg'], 'pod.jpg', { type: 'image/jpeg' })] });
+  // The first bytes of a real JPEG: uploads now check what a file is, not what it is called.
+  Object.defineProperty(photo, 'files', { value: [new document.defaultView.File([new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1])], 'pod.jpg', { type: 'image/jpeg' })] });
   photo.dispatchEvent(new document.defaultView.Event('change'));
   await waitFor(() => fake.calls.some((c) => c.type === 'upload'));
   await waitFor(() => /Photo attached/.test(document.querySelector('#pod-preview').textContent));
@@ -1358,6 +1359,7 @@ test('delivery: driver completes a delivery with the OTP and a doorstep return',
 
 test('customer: within the 15-minute window the buttons show with "X min left"; edit calls edit_order', async () => {
   const order = { ...ORDER, id: 'mo1', order_number: 'ORD-2003', status: 'placed', restaurant_id: 'r1',
+    updated_at: '2026-12-23T01:02:03.456789+00:00',                // the version on screen, microseconds and all
     created_at: new Date(Date.now() - 2 * 60_000).toISOString(),   // placed 2 min ago
     order_items: [{ id: 'oi1', product_id: 'p1', product_name: 'Tomato', unit: 'kg', unit_price: 32, quantity: 10, ordered_quantity: 10, line_total: 320 }] };
   const { document, location, fake } = setup({
@@ -1377,6 +1379,8 @@ test('customer: within the 15-minute window the buttons show with "X min left"; 
   form.dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
   await waitFor(() => fake.calls.some((c) => c.name === 'edit_order'));
   assert.deepEqual(fake.calls.find((c) => c.name === 'edit_order').args.p_items, [{ product_id: 'p1', quantity: 15 }]);
+  // Migration 034: the edit names the version it was made on, so someone else's change is not overwritten.
+  assert.equal(fake.calls.find((c) => c.name === 'edit_order').args.p_expected_updated_at, '2026-12-23T01:02:03.456789+00:00');
   assert.match(document.body.textContent, /more minute/);
 });
 
@@ -2698,4 +2702,319 @@ test('landing: with no support details set, no invented phone or email is shown'
   assert.ok(contact.hidden, 'the contact block stays hidden until real details are set');
   assert.ok(!document.body.textContent.includes('example.com'), 'no invented email address');
   assert.ok(!document.body.textContent.includes('00000'), 'no invented phone number');
+});
+
+// =============================================================================
+// 23 Dec 2026 — monitoring (033), order safeguards (034), privacy tools (035)
+// =============================================================================
+const ALERTS = [
+  { key: 'signin:7', severity: 'high', title: 'Repeated failed sign-ins', detail: '6 failed attempt(s) for asha@x.com from 1 network address(es)', at: '2026-12-23T01:00:00Z' },
+  { key: 'hours:9', severity: 'medium', title: 'Sensitive changes outside working hours', detail: '2 change(s) by Asha Admin between 02:10 and 02:14', at: '2026-12-22T20:44:00Z' },
+  { key: 'errors:2026-12-23', severity: 'low', title: 'The app reported errors', detail: '1 fault(s) in the last day', at: '2026-12-23T00:10:00Z' },
+];
+const SESSIONS = [
+  { id: 's-here', user_id: 'u-admin', full_name: 'Asha Admin', role: 'super_admin', signed_in_at: '2026-12-23T00:00:00Z', last_active_at: '2026-12-23T01:00:00Z', two_step: true,
+    device: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', ip: '203.0.113.7', is_current: true },
+  { id: 's-phone', user_id: 'u-admin', full_name: 'Asha Admin', role: 'super_admin', signed_in_at: '2026-12-20T00:00:00Z', last_active_at: '2026-12-21T01:00:00Z', two_step: false,
+    device: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', ip: '203.0.113.50', is_current: false },
+  { id: 's-pick', user_id: 'u-pick', full_name: 'Pavan Picker', role: 'picker', signed_in_at: '2026-12-22T00:00:00Z', last_active_at: '2026-12-22T06:00:00Z', two_step: false, device: '', ip: null, is_current: false },
+];
+const hashTo = async (window, location, hash) => { location.hash = hash; window.dispatchEvent(new window.Event('hashchange')); await new Promise((r) => setTimeout(r, 30)); };
+const submit = (document, form) => form.dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+
+test('login: a locked address is told to wait; the note left by an idle sign-out is shown once', async () => {
+  const { document, window } = setup({ rpc: { login_gate: () => ({ allowed: false, wait_seconds: 300 }) }, body: '<div id="auth-root" data-role="admin"></div>' });
+  window.sessionStorage.setItem('fs:notice', 'You were signed out after 30 minutes without activity.');
+  await importFresh('web/js/pages/login.js');
+  await waitFor(() => document.querySelector('#form'));
+  assert.match(document.body.textContent, /signed out after 30 minutes without activity/);
+  assert.equal(window.sessionStorage.getItem('fs:notice'), null, 'the note is shown once, not on every visit');
+  document.querySelector('[name=email]').value = 'asha@x.com';
+  document.querySelector('[name=password]').value = 'guess';
+  submit(document, document.querySelector('#form'));
+  await waitFor(() => document.querySelector('#error').textContent);
+  assert.match(document.querySelector('#error').textContent, /Too many wrong passwords\. Try again in 5 minutes/);
+});
+
+test('admin: the dashboard shows "Needs a look" with a count on the menu; a super admin dismisses an alert', async () => {
+  let alerts = ALERTS;
+  const { document, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_dashboard_stats: () => ({ pending_restaurants: 0, top_products_30d: [] }), security_alerts: () => alerts,
+      dismiss_alert: ({ p_key }) => { alerts = alerts.filter((a) => a.key !== p_key); return null; } },
+  });
+  await importFresh('web/js/pages/admin/main.js');
+  const card = await waitFor(() => document.querySelector('#alerts'));
+  assert.match(card.textContent, /Needs a look\s*3/);
+  assert.match(card.textContent, /Repeated failed sign-ins/);
+  assert.match(card.textContent, /6 failed attempt\(s\) for asha@x\.com/);
+  assert.equal(card.querySelectorAll('[data-dismiss-alert]').length, 3);
+  await waitFor(() => !document.querySelector('.nav-link[data-href="#dashboard"] .nav-badge').hidden);
+  assert.equal(document.querySelector('.nav-link[data-href="#dashboard"] .nav-badge').textContent, '2', 'the menu counts what needs a look, not the for-information one');
+  card.querySelector('[data-dismiss-alert="signin:7"]').click();
+  await waitFor(() => !/Repeated failed sign-ins/.test(document.querySelector('#alerts').textContent));
+  assert.deepEqual(fake.calls.filter((c) => c.name === 'dismiss_alert').map((c) => c.args), [{ p_key: 'signin:7' }]);
+});
+
+test('admin: someone who cannot see the audit log gets no alerts and the question is never asked', async () => {
+  const { document, fake } = setup({
+    session: { user: { id: 'u-pick', email: 'p@x.com' } }, profile: PICKER,
+    tables: { role_permissions: [...PICKER_PERMISSIONS, { team_role: 'picker', module: 'dashboard', action: 'view' }] },
+    rpc: { ...ADMIN_RPC, admin_dashboard_stats: () => ({ pending_restaurants: 0, top_products_30d: [] }), security_alerts: () => ALERTS },
+  });
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('.stat-grid'));
+  assert.equal(document.querySelector('#alerts'), null);
+  assert.equal(fake.calls.some((c) => c.name === 'security_alerts'), false);
+});
+
+test('admin: a screen visited three times still handles one click once', async () => {
+  let alerts = ALERTS;
+  const { document, window, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_dashboard_stats: () => ({ pending_restaurants: 0, top_products_30d: [] }), security_alerts: () => alerts,
+      dismiss_alert: ({ p_key }) => { alerts = alerts.filter((a) => a.key !== p_key); return null; } },
+  });
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('#alerts'));
+  await hashTo(window, location, '#audit'); await waitFor(() => document.querySelector('#table-filter'));
+  await hashTo(window, location, '#dashboard'); await waitFor(() => document.querySelector('#alerts'));
+  await hashTo(window, location, '#audit'); await waitFor(() => document.querySelector('#table-filter'));
+  await hashTo(window, location, '#dashboard');
+  const card = await waitFor(() => document.querySelector('#alerts'));
+  card.querySelector('[data-dismiss-alert="hours:9"]').click();
+  await waitFor(() => !/outside working hours/.test(document.querySelector('#alerts').textContent));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(fake.calls.filter((c) => c.name === 'dismiss_alert').length, 1, 'before the router fix this ran once per earlier visit: 3 calls');
+});
+
+test('admin: the audit log has tabs for alerts, sign-ins and app errors, and shows the name written at the time', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: {
+      audit_log: [{ id: 3, table_name: 'order_items', row_id: 'oi-1', action: 'update', changed_by: 'u-gone', changed_by_name: 'Someone Who Left', changed_by_role: 'order_manager',
+        changed_at: '2026-12-20T05:00:00Z', changes: { quantity: { old: 5, new: 50 } } }],
+      login_attempts: [{ id: 2, created_at: '2026-12-23T01:00:00Z', email: 'asha@x.com', succeeded: false, ip: '203.0.113.7', app: 'admin' },
+        { id: 1, created_at: '2026-12-23T00:59:00Z', email: null, succeeded: false, ip: '203.0.113.7', app: 'restaurant' }],
+      client_errors: [{ id: 1, created_at: '2026-12-23T00:10:00Z', kind: 'csp', message: 'Blocked script-src-elem: https://evil.test/x.js', source: 'index.html:1', page: '/admin/index.html#orders', user_id: 'u-admin' }],
+    },
+    rpc: { ...ADMIN_RPC, security_alerts: () => ALERTS },
+  });
+  location.hash = '#audit';
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('.diff'));
+  assert.match(document.body.textContent, /Someone Who Left/);
+  assert.match(document.body.textContent, /Order lines/);
+  document.querySelector('[data-tab="alerts"]').click();
+  await waitFor(() => document.querySelector('.alert-list'));
+  assert.equal(document.querySelectorAll('.alert-item').length, 3);
+  document.querySelector('[data-tab="signins"]').click();
+  await waitFor(() => /Wrong password/.test(document.body.textContent));
+  assert.match(document.body.textContent, /asha@x\.com/);
+  assert.match(document.body.textContent, /an address with no account/);
+  assert.match(document.body.textContent, /203\.0\.113\.7/);
+  document.querySelector('[data-tab="errors"]').click();
+  await waitFor(() => /Blocked by security policy/.test(document.body.textContent));
+  assert.match(document.body.textContent, /evil\.test/);
+  assert.match(document.body.textContent, /Asha Admin/);
+});
+
+test('admin: Security & privacy lists who is signed in, ends a session, and saves hours and privacy settings', async () => {
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { company_settings: [{ ...COMPANY, work_start_hour: 6, work_end_hour: 23, consent_notice_enabled: false, consent_version: '1', grievance_name: '', grievance_email: '', grievance_phone: '' }] },
+    rpc: { ...ADMIN_RPC, active_sessions: () => SESSIONS, end_session: () => null },
+  });
+  location.hash = '#security';
+  await importFresh('web/js/pages/admin/main.js');
+  const table = await waitFor(() => document.querySelector('#sessions table'));
+  assert.match(table.textContent, /Chrome on Windows/);
+  assert.match(table.textContent, /Safari on iPhone/);
+  assert.match(table.textContent, /Pavan Picker/);
+  assert.equal(table.querySelectorAll('[data-end-session]').length, 2, 'this device has no End button');
+  assert.equal(document.querySelector('[role=tab][aria-selected=true]').textContent, 'Security & privacy');
+
+  table.querySelector('[data-end-session="s-pick"]').click();
+  (await waitFor(() => document.querySelector('[data-yes]'))).click();
+  await waitFor(() => fake.calls.some((c) => c.name === 'end_session'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'end_session').args, { p_session_id: 's-pick' });
+
+  const hours = await waitFor(() => document.querySelector('#hours-form'));
+  hours.elements.work_start_hour.value = '9'; hours.elements.work_end_hour.value = '8';
+  submit(document, hours);                                              // ends before it starts: refused in the browser
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fake.calls.some((c) => c.type === 'update' && c.table === 'company_settings'), false);
+  hours.elements.work_end_hour.value = '20';
+  submit(document, hours);
+  await waitFor(() => fake.calls.some((c) => c.type === 'update' && c.table === 'company_settings'));
+  assert.deepEqual(fake.calls.find((c) => c.type === 'update').payload, { work_start_hour: 9, work_end_hour: 20 });
+
+  const privacy = document.querySelector('#privacy-form');
+  privacy.elements.grievance_name.value = ' Ravi Kumar '; privacy.elements.grievance_email.value = 'grievance@fresh.in';
+  privacy.elements.consent_notice_enabled.checked = true;
+  submit(document, privacy);
+  (await waitFor(() => document.querySelector('[data-yes]'))).click();   // switching the notice on asks first
+  await waitFor(() => fake.calls.filter((c) => c.type === 'update').length === 2);
+  assert.deepEqual(fake.calls.filter((c) => c.type === 'update')[1].payload,
+    { consent_notice_enabled: true, consent_version: '1', grievance_name: 'Ravi Kumar', grievance_email: 'grievance@fresh.in', grievance_phone: '' });
+});
+
+test('header: "Your account" shows your devices, downloads your data, and sends correction and deletion requests', async () => {
+  const { document, window, fake } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    tables: { products: PRODUCTS, restaurants: [RESTAURANT], orders: [] },
+    rpc: { my_order_terms: () => TERMS, my_price_list: () => [],
+      active_sessions: () => [{ ...SESSIONS[0], user_id: 'u-r' }, { ...SESSIONS[1], user_id: 'u-r' }],
+      consent_status: () => ({ enabled: false, required: false, marketing: false, version: '1' }),
+      my_data_export: () => ({ account: { name: 'Ravi', email: 'r@x.com' }, orders: [] }),
+      request_data_action: ({ p_kind }) => ({ ok: true, ticket_number: p_kind === 'deletion' ? 'TKT-9' : 'TKT-8' }), set_marketing_consent: () => null, end_session: () => null },
+  });
+  const saved = [];
+  window.URL.createObjectURL = (blob) => { saved.push(blob); return 'blob:test'; };
+  window.URL.revokeObjectURL = () => {};
+  globalThis.URL.createObjectURL = window.URL.createObjectURL; globalThis.URL.revokeObjectURL = window.URL.revokeObjectURL;
+  globalThis.Blob = window.Blob;
+  await importFresh('web/js/pages/restaurant/main.js');
+  (await waitFor(() => document.querySelector('#my-account'))).click();
+  const dialog = await waitFor(() => document.querySelector('.modal #data-download') && document.querySelector('.modal'));
+  assert.match(dialog.textContent, /Safari on iPhone/);
+  assert.equal(dialog.querySelectorAll('[data-end-session]').length, 1);
+
+  dialog.querySelector('#data-download').click();
+  await waitFor(() => saved.length === 1);
+  assert.equal(fake.calls.filter((c) => c.name === 'my_data_export').length, 1);
+
+  dialog.querySelector('#data-correct-open').click();
+  const form = dialog.querySelector('#data-correct');
+  assert.equal(form.hidden, false);
+  form.elements.note.value = 'My phone number is 9000000009';
+  submit(document, form);
+  await waitFor(() => fake.calls.some((c) => c.name === 'request_data_action'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'request_data_action').args, { p_kind: 'correction', p_note: 'My phone number is 9000000009' });
+
+  dialog.querySelector('#data-delete').click();
+  const confirm = await waitFor(() => document.querySelector('[data-yes]'));
+  assert.match(confirm.closest('.modal').textContent, /Nothing is deleted straight away/);
+  confirm.click();
+  await waitFor(() => fake.calls.filter((c) => c.name === 'request_data_action').length === 2);
+  assert.equal(fake.calls.filter((c) => c.name === 'request_data_action')[1].args.p_kind, 'deletion');
+
+  const offers = dialog.querySelector('#offers');
+  offers.checked = true; offers.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'set_marketing_consent'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'set_marketing_consent').args, { p_on: true });
+});
+
+test('privacy notice: off by default; once switched on, the app waits for an answer and records it with its version', async () => {
+  const quiet = setup({ session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN, rpc: { ...ADMIN_RPC, consent_status: () => ({ enabled: false, required: false, version: '1' }) } });
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => quiet.document.querySelector('#my-account'));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(quiet.document.querySelector('#consent-overlay'), null);
+
+  const { document, fake } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    tables: { products: PRODUCTS, restaurants: [RESTAURANT], orders: [] },
+    rpc: { my_order_terms: () => TERMS, my_price_list: () => [], consent_status: () => ({ enabled: true, required: true, marketing: false, version: '3' }),
+      record_consent: () => null, set_marketing_consent: () => null },
+  });
+  await importFresh('web/js/pages/restaurant/main.js');
+  const overlay = await waitFor(() => document.querySelector('#consent-overlay'));
+  assert.equal(overlay.querySelector('[data-close]'), null, 'there is no way to close it without choosing');
+  assert.match(overlay.querySelector('a[href*="slug=privacy"]').textContent, /privacy policy/);
+  assert.equal(overlay.querySelector('#consent-offers').checked, false, 'offers are never pre-ticked');
+  overlay.querySelector('#consent-offers').checked = true;
+  overlay.querySelector('#consent-agree').click();
+  await waitFor(() => !document.querySelector('#consent-overlay'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'record_consent').args, { p_version: '3' });
+  assert.deepEqual(fake.calls.find((c) => c.name === 'set_marketing_consent').args, { p_on: true });
+});
+
+test('restaurant: the same basket sent again carries the same key; change anything and it is a new submission', async () => {
+  let attempt = 0;
+  const { document, fake } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    tables: { restaurants: [RESTAURANT], products: PRODUCTS, orders: [] },
+    rpc: { my_order_terms: () => TERMS, my_price_list: () => [],
+      place_order: () => { attempt += 1; if (attempt < 3) throw new Error('No connection'); return { id: 'o9', order_number: 'ORD-1009', total_amount: 259, delivery_fee: 99, duplicate: true }; } },
+  });
+  localStorage.clear();
+  const cart = await import('../web/js/pages/restaurant/cart.js');
+  cart._reset();
+  await importFresh('web/js/pages/restaurant/main.js');
+  (await waitFor(() => document.querySelector('[data-add="p1"]'))).click();
+  document.querySelector('#open-cart').click();
+  const place = await waitFor(() => document.querySelector('#place:not([disabled])'));
+  const keys = () => fake.calls.filter((c) => c.name === 'place_order').map((c) => c.args.p_idempotency_key);
+  place.click();                                                          // 1: "no connection"
+  await waitFor(() => keys().length === 1 && !place.disabled);
+  place.click();                                                          // 2: the same thing again
+  await waitFor(() => keys().length === 2 && !place.disabled);
+  const notes = document.querySelector('#notes');
+  notes.value = 'Ring the bell'; notes.dispatchEvent(new document.defaultView.Event('input', { bubbles: true }));
+  place.click();                                                          // 3: something changed
+  await waitFor(() => keys().length === 3);
+  const [first, second, third] = keys();
+  assert.match(first, /^[0-9a-f-]{36}$/);
+  assert.equal(second, first, 'a retry of the same basket must be recognisable as the same submission');
+  assert.notEqual(third, first, 'a changed order is a new submission');
+  await waitFor(() => /was already placed/.test(document.body.textContent));
+});
+
+test('invoice: a delivered order prints the seller and the buyer GSTIN as they stood, not today\'s settings', async () => {
+  const delivered = { ...ORDER, restaurant_id: 'r1', status: 'delivered',
+    invoice_snapshot: { taken_at: '2026-11-01T05:00:00Z', seller: { name: 'Fresh Supply (old name)', address: '1 Old Road', phone: '', email: '', gstin: '36OLDSELLER', fssai: '', invoice_note: '' }, buyer: { gstin: '36OLDBUYER', fssai: '' } } };
+  const { document, location } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    tables: { restaurants: [{ id: 'r1', owner_id: 'u-r', name: 'Spice Hut', status: 'approved', gstin: '36NEWBUYER' }], orders: [delivered], company_settings: [COMPANY] },
+    body: '<main id="invoice"></main>',
+  });
+  location.search = '?order=o1';
+  await importFresh('web/js/pages/invoice.js');
+  await waitFor(() => document.querySelector('.parties'));
+  const text = document.body.textContent.replace(/\s+/g, ' ');
+  assert.match(text, /Fresh Supply \(old name\)/);
+  assert.match(text, /1 Old Road/);
+  assert.match(text, /GSTIN 36OLDSELLER/);
+  assert.match(text, /GSTIN 36OLDBUYER/);
+  assert.doesNotMatch(text, /36ABC|36NEWBUYER|Fresh Supply Pvt Ltd/);
+  assert.match(text, /040/, 'a field that was blank at delivery falls back to today\'s setting');
+});
+
+test('invoice: staff printing an order not yet delivered get the buyer\'s GSTIN from the customer record', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { restaurants: [{ id: 'r1', owner_id: 'u-r', name: 'Spice Hut', status: 'approved', gstin: '36STAFFSEES' }], orders: [{ ...ORDER, restaurant_id: 'r1' }], company_settings: [COMPANY] },
+    body: '<main id="invoice"></main>',
+  });
+  location.search = '?order=o1';
+  await importFresh('web/js/pages/invoice.js');
+  await waitFor(() => document.querySelector('.parties'));
+  assert.match(document.body.textContent.replace(/\s+/g, ' '), /GSTIN 36STAFFSEES/);
+});
+
+test('landing: the products tile shows the real number listed, and the footer shows the grievance contact once it is set', async () => {
+  const body = '<div id="categories"></div><div id="featured"></div><strong id="stat-products">Fresh</strong><span id="stat-products-label">stock, listed daily</span><div id="footer-contact" hidden></div>';
+  const { document } = setup({ session: null, tables: { products: PRODUCTS },
+    rpc: { support_channels: () => ({ name: 'Fresh Supply', phone: '', whatsapp: '', email: '', grievance_name: 'Ravi Kumar', grievance_email: 'grievance@fresh.in', grievance_phone: '' }) }, body });
+  await importFresh('web/js/pages/landing.js');
+  await waitFor(() => document.querySelector('#stat-products').textContent === '3');
+  assert.equal(document.querySelector('#stat-products-label').textContent, 'products listed');
+  const footer = await waitFor(() => !document.querySelector('#footer-contact').hidden && document.querySelector('#footer-contact'));
+  assert.match(footer.textContent, /Grievance officer/);
+  assert.match(footer.textContent, /Ravi Kumar/);
+  assert.equal(footer.querySelector('a[href="mailto:grievance@fresh.in"]').textContent, 'grievance@fresh.in');
+  assert.doesNotMatch(footer.textContent, /Contact/, 'no "Contact" heading over nothing');
+});
+
+test('admin: before the database update is applied, the newer audit tabs say so instead of failing', async () => {
+  const { document, location } = setup({ session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN, rpc: ADMIN_RPC });   // no security_alerts function yet
+  location.hash = '#audit';
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('#table-filter'));
+  document.querySelector('[data-tab="alerts"]').click();
+  await waitFor(() => /Not available yet/.test(document.body.textContent));
+  assert.match(document.body.textContent, /migration 033/);
+  document.querySelector('[data-tab="changes"]').click();
+  await waitFor(() => document.querySelector('#table-filter'));
 });

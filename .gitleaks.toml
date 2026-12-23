@@ -1,0 +1,22 @@
+# Gitleaks configuration (used by .github/workflows/security-scan.yml).
+# Everything Gitleaks looks for by default, with two exceptions written down here
+# so that an exception is a decision someone can read, not a silent skip.
+title = "Fresh Supply"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public by design, or not ours"
+# The Supabase *publishable* key is meant to be in the browser: it identifies the
+# project and grants nothing by itself — row security in the database decides
+# what a caller may do. (A *secret* key, sb_secret_…, or a service_role token is
+# a different matter and is NOT allowed here.)
+regexes = ['''sb_publishable_[A-Za-z0-9_-]{20,}''']
+# Third-party and generated files: the vendored client (checked by checksum in
+# npm test), the lockfile (integrity hashes), the built Knowledge Base.
+paths = [
+  '''web/vendor/supabase\.js''',
+  '''package-lock\.json''',
+  '''docs/appatlas/out/.*''',
+]

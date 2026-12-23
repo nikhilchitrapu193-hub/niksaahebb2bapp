@@ -95,6 +95,19 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
     lists reviewed guides your change made stale. After applying a migration or deploying an Edge Function, refresh
     `appatlas/live-state.json` (`supabase/tests/appatlas_snapshot.sql`). AppAtlas never calls AI; drafts are labelled.
 
+23. **The browser enforces a security policy** (`web/_headers`, ADR 0031). No inline `<script>`, no `onclick=` or
+    any other `on…=` attribute in HTML or in templates, no `javascript:` links, no `eval` / `new Function`; nothing
+    loads from another host. Wire events with `on(container, …)` and `data-*` attributes. A new outside host is
+    added to the policy on purpose, never `'unsafe-inline'` / `'unsafe-eval'` in `script-src`. `npm test` refuses
+    all of these; `npm start` sends the same policy, so a blocked screen shows locally first.
+24. **A new table needs row security, a policy and a change-log trigger** — or its name in one of the lists at the
+    top of `security_guard()` (migration 033), added in the same migration with the reason. A new function ends with
+    `revoke execute … from public, anon` unless visitors are meant to call it (then it goes on the guard's public
+    list). The security suite (T81) and the dashboard's "Needs a look" both report anything missed.
+25. **A screen wires its listeners once per visit.** The router hands each visit a fresh container element. Inside a
+    screen, call `on(container, …)` once and redraw through an inner `draw()`; never re-run the screen's own render
+    function from a handler (each run would add the listeners again).
+
 ## Where things live
 ```
 web/index.html                 public landing page
@@ -127,23 +140,29 @@ runner cannot reach Supabase; page tests use the fake client.
 
 ---
 
-## Current build state (updated 2026-12-18)
+## Current build state (updated 2026-12-23)
 
 ### Repository
 - **GitHub**: `nikhilchitrapu193-hub/niksaahebb2bapp` (`preview` deploys to Cloudflare Pages; `main` is kept equal by merge)
 - **Supabase project ID**: `bzxygscjhvcwahwqgqin`
 - **Site**: `https://www.freshsupply.dpdns.org` (Cloudflare Pages, build output `dist`, Pages Function guarding `/appatlas/`)
 
-### Migrations vs live (snapshot taken 2026-12-14 from the live database — see the Repo vs live page)
-31 files in `supabase/migrations/`. The live migration log has 31 rows:
-* 30 files are recorded in the live log (live version numbers differ from the file names; matched by name).
+### Migrations vs live (snapshot taken 2026-12-23 from the live database — see the Repo vs live page)
+35 files in `supabase/migrations/`. The live migration log has 32 rows:
+* 31 files are recorded in the live log (live version numbers differ from the file names; matched by name).
 * `20261030000002_super_admin_reset.sql` was **applied by hand** (no log row); its function was replaced by
   `20261214000002_ops_fixes.sql`, which is logged. To tidy the log: `supabase migration repair --status applied 20261030000002`.
 * The live log has `20261028000001_customer_organisation_v2`: an empty marker row with no SQL, so nothing is missing from the repo.
-* Live: 61 tables + 2 views (RLS on every table), 170 functions (every SECURITY DEFINER one with `search_path` set),
-  92 policies, 83 triggers. `tests/fixtures/live-schema.json` and `appatlas/live-state.json` were refreshed on 2026-12-18.
-* Two-step login (031) is live but nobody has enrolled yet, so it currently refuses nothing. See
-  `docs/runbook.md` and `docs/adr/0029-two-step-login.md`.
+* **NOT YET LIVE (23 Dec 2026): `…000002_security_monitoring` (033), `…000003_order_safeguards` (034),
+  `…000004_privacy_tools` (035).** Built and tested locally (382 checks pass on a from-scratch database). The
+  Supabase connector asked for approval to apply them and nobody was there to give it. Until they are applied,
+  `npm run check:security` fails on purpose, and the screens that need them say "not available yet"; ordering
+  works either way (`placeOrder` / `editOrder` retry without the new argument on an older database).
+  **After applying: refresh `appatlas/live-state.json`, run `npm run atlas`, copy `appatlas/out/` into `docs/appatlas/out/`.**
+* Live: 61 tables + 2 views (RLS on every table), 171 functions (every SECURITY DEFINER one with `search_path` set),
+  96 triggers. `tests/fixtures/live-schema.json` describes the schema the repo's migrations produce (live + 033–035).
+* Two-step login (031) is live; Nikhil has enrolled, Saaheb has not, so "Require two-step" stays off.
+* The change log (032) is append-only for every role and covers order lines, roles, driver cash, returns and more.
 * Never run `supabase db push` against this project: the version numbers do not match the file names.
 
 | File | What it does |
@@ -178,6 +197,11 @@ runner cannot reach Supabase; page tests use the fake client.
 | 20261214000003_delivery_hold.sql | Delivery hold per outlet: `outlets.hold_orders` / `hold_dispatch` / `hold_reason`, `set_outlet_hold()` (super admin), trigger `orders_enforce_outlet_hold`. Applied live 14 Dec 2026 |
 | 20261214000004_delivery_code_private.sql | Delivery code moved from `orders.pod_otp` (dropped) to `order_delivery_codes`, which drivers cannot read; `dispatch_trip`, `complete_delivery`, `notify_order_status` updated. Load it with `ORDER_SELECT` and `deliveryCode(order)` in `api.js`. Applied live 14 Dec 2026 |
 | 20261214000005_delivery_code_always.sql | Trigger `orders_ensure_delivery_code`: every order gets a code when it becomes `out_for_delivery`; a driver can finish only through `complete_delivery()` (not `set_order_status`). Applied live 14 Dec 2026 |
+| 20261218000001_two_step_login.sql | Two-step login (ADR 0029): `two_step_ok()`, `require_two_step()`, gates on roles, permissions, holds, reset; `company_settings.require_two_step` / `test_mode`. Applied live 18 Dec 2026 |
+| 20261223000001_audit_completeness.sql | Change log covers 10 more tables, keeps the person's name and role, and cannot be updated, deleted or truncated by any role. Applied live 23 Dec 2026 |
+| 20261223000002_security_monitoring.sql | **Not live.** Sign-in history and the wait after wrong passwords (`login_gate`, `record_login_attempt`), browser error log, `security_alerts()`, `security_guard()`, sessions (`active_sessions`, `end_session`), working hours (ADR 0030) |
+| 20261223000003_order_safeguards.sql | **Not live.** `place_order(…, p_idempotency_key)`, `edit_order(…, p_expected_updated_at)`, `orders.invoice_snapshot` taken on delivery (ADR 0032) |
+| 20261223000004_privacy_tools.sql | **Not live.** `consents`, `consent_status()`, `my_data_export()`, `request_data_action()`, grievance contact in `support_channels()`, nightly `tidy_housekeeping()` (ADR 0033) |
 
 ### Key DB function signatures (call these exactly)
 ```sql
@@ -256,6 +280,8 @@ Deploy with `supabase functions deploy razorpay-order` and `supabase functions d
 - Warehouse management page (`warehouse.js`) — deleted in Fleetbase cleanup
 
 ### Critical patterns that are easy to get wrong
+0. **Three migrations are waiting to be applied (033–035).** Check `npm run check:security` before assuming a
+   function from them exists live.
 1. `write_audit_log()` is a **trigger**, not a callable function — never call it directly
 2. `has_permission` takes **2 args** (module, action) — no uid arg
 3. SECURITY DEFINER functions must have `SET search_path = ''` to prevent search_path injection
@@ -264,3 +290,12 @@ Deploy with `supabase functions deploy razorpay-order` and `supabase functions d
 6. The Supabase MCP tool `execute_sql` will **cancel** any SQL with DELETE statements — apply destructive migrations manually in the Supabase SQL editor
 7. Product photos bucket is **public** — use `supabase.storage.from('product-photos').getPublicUrl(path)`. All other buckets are private — use signed URLs.
 8. `config.js` in `web/` must NEVER contain service-role or secret keys — security is in RLS + SECURITY DEFINER functions
+9. `place_order` and `edit_order` each have ONE more optional argument since 034 (`p_idempotency_key`,
+   `p_expected_updated_at`). Pass `updated_at` back as the string PostgREST returned, never through `new Date()` —
+   a Date drops the microseconds and the comparison then always fails.
+10. Uploads go through the helpers in `api.js`, which call `assertFileContent(file)` first. Do not call
+    `supabase.storage…upload` from a page.
+11. `security_alerts()` reads the change log with casts guarded by CASE. If you add a rule that casts a value out of
+    `audit_log.changes`, guard it the same way and add a malformed row to test T75r.
+12. Sign-in history and error reports are kept 400 days on purpose (DPDP Rules: logs for at least a year). Do not
+    shorten `tidy_housekeeping()`.

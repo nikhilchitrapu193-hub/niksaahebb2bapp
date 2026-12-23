@@ -82,10 +82,10 @@ export async function getOrderHistory(orderId) {
 
 /**
  * items: [{ product_id, quantity }]. Returns { id, order_number, total_amount, delivery_fee }.
- * options: { notes, deliveryDate (YYYY-MM-DD), slot, paymentMethod, poReference }
+ * options: { notes, deliveryDate (YYYY-MM-DD), slot, paymentMethod, poReference, idempotencyKey }
  */
-export async function placeOrder(items, { notes, deliveryDate, slot = 'morning', paymentMethod = 'cod', poReference, outletId, couponCode } = {}) {
-  return unwrap(await supabase.rpc('place_order', {
+export async function placeOrder(items, { notes, deliveryDate, slot = 'morning', paymentMethod = 'cod', poReference, outletId, couponCode, idempotencyKey } = {}) {
+  const args = {
     p_items: items,
     p_notes: notes || null,
     p_delivery_date: deliveryDate || null,
@@ -94,7 +94,24 @@ export async function placeOrder(items, { notes, deliveryDate, slot = 'morning',
     p_po_reference: poReference || null,
     p_outlet_id: outletId || null,   // migration 020: null = the member's outlet, else the primary
     p_coupon_code: couponCode || null,   // migration 021
-  }));
+  };
+  // Migration 034: the same key sent twice returns the first order instead of placing a second.
+  let result = await supabase.rpc('place_order', idempotencyKey ? { ...args, p_idempotency_key: idempotencyKey } : args);
+  // A database that has not had migration 034 yet does not know the key. Taking the
+  // order the old way is better than refusing it: nothing about deploying the
+  // screens before the database, or the other way round, may stop a customer ordering.
+  if (result.error && idempotencyKey && isOlderDatabase(result.error)) result = await supabase.rpc('place_order', args);
+  return unwrap(result);
+}
+
+/** True when the database answered "no such function with those arguments": it is older than this screen. */
+function isOlderDatabase(error) {
+  return error?.code === 'PGRST202' || /could not find the function/i.test(error?.message ?? '');
+}
+
+/** A fresh key for one press of "Place order" (see placeOrder). */
+export function newSubmissionKey() {
+  return crypto.randomUUID();
 }
 
 /**
@@ -328,11 +345,48 @@ export async function setProductFlags(id, flags) {
   unwrap(await supabase.from('products').update(flags).eq('id', id));
 }
 
+// ---------- Uploads: what the file really is ----------------------------------
+// A file's name and declared type are whatever the sender says they are. Every
+// real JPEG, PNG, WebP and PDF starts with the same few bytes, so those are read
+// and compared before anything is sent. This runs in the browser: it catches
+// mistakes and casual tricks. The limits that cannot be skipped are the bucket's
+// own (allowed types and maximum size, set in Supabase), and every page is
+// served with "nosniff", so a file is only ever treated as the type it claims.
+
+const SIGNATURES = {
+  'image/jpeg': (b) => b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF,
+  'image/png': (b) => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A].every((v, i) => b[i] === v),
+  'image/webp': (b) => [0x52, 0x49, 0x46, 0x46].every((v, i) => b[i] === v) && [0x57, 0x45, 0x42, 0x50].every((v, i) => b[i + 8] === v),
+  'application/pdf': (b) => [0x25, 0x50, 0x44, 0x46, 0x2D].every((v, i) => b[i] === v),
+};
+
+function readHead(file, length = 12) {
+  const head = file.slice(0, length);
+  if (typeof head.arrayBuffer === 'function') return head.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result));
+    reader.onerror = () => reject(new Error('That file could not be read.'));
+    reader.readAsArrayBuffer(head);
+  });
+}
+
+/** Throws unless the first bytes of `file` are those of the type it claims to be. */
+export async function assertFileContent(file) {
+  const matches = SIGNATURES[file?.type];
+  if (!matches) throw new Error('That type of file cannot be uploaded.');
+  const bytes = await readHead(file);
+  if (!matches(bytes)) {
+    throw new Error(`This file is named as a ${file.type === 'application/pdf' ? 'PDF' : 'picture'} but its contents are something else. Choose the original file.`);
+  }
+}
+
 /** Upload an image and return its storage path (store it in photo_path). */
 export async function uploadProductPhoto(file) {
   const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[file.type];
   if (!extension) throw new Error('Please choose a JPG, PNG or WebP image.');
   if (file.size > 5 * 1024 * 1024) throw new Error('Image is larger than 5 MB.');
+  await assertFileContent(file);   // the bytes, not just the name (see above)
   const path = `${crypto.randomUUID()}.${extension}`;
   unwrap(await supabase.storage.from(config.photoBucket).upload(path, file, { contentType: file.type }));
   return path;
@@ -818,6 +872,7 @@ export async function uploadBillPhoto(file) {
   const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[file.type];
   if (!extension) throw new Error('Please choose a JPG, PNG or WebP image.');
   if (file.size > 8 * 1024 * 1024) throw new Error('Image is larger than 8 MB.');
+  await assertFileContent(file);   // the bytes, not just the name (see above)
   const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${extension}`;
   unwrap(await supabase.storage.from(config.billBucket).upload(path, file, { contentType: file.type }));
   return path;
@@ -932,6 +987,7 @@ export async function uploadPodPhoto(file) {
   const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[file.type];
   if (!extension) throw new Error('Please choose a JPG, PNG or WebP image.');
   if (file.size > 8 * 1024 * 1024) throw new Error('Image is larger than 8 MB.');
+  await assertFileContent(file);   // the bytes, not just the name (see above)
   const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${extension}`;
   unwrap(await supabase.storage.from(config.podBucket).upload(path, file, { contentType: file.type }));
   return path;
@@ -949,6 +1005,7 @@ export async function uploadTripPhoto(file) {
   const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[file.type];
   if (!extension) throw new Error('Please choose a JPG, PNG or WebP image.');
   if (file.size > 10 * 1024 * 1024) throw new Error('Image is larger than 10 MB.');
+  await assertFileContent(file);   // the bytes, not just the name (see above)
   const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${extension}`;
   unwrap(await supabase.storage.from(config.tripPhotosBucket).upload(path, file, { contentType: file.type }));
   return path;
@@ -978,12 +1035,21 @@ export async function placeOrderFor(restaurantId, items, { notes, deliveryDate, 
     p_outlet_id: outletId || null,
   }));
 }
-/** Rebuild an order's lines before it is packed. Returns { total_amount, delivery_fee }. */
-export async function editOrder(orderId, items, { notes, deliveryDate, slot, poReference } = {}) {
-  return unwrap(await supabase.rpc('edit_order', {
+/**
+ * Rebuild an order's lines before it is packed. Returns { total_amount, delivery_fee }.
+ * expectedUpdatedAt: the order's updated_at exactly as it was read (the string, not a Date —
+ * a Date drops the microseconds). If the order has changed since, the edit is refused
+ * instead of overwriting that change (migration 034).
+ */
+export async function editOrder(orderId, items, { notes, deliveryDate, slot, poReference, expectedUpdatedAt } = {}) {
+  const args = {
     p_order_id: orderId, p_items: items, p_notes: notes ?? null,
     p_delivery_date: deliveryDate || null, p_delivery_slot: slot || null, p_po_reference: poReference ?? null,
-  }));
+  };
+  let result = await supabase.rpc('edit_order', expectedUpdatedAt ? { ...args, p_expected_updated_at: expectedUpdatedAt } : args);
+  // As in placeOrder: an older database edits the old way rather than refusing.
+  if (result.error && expectedUpdatedAt && isOlderDatabase(result.error)) result = await supabase.rpc('edit_order', args);
+  return unwrap(result);
 }
 /** Customer (before cut-off) or staff cancel; stock goes back. */
 export async function cancelOrder(orderId, reason) {
@@ -1263,6 +1329,7 @@ export async function uploadCustomerDocument(restaurantId, kind, file) {
   const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' }[file.type];
   if (!extension) throw new Error('Please choose a PDF, JPG, PNG or WebP file.');
   if (file.size > 8 * 1024 * 1024) throw new Error('File is larger than 8 MB.');
+  await assertFileContent(file);   // the bytes, not just the name (see above)
   const path = `${restaurantId}/${kind}-${Date.now()}.${extension}`;
   unwrap(await supabase.storage.from(config.documentBucket).upload(path, file, { contentType: file.type, upsert: true }));
   unwrap(await supabase.rpc('set_customer_document', { p_restaurant_id: restaurantId, p_kind: kind, p_path: path }));
@@ -1523,4 +1590,100 @@ export async function removeTwoStep(factorId) {
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
   if (error) throw new Error(error.message);
   await recordTwoStepEvent('removed');
+}
+
+
+// -----------------------------------------------------------------------------
+// Watching the app (migration 033)
+//
+// Alerts are worked out by the database each time they are asked for: from the
+// change log, the sign-in history, Supabase's own session table and a check that
+// every safeguard is still in place. Nothing here decides what is suspicious —
+// the rules are in security_alerts(), where they cannot be edited from a browser.
+// -----------------------------------------------------------------------------
+
+/** [{ key, severity: 'high' | 'medium' | 'low', title, detail, at }] newest first. Needs audit:view. */
+export async function listSecurityAlerts(days = 14) {
+  return unwrap(await supabase.rpc('security_alerts', { p_days: days })) ?? [];
+}
+
+/** Super admin only. A dismissed alert stays dismissed; the dismissal is logged. */
+export async function dismissAlert(key) {
+  unwrap(await supabase.rpc('dismiss_alert', { p_key: key }));
+}
+
+/** Sign-ins made through this app's pages: [{ created_at, email, succeeded, ip, app }]. Needs audit:view. */
+export async function listSignIns({ limit = 200 } = {}) {
+  return unwrap(await supabase.from('login_attempts').select('*').order('created_at', { ascending: false }).limit(limit));
+}
+
+/** Faults the app itself reported from people's browsers. Needs audit:view. */
+export async function listClientErrors({ limit = 200 } = {}) {
+  return unwrap(await supabase.from('client_errors').select('*').order('created_at', { ascending: false }).limit(limit));
+}
+
+/** Never throws: a fault while reporting a fault must not become a second fault. */
+export async function logClientError(kind, message, source, page) {
+  try {
+    await supabase.rpc('log_client_error', { p_kind: kind, p_message: String(message ?? '').slice(0, 500), p_source: source ?? null, p_page: page ?? null });
+  } catch { /* ignore */ }
+}
+
+/** Signed-in devices: your own, or everyone's for a super admin. [{ id, full_name, role, signed_in_at, last_active_at, two_step, device, ip, is_current }] */
+export async function listActiveSessions() {
+  return unwrap(await supabase.rpc('active_sessions')) ?? [];
+}
+
+/**
+ * End one session. That device cannot renew its access; access it already
+ * holds runs out within the hour. Ending someone else's needs a super admin
+ * (and the authenticator code, where one is set up).
+ */
+export async function endSession(sessionId) {
+  unwrap(await supabase.rpc('end_session', { p_session_id: sessionId }));
+}
+
+/** Sign this account out everywhere except here. */
+export async function signOutOtherSessions() {
+  const { error } = await supabase.auth.signOut({ scope: 'others' });
+  if (error) throw new Error(error.message);
+}
+
+// -----------------------------------------------------------------------------
+// Privacy tools (migration 035)
+// -----------------------------------------------------------------------------
+
+/** { enabled, version, accepted, required, marketing } for the signed-in account. A failure reads as "nothing to ask". */
+export async function consentStatus() {
+  try {
+    const { data, error } = await supabase.rpc('consent_status');
+    if (error || !data) return { enabled: false, required: false, marketing: false, version: null };
+    return data;
+  } catch { return { enabled: false, required: false, marketing: false, version: null }; }
+}
+
+export async function recordConsent(version) {
+  unwrap(await supabase.rpc('record_consent', { p_version: version }));
+}
+
+/** Offers and price updates: a separate yes, off by default, withdrawn as easily as given. */
+export async function setMarketingConsent(on) {
+  unwrap(await supabase.rpc('set_marketing_consent', { p_on: !!on }));
+}
+
+/** Everything held about the signed-in person and (for customers) their business, as one object. */
+export async function myDataExport() {
+  return unwrap(await supabase.rpc('my_data_export'));
+}
+
+/** kind: 'deletion' | 'correction'. Opens a request a person will answer; deletes nothing by itself. Returns { ticket_number }. */
+export async function requestDataAction(kind, note) {
+  return unwrap(await supabase.rpc('request_data_action', { p_kind: kind, p_note: note || null }));
+}
+
+/** GSTIN / FSSAI of one customer, for the invoice an admin prints before delivery (after delivery the order carries its own copy). */
+export async function getRestaurantTaxIds(restaurantId) {
+  if (!restaurantId) return null;
+  const { data } = await supabase.from('restaurants').select('gstin, fssai').eq('id', restaurantId).maybeSingle();
+  return data ?? null;
 }

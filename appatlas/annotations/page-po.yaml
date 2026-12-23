@@ -9,7 +9,7 @@ screens:
   - "page#po"
 admin:
   who_uses_it: "Procurement staff within their city / warehouse scope; the printout goes to the supplier."
-  what_is_this: "The printable purchase order for one PO, to print or save as PDF for the supplier."
+  what_is_this: "The printable purchase order for one PO, to print or save as PDF for the supplier. The Print button is wired by back.js (data-print), because the site's security policy refuses inline handlers."
   why_it_exists: "Suppliers want a written order."
   what_if_i_change_it: "Nothing; it shows the PO as saved."
   what_if_wrong: "Wrong lines mean the PO itself is wrong; fix the draft before sending."

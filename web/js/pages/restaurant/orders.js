@@ -176,7 +176,8 @@ function editDialog(order, closeParent, refresh) {
     const items = lines.filter((l) => Number(l.quantity) > 0).map((l) => ({ product_id: l.product_id, quantity: Number(l.quantity) }));
     if (!items.length) { $('#edit-error', el).textContent = 'Keep at least one line (or cancel the order instead).'; return; }
     try {
-      await editOrder(order.id, items);
+      // updated_at exactly as read: if anyone has changed the order since, the database refuses instead of overwriting (migration 034).
+      await editOrder(order.id, items, { expectedUpdatedAt: order.updated_at });
       toast('Order updated', 'success'); close(); closeParent(); refresh();
     } catch (error) { $('#edit-error', el).textContent = error.message; }
   };

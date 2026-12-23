@@ -3,9 +3,11 @@
 // restaurant, admin and delivery apps. Each app passes its own nav links.
 // =============================================================================
 
-import { html, mount, $, on } from './ui.js';
+import { html, mount, $, on, reportError } from './ui.js';
 import { signOut } from './auth.js';
 import { config } from './config.js';
+import { openAccountDialog } from './account-dialog.js';
+import { ensureConsent } from './consent.js';
 
 /**
  * Render the header into <header id="app-header"> .
@@ -27,9 +29,14 @@ export function renderShell({ me, subtitle, links = [], extra = '' }) {
     <div class="header-end">
       ${extra}
       <span class="header-user small muted">${me.profile.full_name || me.user.email}</span>
+      <button class="icon-btn" id="my-account" type="button" aria-label="Your account" title="Your account: devices and your data">👤</button>
       <button class="btn small" id="sign-out">Sign out</button>
     </div>`);
   on(host, 'click', '#sign-out', () => signOut(me.profile.role));
+  // Devices signed in, a copy of your data, correction and deletion requests (account-dialog.js).
+  on(host, 'click', '#my-account', () => openAccountDialog(me).catch(reportError));
+  // The privacy notice, when it has been switched on (off by default; consent.js).
+  ensureConsent(me).catch(() => {});
   // Back: the previous screen; with nothing to go back to, this app's first screen.
   on(host, 'click', '#nav-back', () => { if (history.length > 1) history.back(); else location.assign('./'); });
 
@@ -57,6 +64,7 @@ export function renderShell({ me, subtitle, links = [], extra = '' }) {
  * may be async. Unknown hashes fall back to `fallback`.
  */
 export function startRouter({ container, routes, fallback, onRoute }) {
+  let view = container;
   async function go() {
     // Exact match first; a route key ending in "/" matches a prefix and gets the rest
     // as a parameter ('#product/' → '#product/abc' → 'abc').
@@ -64,12 +72,22 @@ export function startRouter({ container, routes, fallback, onRoute }) {
       : Object.keys(routes).find((k) => k.endsWith('/') && location.hash.startsWith(k)) ?? fallback;
     const param = key.endsWith('/') ? decodeURIComponent(location.hash.slice(key.length)) : undefined;
     onRoute?.(key);
-    mount(container, html`<div class="loading"><span class="spinner"></span> Loading…</div>`);
+    // Every screen wires its click and submit listeners onto the element it is
+    // given. Each visit therefore gets a NEW element (same id and classes):
+    //   * the last screen's listeners go with the old one — otherwise a screen
+    //     visited three times ran every click three times, sending each save or
+    //     payment that many times;
+    //   * a slow screen that finishes loading after you have moved on draws
+    //     into its own, discarded element instead of over the screen you are on.
+    const mine = view.cloneNode(false);
+    view.replaceWith(mine);
+    view = mine;
+    mount(mine, html`<div class="loading"><span class="spinner"></span> Loading…</div>`);
     try {
-      await routes[key](container, param);
+      await routes[key](mine, param);
     } catch (error) {
       console.error(error);
-      mount(container, html`<div class="banner error">${error.message || 'Failed to load this page.'}</div>`);
+      mount(mine, html`<div class="banner error">${error.message || 'Failed to load this page.'}</div>`);
     }
   }
   window.addEventListener('hashchange', go);

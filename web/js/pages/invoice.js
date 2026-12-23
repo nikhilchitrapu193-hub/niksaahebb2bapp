@@ -1,12 +1,14 @@
 // =============================================================================
 // invoice.js — printable GST tax invoice for one order (?order=<uuid>).
+// The seller block comes from the copy taken at delivery (migration 034).
 // Works for the restaurant that placed it and for admins: Row Level Security
 // decides whether the order can be read at all, so no extra checks are needed.
 // =============================================================================
 
 import { html, mount, $, formatINR, formatQty, formatDate, formatDateTime } from '../core/ui.js';
 import { loadCurrentUser, loginFor } from '../core/auth.js';
-import { getOrder, getCompanySettings } from '../core/api.js';
+import { getOrder, getCompanySettings, getRestaurantTaxIds } from '../core/api.js';
+import { sellerDetails, buyerGstin as buyerGstinOf } from '../core/invoice-details.js';
 import { PAYMENT_METHODS, DELIVERY_SLOTS } from '../core/config.js';
 import { wireBack } from '../core/back.js';
 
@@ -19,11 +21,16 @@ async function render() {
   const me = await loadCurrentUser();
   if (!me?.profile) { location.replace(loginFor('restaurant')); return; }
 
-  const [order, company] = await Promise.all([getOrder(orderId), getCompanySettings()]);
+  const [order, liveCompany] = await Promise.all([getOrder(orderId), getCompanySettings()]);
   if (!order) { mount(root, html`<div class="empty"><strong>Order not found</strong>It may belong to another account.</div>`); return; }
 
-  // Restaurant details are snapshotted on the order; GSTIN comes from the live row for own orders.
-  const buyerGstin = me.restaurant?.gstin ?? '';
+  // Once delivered, the order carries the seller's details and the buyer's GSTIN as
+  // they stood that day (invoice-details.js). Before that — and for staff, who have
+  // no restaurant of their own — today's values are read.
+  const company = sellerDetails(order, liveCompany);
+  const staffLookup = !order.invoice_snapshot?.buyer?.gstin && !me.restaurant
+    ? await getRestaurantTaxIds(order.restaurant_id).catch(() => null) : null;
+  const buyerGstin = buyerGstinOf(order, me.restaurant?.gstin, staffLookup?.gstin);
 
   // Group tax by rate, as GST invoices normally show.
   const byRate = {};

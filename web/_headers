@@ -1,11 +1,26 @@
-# Cloudflare Pages response headers (security audit, 14 Dec 2026). One block per path pattern.
-# frame-ancestors / X-Frame-Options: only this site may frame its pages (the admin Knowledge Base
-# frames /appatlas/out/). No script or style policy yet: templates use inline style attributes and
-# Razorpay loads from its own host, so a full Content-Security-Policy needs testing screen by screen.
+# Cloudflare Pages response headers. One block per path pattern.
+#
+# Content-Security-Policy (enforced since 23 Dec 2026). What the browser will load, and from where:
+#   scripts   this site's own files, plus ONE inline script named by its hash: the Knowledge Base
+#             viewer (it is opened inside the admin app as a blob: page, which inherits this policy).
+#             "npm run atlas" rewrites that hash whenever the viewer's code changes; tests check it.
+#             No inline handlers, no eval. An injected <script> or onclick= simply does not run.
+#   styles    own files, and style="" attributes (the templates use them throughout).
+#   images    own files, data: (the two-step QR code), blob: (photo previews), Supabase storage.
+#   connect   this site and the Supabase project, nothing else. A script that did get in could not
+#             send what it read to another server.
+#   frames    own pages and blob: (the Knowledge Base). Nobody else may frame this site.
+# Anything the policy refuses is reported to the app's own error log (Audit log -> App errors).
+#
+# Online payments are switched off (config.js razorpayKeyId is empty). Before switching them on, add
+# https://checkout.razorpay.com to script-src and frame-src, and https://api.razorpay.com and
+# https://lumberjack.razorpay.com to connect-src and frame-src — a test fails until you do.
+#
+# If a screen ever breaks after a change here: Audit log -> App errors names what was blocked.
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
-  Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-fmYh3F3TEOqr/QIWXyxMwDzEC6HMo8EDuN8EK6bL6cs='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://bzxygscjhvcwahwqgqin.supabase.co; font-src 'self'; connect-src 'self' https://bzxygscjhvcwahwqgqin.supabase.co wss://bzxygscjhvcwahwqgqin.supabase.co; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(self)
   Strict-Transport-Security: max-age=31536000

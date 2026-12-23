@@ -43,7 +43,15 @@ const stuckHelp = html`<p class="muted small">Check your spam folder too. Still 
 
 const brand = html`<div class="brand"><span class="brand-mark">F</span><span>Fresh Supply</span><span class="brand-sub">${ROLE_LABELS[ROLE]}</span></div>`;
 
+// A one-off note left by the page that sent the person here: the admin app signs
+// itself out when left idle (idle.js) and says so, once, on this page.
+function takeNotice() {
+  try { const text = sessionStorage.getItem('fs:notice'); if (text) sessionStorage.removeItem('fs:notice'); return text; } catch { return null; }
+}
+const signedOutNotice = takeNotice();
+
 function banners() {
+  if (signedOutNotice) return html`<div class="banner info">${signedOutNotice}</div>`;
   const reason = new URLSearchParams(location.search).get('reason');
   if (reason === 'disabled') return html`<div class="banner error">This account has been deactivated. Contact your administrator.</div>`;
   if (reason === 'wrong-role') return html`<div class="banner warn">That account does not belong to this login area. Use the links below to find the right one.</div>`;
@@ -184,7 +192,7 @@ on(root, 'submit', '#form', async (event, form) => {
   try {
     await withBusy(button, async () => {
       if (mode === 'signin') {
-        await signIn(values.email, values.password);
+        await signIn(values.email, values.password, ROLE);
         if (await twoStepPending()) { mode = 'two-step'; render(); return; }
         await redirectHome();
       } else if (mode === 'two-step') {

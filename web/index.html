@@ -61,7 +61,7 @@
     <!-- ============ Trust numbers (edit these) ============ -->
     <section class="stats-band" aria-label="Key numbers">
       <div><strong>1</strong><span>city, growing</span></div>
-      <div><strong>100+</strong><span>products listed</span></div>
+      <div><strong id="stat-products">Fresh</strong><span id="stat-products-label">stock, listed daily</span></div>
       <div><strong>Next-day</strong><span>scheduled delivery</span></div>
       <div><strong>Same-day</strong><span>express option</span></div>
     </section>
@@ -136,8 +136,13 @@
       </ol>
     </section>
 
-    <!-- ============ Testimonials (replace with real ones) ============ -->
-    <section class="section alt">
+    <!-- ============ Testimonials ============
+         HIDDEN until these are real. The three quotes below are placeholders, not
+         things customers said; showing them would be passing invented endorsements
+         off as genuine. When real customers have agreed to be quoted, replace the
+         text, remove the "hidden" attribute and remove data-placeholder (a test
+         fails the build if placeholder quotes are ever visible). -->
+    <section class="section alt" id="testimonials" data-placeholder hidden>
       <div class="section-head"><h2>Trusted by kitchens like yours</h2></div>
       <div class="three-up">
         <blockquote class="card card-pad"><p>“One supplier for everything. Our purchase costs dropped and stockouts stopped.”</p><footer>— Owner, cloud kitchen</footer></blockquote>
@@ -165,7 +170,11 @@
   <footer class="site-footer">
     <div>
       <div class="brand"><span class="brand-mark">F</span><span>Fresh Supply</span></div>
-      <p class="muted small" id="footer-company">Your Company Pvt. Ltd.<br>Address line, Hyderabad, Telangana<br>FSSAI Lic. No. 00000000000000 · GSTIN 36XXXXXXXXXXXXX</p>
+      <!-- Filled from support_channels(). Deliberately empty: before the script
+           runs, and for anything that does not run scripts at all (a search
+           engine, a slow connection), whatever sits here IS the page. An
+           invented GSTIN or FSSAI number must never be what they read. -->
+      <p class="muted small" id="footer-company"></p>
     </div>
     <div>
       <h4>Partners</h4>
@@ -193,6 +202,7 @@
   </footer>
 
   <script src="vendor/supabase.js"></script>
+  <script type="module" src="js/core/errors.js"></script>
   <script type="module" src="js/pages/landing.js"></script>
 </body>
 </html>

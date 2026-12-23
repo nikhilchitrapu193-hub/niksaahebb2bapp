@@ -9,7 +9,7 @@
 import { html, mount, $, on, formatINR, reportError, toast, withBusy, closeOnBack } from '../../core/ui.js';
 import { requireRole } from '../../core/auth.js';
 import { renderShell, startRouter } from '../../core/shell.js';
-import { listProducts, listCategories, placeOrder, getMyOrderTerms, getCompanySettings, getMyPriceList, listOutlets } from '../../core/api.js';
+import { listProducts, listCategories, placeOrder, newSubmissionKey, getMyOrderTerms, getCompanySettings, getMyPriceList, listOutlets } from '../../core/api.js';
 import { applyPriceList } from '../../core/catalogue.js';
 import { renderProduct } from './product.js';
 import { renderCatalogue } from './catalogue.js';
@@ -118,6 +118,16 @@ async function start() {
     const primary = outlets.find((o) => o.is_primary) ?? outlets[0];
     const checkout = { slot: primary?.default_slot ?? 'morning', date: isoDate(1), payment: 'cod', notes: '', poReference: '', outletId: primary?.id ?? null,
                        couponCode: '', coupon: null };   // coupon: the validate_coupon answer for the current subtotal (migration 021)
+    // One key per distinct basket + options while this dialog is open (migration 034).
+    // The same thing sent twice — a double tap, a retry after "no connection" —
+    // carries the same key and comes back as the one order. Change anything and it
+    // is a new submission with a new key.
+    const submissionKeys = new Map();
+    const submissionKey = (items, options) => {
+      const print = JSON.stringify([items, options]);
+      if (!submissionKeys.has(print)) submissionKeys.set(print, newSubmissionKey());
+      return submissionKeys.get(print);
+    };
     const needsPo = Boolean(state.terms?.needs_po_reference);
     // Pay later is blocked while an invoice is overdue or the limit is used up (place_order enforces it too).
     const creditBlocked = state.terms?.credit_blocked_reason ?? null;
@@ -212,16 +222,19 @@ async function start() {
     on(overlay, 'click', '#place', async (_e, button) => {
       if (needsPo && !checkout.poReference.trim()) { toast('Enter your purchase order / indent number first.', 'error'); return; }
       try {
-        const order = await withBusy(button, () => placeOrder(toOrderItems(), {
+        const items = toOrderItems();
+        const options = {
           notes: checkout.notes, deliveryDate: checkout.date, slot: checkout.slot, paymentMethod: checkout.payment,
           poReference: checkout.poReference, outletId: outlets.length > 1 ? checkout.outletId : null,
           couponCode: checkout.coupon?.valid ? checkout.coupon.code : null,
-        }));
+        };
+        const order = await withBusy(button, () => placeOrder(items, { ...options, idempotencyKey: submissionKey(items, options) }));
         clearCart();
         close();
-        toast(order.approval_status === 'pending'
-          ? `Order ${order.order_number} sent for approval — ${formatINR(order.total_amount)}`
-          : `Order ${order.order_number} placed — ${formatINR(order.total_amount)}`, 'success');
+        toast(order.duplicate ? `Order ${order.order_number} was already placed — ${formatINR(order.total_amount)}`
+          : order.approval_status === 'pending'
+            ? `Order ${order.order_number} sent for approval — ${formatINR(order.total_amount)}`
+            : `Order ${order.order_number} placed — ${formatINR(order.total_amount)}`, 'success');
         location.hash = '#orders';
       } catch (error) { reportError(error); }
     });

@@ -9,6 +9,9 @@
 //   Run:  npm start          (or: node scripts/dev-server.js)
 //   Port: PORT=8080 npm start
 //
+// It sends the security headers from web/_headers, exactly as the live site
+// does (scripts/headers-file.js), so the content security policy applies here too.
+//
 // This is for local development only. For production, upload the ./web folder
 // to any static host (see docs/deployment.md).
 // =============================================================================
@@ -17,10 +20,22 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { parseHeadersFile, headersFor } from './headers-file.js';
 
 const WEB_ROOT = resolve(fileURLToPath(new URL('../web', import.meta.url)));
 const ATLAS_ROOT = resolve(fileURLToPath(new URL('../appatlas/out', import.meta.url)));
 const PORT = Number(process.env.PORT) || 3000;
+
+// The same security headers the live site sends (web/_headers), so the content
+// security policy is tested on your machine before it is tested on customers.
+// Strict-Transport-Security is left out: it would pin "localhost" to https.
+const HEADER_RULES = parseHeadersFile(readFileSync(join(WEB_ROOT, '_headers'), 'utf8'));
+function securityHeaders(pathname) {
+  const headers = headersFor(HEADER_RULES, pathname);
+  delete headers['Strict-Transport-Security'];
+  return headers;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -73,6 +88,7 @@ const server = createServer(async (req, res) => {
     }
 
     res.writeHead(200, {
+      ...securityHeaders((req.url ?? '/').split('?')[0]),
       'Content-Type': MIME_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
       'Cache-Control': 'no-store', // always show your latest edits
       'X-Content-Type-Options': 'nosniff',

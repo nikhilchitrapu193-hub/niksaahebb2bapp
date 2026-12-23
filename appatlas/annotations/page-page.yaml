@@ -8,7 +8,7 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "page#page"
 admin:
-  what_is_this: "Renders one public content page (About, Terms, Privacy, Refund policy…) and the shared footer."
+  what_is_this: "Renders one public content page (About, Terms, Privacy, Refund policy…) and the shared footer. The footer also shows the grievance officer once one is set (Settings → Security & privacy)."
   why_it_exists: "Legal and information pages edited by staff without code changes."
   what_if_i_change_it: "Edited under Admin → Settings → Website."
   what_if_wrong: "\"Page not found\" means the page is unpublished or the address uses a different slug."

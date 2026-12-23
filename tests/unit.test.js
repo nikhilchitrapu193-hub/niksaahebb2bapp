@@ -582,3 +582,202 @@ test('deliveryFeeEstimate mirrors the minimum-order rule; creditCostEstimate val
   assert.deepEqual(calc.creditCostEstimate(150000, 30, 18), { cashInHand: 150000, yearlyValue: 27000, monthlyValue: 2250 });
   assert.deepEqual(calc.creditCostEstimate(0, 7), { cashInHand: 0, yearlyValue: 0, monthlyValue: 0 });
 });
+
+// ---------- 23 Dec 2026: monitoring, order safeguards, privacy tools ----------
+
+test('toCsv: text that Excel would run as a formula is neutralised; real numbers are left alone', () => {
+  const csv = toCsv([{ a: '=HYPERLINK("http://evil.test","Click")', b: '+SUM(1,2)', c: '@cmd', d: -5, e: '-12.5', f: '-not a number', g: 'plain' }],
+    ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((k) => ({ key: k, label: k.toUpperCase() })));
+  const [, row] = csv.split('\r\n');
+  assert.equal(row, `"'=HYPERLINK(""http://evil.test"",""Click"")","'+SUM(1,2)",'@cmd,-5,-12.5,'-not a number,plain`);
+});
+
+const apiModule = await import('../web/js/core/api.js');
+const bytesFile = (bytes, name, type) => new window.File([new Uint8Array(bytes)], name, { type });
+
+test('uploads: a file is judged by its first bytes, not by its name or declared type', async () => {
+  const { assertFileContent } = apiModule;
+  await assertFileContent(bytesFile([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1], 'a.jpg', 'image/jpeg'));
+  await assertFileContent(bytesFile([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D], 'a.png', 'image/png'));
+  await assertFileContent(bytesFile([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50], 'a.webp', 'image/webp'));
+  await assertFileContent(bytesFile([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34], 'a.pdf', 'application/pdf'));
+  // A script renamed photo.jpg and sent as image/jpeg:
+  await assert.rejects(() => assertFileContent(new window.File(['<script>alert(1)</script>'], 'photo.jpg', { type: 'image/jpeg' })), /contents are something else/);
+  // A PNG sent as a PDF, an HTML page sent as a PDF, a type that is not allowed at all:
+  await assert.rejects(() => assertFileContent(bytesFile([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], 'a.pdf', 'application/pdf')), /named as a PDF/);
+  await assert.rejects(() => assertFileContent(new window.File(['<html>'], 'a.html', { type: 'text/html' })), /cannot be uploaded/);
+  await assert.rejects(() => assertFileContent(bytesFile([0xFF], 'tiny.jpg', 'image/jpeg')), /contents are something else/);
+});
+
+test('placeOrder sends the submission key only when there is one; editOrder sends the version only when given', async () => {
+  const fake = createFake({ rpc: { place_order: () => ({ id: 'o1' }), edit_order: () => ({}) } });
+  useFake(fake);
+  await apiModule.placeOrder([{ product_id: 'p1', quantity: 1 }], {});
+  await apiModule.placeOrder([{ product_id: 'p1', quantity: 1 }], { idempotencyKey: 'key-12345678' });
+  await apiModule.editOrder('o1', [], {});
+  await apiModule.editOrder('o1', [], { expectedUpdatedAt: '2026-12-23T01:02:03.456789+00:00' });
+  const [a, b, c, d] = fake.calls.map((x) => x.args);
+  assert.equal('p_idempotency_key' in a, false);
+  assert.equal(b.p_idempotency_key, 'key-12345678');
+  assert.equal('p_expected_updated_at' in c, false);
+  assert.equal(d.p_expected_updated_at, '2026-12-23T01:02:03.456789+00:00', 'the microseconds must survive: the database compares exactly');
+  assert.match(apiModule.newSubmissionKey(), /^[0-9a-f-]{36}$/);
+  useFake(createFake());
+});
+
+const { idleState, startIdleSignOut } = await import('../web/js/core/idle.js');
+
+test('idle sign-out: active, then a warning in the last minute, then expired', () => {
+  const min = 60_000;
+  assert.equal(idleState(0, 10 * min, 30), 'active');
+  assert.equal(idleState(0, 29 * min + 30_000, 30), 'warn');
+  assert.equal(idleState(0, 30 * min, 30), 'expired');
+});
+
+test('idle sign-out: activity resets the clock, another tab keeps this one alive, and it fires once', () => {
+  let clock = 1_000_000;
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const handlers = {};
+  const win = { addEventListener: (t, h) => { handlers[t] = h; }, removeEventListener: () => {}, setInterval: () => 1, clearInterval: () => {}, document: { hidden: false, addEventListener: () => {}, removeEventListener: () => {} } };
+  const events = [];
+  const idle = startIdleSignOut({ minutes: 30, win, storage, now: () => clock, onWarn: () => events.push('warn'), onExpire: () => events.push('expired') });
+  clock += 29.5 * 60_000; assert.equal(idle.check(), 'warn');
+  handlers.keydown();                                           // someone pressed a key
+  clock += 20 * 60_000; assert.equal(idle.check(), 'active');
+  clock += 15 * 60_000;                                         // 35 minutes since the key press here…
+  store.set('fs:last-activity', String(clock - 60_000));        // …but another admin tab was used a minute ago
+  assert.equal(idle.check(), 'active');
+  clock += 31 * 60_000; assert.equal(idle.check(), 'expired');
+  assert.equal(idle.check(), 'stopped');
+  assert.deepEqual(events, ['warn', 'expired']);
+  // 0 minutes = switched off
+  assert.equal(startIdleSignOut({ minutes: 0, win, storage, onExpire: () => events.push('never') }).check(), undefined);
+});
+
+const { deviceLabel, exportFile } = await import('../web/js/core/account-dialog.js');
+
+test('deviceLabel turns a user-agent string into something a person recognises', () => {
+  assert.equal(deviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'), 'Chrome on Windows');
+  assert.equal(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'), 'Safari on iPhone');
+  assert.equal(deviceLabel('Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36'), 'Samsung Internet on Android');
+  assert.equal(deviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0'), 'Edge on Windows');
+  assert.equal(deviceLabel('Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'), 'Firefox on Linux');
+  assert.equal(deviceLabel(''), 'Unknown device');
+  assert.equal(deviceLabel(null), 'Unknown device');
+});
+
+test('exportFile names the download by date and writes readable JSON', () => {
+  const file = exportFile({ account: { name: 'Ravi' } }, new Date('2026-12-23T10:00:00Z'));
+  assert.equal(file.name, 'my-data-2026-12-23.json');
+  assert.deepEqual(JSON.parse(file.text), { account: { name: 'Ravi' } });
+  assert.match(file.text, /\n {2}"account"/);
+});
+
+const { sellerDetails, buyerGstin } = await import('../web/js/core/invoice-details.js');
+
+test('invoice: the copy taken at delivery wins; a blank field falls back to today\'s setting; no copy means today\'s settings', () => {
+  const live = { name: 'New Name Pvt Ltd', address: '2 New Road', phone: '040', email: 'n@x.in', gstin: '36NEW', fssai: '999', invoice_note: 'Thanks' };
+  assert.deepEqual(sellerDetails({}, live), live);
+  const delivered = { invoice_snapshot: { seller: { name: 'Old Name', address: '1 Old Road', phone: '', email: '', gstin: '36OLD', fssai: '', invoice_note: '' }, buyer: { gstin: '36BUYEROLD' } } };
+  assert.deepEqual(sellerDetails(delivered, live), { name: 'Old Name', address: '1 Old Road', phone: '040', email: 'n@x.in', gstin: '36OLD', fssai: '999', invoice_note: 'Thanks' });
+  assert.equal(buyerGstin(delivered, '36BUYERNEW'), '36BUYEROLD');
+  assert.equal(buyerGstin({ invoice_snapshot: { buyer: { gstin: ' ' } } }, undefined, '', '36STAFFLOOKUP'), '36STAFFLOOKUP');
+  assert.equal(buyerGstin({}, null, undefined), '');
+});
+
+const errorsModule = await import('../web/js/core/errors.js');
+
+test('error reporter: sends each fault once, at most five a page, never extension noise, and no query string', () => {
+  const fake = createFake({ rpc: { log_client_error: () => null } });
+  useFake(fake);
+  errorsModule.resetErrorReporting();
+  assert.equal(errorsModule.report('error', 'x is not defined', 'https://site.test/js/pages/a.js:10:2'), true);
+  assert.equal(errorsModule.report('error', 'x is not defined', 'https://site.test/js/pages/a.js:10:2'), false, 'the same fault is not sent twice');
+  assert.equal(errorsModule.report('error', 'Script error.', null), false);
+  assert.equal(errorsModule.report('error', 'boom', 'chrome-extension://abc/content.js:1:1'), false);
+  assert.equal(errorsModule.report('error', '   ', null), false);
+  for (let i = 0; i < 10; i += 1) errorsModule.report('rejection', `fault ${i}`, null);
+  const sent = fake.calls.filter((c) => c.name === 'log_client_error');
+  assert.equal(sent.length, 5);
+  assert.deepEqual(Object.keys(sent[0].args).sort(), ['p_kind', 'p_message', 'p_page', 'p_source']);
+  assert.equal(errorsModule.pageLabel({ pathname: '/admin/index.html', hash: '#orders?secret=1', search: '?token=abc' }), '/admin/index.html#orders');
+  assert.ok(errorsModule.ignorable('ResizeObserver loop limit exceeded', null));
+  useFake(createFake());
+});
+
+test('error reporter: listens for script errors, unhandled rejections and policy violations', () => {
+  const fake = createFake({ rpc: { log_client_error: () => null } });
+  useFake(fake);
+  errorsModule.resetErrorReporting();
+  const heard = {};
+  const target = { addEventListener: (t, h) => { heard[t] = h; }, document: { addEventListener: (t, h) => { heard[t] = h; } } };
+  errorsModule.startErrorReporting(target);
+  errorsModule.startErrorReporting(target);                      // a second call must not double up
+  heard.error({ message: 'boom', filename: 'https://site.test/js/a.js', lineno: 3, colno: 9 });
+  heard.error({});                                               // an image that failed to load: not a fault in the app
+  heard.unhandledrejection({ reason: new Error('could not save') });
+  heard.securitypolicyviolation({ effectiveDirective: 'script-src-elem', blockedURI: 'https://evil.test/x.js', sourceFile: 'https://site.test/admin/index.html', lineNumber: 1 });
+  const sent = fake.calls.filter((c) => c.name === 'log_client_error').map((c) => `${c.args.p_kind}: ${c.args.p_message}`);
+  assert.deepEqual(sent, ['error: boom', 'rejection: could not save', 'csp: Blocked script-src-elem: https://evil.test/x.js']);
+  useFake(createFake());
+});
+
+const authModule = await import('../web/js/core/auth.js');
+
+test('sign-in: a locked address is told to wait and the password is never sent; attempts are recorded', async () => {
+  let gate = { allowed: false, wait_seconds: 240 };
+  const fake = createFake({ rpc: { login_gate: () => gate, record_login_attempt: () => null } });
+  useFake(fake);
+  await assert.rejects(() => authModule.signIn('ok@example.com', 'pw', 'admin'), /Try again in 4 minutes/);
+  assert.equal(fake.state.session, null, 'no sign-in was attempted');
+  gate = { allowed: true, wait_seconds: 0 };
+  await assert.rejects(() => authModule.signIn(' bad@example.com ', 'pw', 'restaurant'), /Invalid login credentials/);
+  await assert.rejects(() => authModule.signIn('unconfirmed@example.com', 'pw', 'restaurant'), /Email not confirmed/);
+  await authModule.signIn('ok@example.com', 'pw', 'admin');
+  const recorded = fake.calls.filter((c) => c.name === 'record_login_attempt').map((c) => `${c.args.p_email}/${c.args.p_succeeded}/${c.args.p_app}`);
+  assert.deepEqual(recorded, ['bad@example.com/false/restaurant', 'ok@example.com/true/admin'], 'an unconfirmed email is not a wrong password');
+  assert.equal(authModule.waitMessage(30), 'Too many wrong passwords. Try again in 1 minute, or use "Forgot password".');
+  useFake(createFake());
+});
+
+test('sign-in: if the gate cannot be asked, sign-in still works', async () => {
+  const fake = createFake();                                     // no login_gate, no record_login_attempt: an older database
+  useFake(fake);
+  const session = await authModule.signIn('ok@example.com', 'pw', 'admin');
+  assert.equal(session.user.email, 'ok@example.com');
+  assert.deepEqual(await authModule.loginGate('x@y.z'), { allowed: true, wait_seconds: 0 });
+  useFake(createFake());
+});
+
+const { hourLabel } = await import('../web/js/pages/admin/security.js');
+const { TABLE_LABELS } = await import('../web/js/pages/admin/audit.js');
+
+test('hourLabel reads like a clock; every logged table has a plain name', () => {
+  assert.deepEqual([0, 6, 12, 13, 23, 24].map(hourLabel), ['12 midnight', '6 am', '12 noon', '1 pm', '11 pm', '12 midnight (end of day)']);
+  for (const name of ['order_items', 'team_roles', 'driver_cash', 'two_step', 'auth.users', 'sessions', 'alerts', 'privacy', 'payments', 'outlets']) {
+    assert.ok(TABLE_LABELS[name], `no label for ${name}`);
+  }
+});
+
+test('an older database (before migration 034) still takes and edits orders: the new argument is dropped and the call repeated', async () => {
+  const seen = [];
+  const older = (name) => async (fn, args) => {
+    seen.push([fn, Object.keys(args).filter((k) => k === 'p_idempotency_key' || k === 'p_expected_updated_at')]);
+    if ('p_idempotency_key' in args || 'p_expected_updated_at' in args) {
+      return { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}(...) in the schema cache` } };
+    }
+    return { data: { id: 'o1', order_number: 'ORD-1' }, error: null };
+  };
+  const fake = createFake();
+  fake.client.rpc = older('place_order');
+  useFake(fake);
+  assert.equal((await apiModule.placeOrder([{ product_id: 'p1', quantity: 1 }], { idempotencyKey: 'key-12345678' })).order_number, 'ORD-1');
+  fake.client.rpc = older('edit_order');
+  assert.equal((await apiModule.editOrder('o1', [], { expectedUpdatedAt: '2026-12-23T01:02:03.456789+00:00' })).order_number, 'ORD-1');
+  assert.deepEqual(seen, [['place_order', ['p_idempotency_key']], ['place_order', []], ['edit_order', ['p_expected_updated_at']], ['edit_order', []]]);
+  // Any other refusal (credit limit, cut-off passed…) is NOT retried: it is a real answer.
+  fake.client.rpc = async () => ({ data: null, error: { code: 'P0001', message: 'Credit limit reached' } });
+  await assert.rejects(() => apiModule.placeOrder([], { idempotencyKey: 'key-12345678' }), /Credit limit reached/);
+  useFake(createFake());
+});
