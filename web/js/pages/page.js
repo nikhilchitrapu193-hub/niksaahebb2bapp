@@ -25,14 +25,21 @@ export async function fillFooter() {
   const pagesEl = $('#footer-pages');
   if (pagesEl && linked.length) mount(pagesEl, html`<h4>Company</h4>${linked.map((p) => html`<a href="page.html?slug=${p.slug}">${p.title}</a>`)}`);
   const contactEl = $('#footer-contact');
+  const hasContact = Boolean(ch && (ch.phone || ch.email || ch.whatsapp));
+  // The grievance contact the data-protection rules ask a business to publish (Settings → Security & privacy).
+  const hasGrievance = Boolean(ch && (ch.grievance_name || ch.grievance_email || ch.grievance_phone));
   // Nothing set yet: show nothing at all rather than a heading over an empty gap.
-  if (contactEl && !(ch && (ch.phone || ch.email || ch.whatsapp))) contactEl.hidden = true;
-  if (contactEl && ch && (ch.phone || ch.email || ch.whatsapp)) {
+  if (contactEl && !(hasContact || hasGrievance)) contactEl.hidden = true;
+  if (contactEl && (hasContact || hasGrievance)) {
     contactEl.hidden = false;
-    mount(contactEl, html`<h4>Contact</h4>
+    mount(contactEl, html`${hasContact ? html`<h4>Contact</h4>
       ${ch.phone ? html`<a href="${telHref(ch.phone) ?? '#'}">${ch.phone}</a>` : ''}
       ${ch.whatsapp ? html`<a href="${whatsappHref(ch.whatsapp)}" target="_blank" rel="noopener">WhatsApp us</a>` : ''}
-      ${ch.email ? html`<a href="mailto:${ch.email}">${ch.email}</a>` : ''}`);
+      ${ch.email ? html`<a href="mailto:${ch.email}">${ch.email}</a>` : ''}` : ''}
+      ${hasGrievance ? html`<h4 id="footer-grievance">Grievance officer</h4>
+      ${ch.grievance_name ? html`<span>${ch.grievance_name}</span>` : ''}
+      ${ch.grievance_email ? html`<a href="mailto:${ch.grievance_email}">${ch.grievance_email}</a>` : ''}
+      ${ch.grievance_phone ? html`<a href="${telHref(ch.grievance_phone) ?? '#'}">${ch.grievance_phone}</a>` : ''}` : ''}`);
   }
   const companyEl = $('#footer-company');
   if (companyEl && ch) mount(companyEl, html`${ch.name ?? ''}${ch.address ? html`<br>${ch.address}` : ''}${ch.fssai ? html`<br>FSSAI Lic. No. ${ch.fssai}` : ''}${ch.gstin ? html` · GSTIN ${ch.gstin}` : ''}`);

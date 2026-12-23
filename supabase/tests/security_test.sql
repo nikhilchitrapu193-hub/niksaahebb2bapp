@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 328
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 382
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -46,6 +46,8 @@ declare
   v_mgr uuid := gen_random_uuid(); v_appr uuid := gen_random_uuid(); v_out2 uuid; v_oi jsonb; v_oj jsonb;
   -- Migration 021 (ordering +)
   v_coupon uuid; v_so uuid; v_quote jsonb; v_ok jsonb; v_ol jsonb;
+  -- Migrations 033-035 (monitoring, order safeguards, privacy tools)
+  v_ts timestamptz; v_key text; v_sess uuid := gen_random_uuid(); v_sess2 uuid := gen_random_uuid(); v_sess3 uuid := gen_random_uuid(); v_hr int; v_om jsonb; v_on jsonb;
 begin
   select id into v_city from public.cities where name = 'Visakhapatnam';
   select id into v_wh from public.warehouses where city_id = v_city and is_default;
@@ -2422,6 +2424,78 @@ begin
     then 'PASS T73g with test mode off the reset is disabled, so it cannot wipe real data'
     else 'FAIL T73g ' || v_txt end);
 
+  -- ── T78 · the arithmetic (F1) ─────────────────────────────────────────────
+  -- Money that does not add up is a fault a customer finds before you do. Checked
+  -- here, before T74 deliberately edits a line behind the functions' backs.
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  select count(*), count(*) filter (where
+           abs(o.total_amount - (o.subtotal + o.tax_amount + o.delivery_fee - o.discount_amount)) > 0.005
+        or abs(o.subtotal   - (select coalesce(sum(i.line_total), 0) from public.order_items i where i.order_id = o.id)) > 0.005
+        or abs(o.tax_amount - (select coalesce(sum(i.tax_amount), 0) from public.order_items i where i.order_id = o.id)) > 0.005)
+    into v_n, v_num from public.orders o;
+  v_res := v_res || jsonb_build_array(case when v_n >= 20 and v_num = 0
+    then 'PASS T78a all ' || v_n || ' orders placed in this run add up: lines = subtotal, line tax = tax, subtotal + tax + delivery - discount = total'
+    else 'FAIL T78a ' || v_num || ' of ' || v_n || ' orders do not add up' end);
+
+  -- A worked example with awkward numbers, checked against a hand calculation.
+  -- Test Kitchen A is on a 5% price list by this point and a Rs 99 delivery
+  -- charge is in force (both set up by earlier tests), so:
+  --   7.5 kg x 31.66 (33.33 less 5% = 31.6635)  = 237.45   GST  5% = 11.8725 -> 11.87
+  --   3      x 189.99 (199.99 less 5%)          = 569.97   GST 18% = 102.5946 -> 102.59
+  --   11     x 43.18 (45.45 less 5% = 43.1775)  = 474.98   GST 12% = 56.9976 -> 57.00
+  --   subtotal 1282.40 · tax 171.46 · delivery 99.00 · total 1552.86
+  insert into public.products (sku, name, category_id, price, unit, min_order_qty, in_stock, is_active, gst_rate)
+  select x.sku, x.name, (select category_id from public.products where id = v_p1), x.price, 'kg', 0.5, true, true, x.gst
+  from (values ('T78-A', 'Worked example A', 33.33, 5), ('T78-B', 'Worked example B', 199.99, 18), ('T78-C', 'Worked example C', 45.45, 12)) x(sku, name, price, gst);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  perform public.receive_stock((select jsonb_agg(jsonb_build_object('product_id', id, 'quantity', 50, 'unit_cost', 10)) from public.products where sku like 'T78-%'), null, 'T78 worked example', v_wh);
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    v_json := public.place_order(jsonb_build_array(
+      jsonb_build_object('product_id', (select id from public.products where sku = 'T78-A'), 'quantity', 7.5),
+      jsonb_build_object('product_id', (select id from public.products where sku = 'T78-B'), 'quantity', 3),
+      jsonb_build_object('product_id', (select id from public.products where sku = 'T78-C'), 'quantity', 11)));
+    v_txt := null;
+  exception when others then v_json := null; v_txt := sqlerrm;
+  end;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  select o.subtotal || ' / ' || o.tax_amount || ' / ' || o.delivery_fee || ' / ' || o.total_amount || ' / '
+         || (select string_agg(i.line_total || ':' || i.tax_amount, ',' order by i.product_name) from public.order_items i where i.order_id = o.id)
+    into v_txt from public.orders o where o.id = (v_json ->> 'id')::uuid;
+  v_res := v_res || jsonb_build_array(case when v_txt = '1282.40 / 171.46 / 99.00 / 1552.86 / 237.45:11.87,569.97:102.59,474.98:57.00'
+    then 'PASS T78b a worked GST example comes out to the paisa: 1282.40 + 171.46 tax + 99.00 delivery = 1552.86'
+    else 'FAIL T78b worked example gave ' || coalesce(v_txt, 'no order') end);
+
+  -- And the rule behind it, on every line of every order: amount = price x quantity
+  -- rounded to the paisa, tax = that amount x the GST rate rounded to the paisa.
+  select count(*), count(*) filter (where abs(i.line_total - round(i.unit_price * i.quantity, 2)) > 0.005
+                                       or abs(i.tax_amount - round(i.line_total * i.gst_rate / 100, 2)) > 0.005)
+    into v_n, v_num from public.order_items i;
+  v_res := v_res || jsonb_build_array(case when v_n >= 25 and v_num = 0
+    then 'PASS T78e all ' || v_n || ' order lines follow the rounding rule: amount = price x quantity, tax = amount x rate, each to the paisa'
+    else 'FAIL T78e ' || v_num || ' of ' || v_n || ' order lines break the rounding rule' end);
+
+  -- Stock can never be negative, whoever writes it (F2). T12k covers the function; this is the table itself.
+  begin
+    update public.products set stock_qty = -1 where id = v_p1;
+    v_txt := 'accepted';
+  exception when check_violation then v_txt := 'refused';
+  end;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'refused'
+    then 'PASS T78c the products table itself refuses a negative stock figure' else 'FAIL T78c negative stock was written to products' end);
+  begin
+    update public.warehouse_stock set qty = -1 where product_id = v_p1;
+    v_txt := 'accepted';
+  exception when check_violation then v_txt := 'refused';
+  end;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'refused'
+    then 'PASS T78d the warehouse stock table itself refuses a negative figure' else 'FAIL T78d negative stock was written to warehouse_stock' end);
+
   -- ── T74 · the change log (032) ────────────────────────────────────────────
   -- The log is the only account of what happened, so it must cover the lines
   -- inside an order, keep who did it, never carry a delivery code, and never be
@@ -2475,6 +2549,513 @@ begin
                           and g.tgname like 'audit_%')) = 0
     then 'PASS T74f every table that was missing a change log now has one'
     else 'FAIL T74f a table is still without its log trigger' end);
+
+  -- ── T75 · sign-in history, lockout, app errors, alerts, sessions (033) ─────
+  -- What is checked: a stranger cannot lock the owner out, cannot fake a
+  -- success, cannot read the history; alerts appear for the things worth a
+  -- look; a session can be ended by its owner or a super admin and nobody else.
+  reset role;
+  perform set_config('request.jwt.claims', '{}', true);
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.7","x-forwarded-for":"198.51.100.1, 203.0.113.7"}', true);
+  set local role anon;
+  v_json := public.login_gate('admin@test.local');
+  for v_n in 1..5 loop perform public.record_login_attempt('Admin@Test.local ', false, 'admin'); end loop;
+  v_om := public.login_gate('admin@test.local');
+  perform public.record_login_attempt('admin@test.local', true, 'admin');   -- a visitor claiming a success
+  v_on := public.login_gate('admin@test.local');
+  reset role;
+  v_res := v_res || jsonb_build_array(case when (v_json ->> 'allowed')::boolean and not (v_om ->> 'allowed')::boolean and (v_om ->> 'wait_seconds')::int between 1 and 60
+    then 'PASS T75a five wrong passwords from one address make that address wait (' || (v_om ->> 'wait_seconds') || 's)'
+    else 'FAIL T75a gate before ' || v_json::text || ' after ' || v_om::text end);
+  v_res := v_res || jsonb_build_array(case when not (v_on ->> 'allowed')::boolean
+      and not exists (select 1 from public.login_attempts where succeeded)
+    then 'PASS T75b a visitor cannot record a "successful" sign-in to clear the wait'
+    else 'FAIL T75b a faked success was accepted' end);
+  v_res := v_res || jsonb_build_array(case when (select count(*) from public.login_attempts where ip = '203.0.113.7' and email = 'admin@test.local' and not succeeded) = 5
+    then 'PASS T75c the address comes from the header Cloudflare sets, not the one a caller can forge'
+    else 'FAIL T75c attempts were not recorded against the Cloudflare address' end);
+
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.99"}', true);
+  set local role anon;
+  v_json := public.login_gate('admin@test.local');
+  reset role;
+  perform set_config('request.headers', '', true);
+  set local role anon;
+  v_om := public.login_gate('admin@test.local');
+  reset role;
+  v_res := v_res || jsonb_build_array(case when (v_json ->> 'allowed')::boolean and (v_om ->> 'allowed')::boolean
+    then 'PASS T75d the owner, on another address (or none known), is not locked out by the stranger''s failures'
+    else 'FAIL T75d the lock spread beyond the address that failed' end);
+
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.7"}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.record_login_attempt('ra@test.local', true, 'admin');      -- signed in as admin, claiming someone else's success
+  perform public.record_login_attempt('admin@test.local', true, 'admin');   -- the real one
+  reset role;
+  perform set_config('request.jwt.claims', '{}', true);
+  set local role anon;
+  v_json := public.login_gate('admin@test.local');
+  perform public.record_login_attempt('nobody-here@test.local', false, 'restaurant');
+  reset role;
+  v_res := v_res || jsonb_build_array(case when (v_json ->> 'allowed')::boolean
+      and (select count(*) from public.login_attempts where succeeded) = 1
+      and (select count(*) from public.login_attempts where succeeded and user_id = v_admin) = 1
+    then 'PASS T75e a real sign-in is recorded only for the account that made it, and clears the wait'
+    else 'FAIL T75e success recording is wrong' end);
+  v_res := v_res || jsonb_build_array(case when exists (select 1 from public.login_attempts where email is null and user_id is null and length(email_hash) = 64 and app = 'restaurant')
+      and not exists (select 1 from public.login_attempts where email = 'nobody-here@test.local')
+    then 'PASS T75f a mistyped address is counted but not stored'
+    else 'FAIL T75f an address with no account was stored' end);
+
+  set local role anon;
+  begin
+    perform 1 from public.login_attempts limit 1;
+    v_txt := 'readable';
+  exception when insufficient_privilege then v_txt := 'blocked';
+  end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select count(*) into v_n from public.login_attempts;
+  select count(*) into v_num from public.client_errors;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'blocked' and v_n = 0 and (select count(*) from public.login_attempts) >= 7
+    then 'PASS T75g sign-in history is closed to visitors and customers, open to staff who may see the audit log'
+    else 'FAIL T75g login_attempts visibility: anon ' || v_txt || ', customer sees ' || v_n end);
+  reset role;
+
+  -- App errors: stored, trimmed, capped.
+  perform set_config('request.jwt.claims', '{}', true);
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.30","user-agent":"TestBrowser/1.0"}', true);
+  set local role anon;
+  perform public.log_client_error('weird', repeat('x', 900), 'https://example.test/app.js:1:1', '/login.html');
+  perform public.log_client_error('csp', '   ', null, null);
+  for v_n in 1..30 loop perform public.log_client_error('error', 'boom ' || v_n, null, '/'); end loop;
+  reset role;
+  select count(*), max(length(message)), min(kind) into v_n, v_num, v_txt from public.client_errors where ip = '203.0.113.30';
+  v_res := v_res || jsonb_build_array(case when v_n = 20 and v_num = 500 and v_txt = 'error'
+      and exists (select 1 from public.client_errors where user_agent = 'TestBrowser/1.0')
+    then 'PASS T75h browser errors are recorded, trimmed to 500 characters and capped at 20 an hour per address'
+    else 'FAIL T75h client_errors: ' || v_n || ' rows, longest ' || v_num || ', kind ' || v_txt end);
+  set local role anon;
+  begin
+    insert into public.client_errors (message) values ('direct');
+    v_txt := 'written';
+  exception when insufficient_privilege then v_txt := 'blocked';
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'blocked'
+    then 'PASS T75i nobody can write to the error table except through the capped function' else 'FAIL T75i direct insert into client_errors was allowed' end);
+
+  -- Alerts.
+  perform set_config('request.headers', '', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.security_alerts();
+    v_txt := 'allowed';
+  exception when insufficient_privilege then v_txt := 'blocked';
+  end;
+  begin
+    perform public.dismiss_alert('anything');
+    v_txt := v_txt || '/dismissed';
+  exception when insufficient_privilege then v_txt := v_txt || '/blocked';
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'blocked/blocked'
+    then 'PASS T75j a customer can neither read nor dismiss security alerts' else 'FAIL T75j customer and alerts: ' || v_txt end);
+
+  -- Things that should each raise one: a deep price cut, a permission change, a
+  -- sensitive change outside working hours, and a password accepted with no code.
+  v_hr := extract(hour from now() at time zone 'Asia/Kolkata')::int;
+  perform set_config('request.jwt.claims', '', true);
+  update public.company_settings set work_start_hour = case when v_hr >= 12 then 0 else 13 end,
+                                     work_end_hour   = case when v_hr >= 12 then 12 else 24 end where id;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  select price into v_num from public.products where id = v_p2;
+  update public.products set price = round(v_num * 0.5, 2) where id = v_p2;
+  update public.products set price = v_num where id = v_p2;
+  update public.company_settings set invoice_note = invoice_note || ' ' where id;
+  insert into public.role_permissions (team_role, module, action) values ('picker', 'audit', 'export') on conflict do nothing;
+  delete from public.role_permissions where team_role = 'picker' and module = 'audit' and action = 'export';
+  insert into auth.mfa_factors (user_id, status) values (v_admin, 'verified');
+  insert into auth.sessions (id, user_id, aal, created_at, user_agent, ip) values
+    (v_sess,  v_admin, 'aal1', now() - interval '25 minutes', 'Test/1 (stranger)', '203.0.113.7'),
+    (v_sess2, v_ra,    'aal1', now() - interval '3 hours',   'Test/1 (phone)',    '203.0.113.50'),
+    (v_sess3, v_ra,    'aal1', now() - interval '1 hour',    'Test/1 (laptop)',   '203.0.113.51');
+  set local role authenticated;
+  v_json := public.security_alerts();
+  reset role;
+  select string_agg(distinct split_part(e ->> 'key', ':', 1), ',' order by split_part(e ->> 'key', ':', 1)) into v_txt from jsonb_array_elements(v_json) e;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%halfsignin%' and v_txt like '%hours%' and v_txt like '%perm%' and v_txt like '%price%' and v_txt like '%signin%' and v_txt like '%errors%'
+    then 'PASS T75k alerts raised for: repeated failed sign-ins, a password accepted without its code, a permission change, a deep price cut, out-of-hours changes, app errors'
+    else 'FAIL T75k alert kinds raised: ' || coalesce(v_txt, 'none') end);
+  v_res := v_res || jsonb_build_array(case when v_txt not like '%guard%'
+    then 'PASS T75l no safeguard is reported missing'
+    else 'FAIL T75l a safeguard alert fired: ' || (select string_agg(e ->> 'key', ', ') from jsonb_array_elements(v_json) e where e ->> 'key' like 'guard:%') end);
+  v_res := v_res || jsonb_build_array(case when not exists (select 1 from jsonb_array_elements(v_json) e where e ->> 'key' = 'no2fa:' || v_admin)
+    then 'PASS T75m a super admin with an authenticator is not flagged as password-only' else 'FAIL T75m no2fa alert despite a verified factor' end);
+
+  delete from auth.mfa_factors where user_id = v_admin;
+  perform set_config('request.jwt.claims', '', true);
+  update public.company_settings set work_start_hour = 6, work_end_hour = 23 where id;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_json := public.security_alerts();
+  select e ->> 'key' into v_key from jsonb_array_elements(v_json) e where e ->> 'key' like 'signin:%' limit 1;
+  perform public.dismiss_alert(v_key);
+  v_om := public.security_alerts();
+  reset role;
+  v_res := v_res || jsonb_build_array(case when exists (select 1 from jsonb_array_elements(v_json) e where e ->> 'key' = 'no2fa:' || v_admin)
+      and v_key is not null and not exists (select 1 from jsonb_array_elements(v_om) e where e ->> 'key' = v_key)
+      and exists (select 1 from public.audit_log where table_name = 'alerts' and row_id = v_key and changed_by = v_admin and changed_by_name is not null)
+    then 'PASS T75n a super admin can dismiss an alert; it stays dismissed and the dismissal is logged with their name'
+    else 'FAIL T75n dismissing ' || coalesce(v_key, 'no key') end);
+
+  -- Sessions.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated', 'session_id', v_sess3)::text, true);
+  set local role authenticated;
+  select count(*), count(*) filter (where is_current), count(*) filter (where user_id <> v_ra) into v_n, v_num, v_hr from public.active_sessions();
+  begin
+    perform public.end_session(v_sess);
+    v_txt := 'ended';
+  exception when insufficient_privilege then v_txt := 'blocked';
+  end;
+  perform public.end_session(v_sess2);
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_n = 2 and v_num = 1 and v_hr = 0
+    then 'PASS T75o a person sees their own signed-in devices, with this one marked, and nobody else''s'
+    else 'FAIL T75o active_sessions for a customer: ' || v_n || ' rows, ' || v_num || ' current, ' || v_hr || ' foreign' end);
+  v_res := v_res || jsonb_build_array(case when v_txt = 'blocked' and exists (select 1 from auth.sessions where id = v_sess)
+      and not exists (select 1 from auth.sessions where id = v_sess2)
+      and exists (select 1 from public.audit_log where table_name = 'sessions' and changes ->> 'session' = v_sess2::text)
+    then 'PASS T75p a person can end their own other session but not somebody else''s; ending is logged'
+    else 'FAIL T75p end_session by a customer: ' || v_txt end);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select count(*) into v_n from public.active_sessions();
+  perform public.end_session(v_sess3);
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_n = 2 and not exists (select 1 from auth.sessions where id = v_sess3)
+    then 'PASS T75q a super admin sees every session and can end any of them'
+    else 'FAIL T75q super admin sessions: saw ' || v_n end);
+  delete from auth.sessions where id = v_sess;
+
+  -- One odd entry in the log must never take the whole alert list down with it.
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.audit_log (table_name, row_id, action, changes) values
+    ('order_items', 'not-a-uuid', 'delete', '{"order_id": "also-not-a-uuid", "quantity": 1}'::jsonb),
+    ('support_tickets', 'x', 'update', '{"order_id": {"old": null, "new": "abc"}, "price": {"old": "n/a", "new": "x"}}'::jsonb),
+    ('products', 'y', 'update', '{"hold_orders": {"new": "maybe"}}'::jsonb);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    v_json := public.security_alerts();
+    v_txt := 'ok';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'ok' and jsonb_array_length(v_json) > 0
+    then 'PASS T75r malformed log entries do not break the alert list'
+    else 'FAIL T75r security_alerts() failed on odd log rows: ' || v_txt end);
+
+  -- ── T76 · one tap one order, no silent overwrite, the invoice as issued (034) ─
+  reset role;
+  perform set_config('request.headers', '', true);
+  select count(*) into v_n from public.orders;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_om := public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 5)), p_idempotency_key => 'tap-0001-aaaa-bbbb');
+  v_on := public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 5)), p_idempotency_key => 'tap-0001-aaaa-bbbb');
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_om ->> 'id' = v_on ->> 'id' and (v_on ->> 'duplicate')::boolean and v_om -> 'duplicate' is null
+      and v_on ->> 'order_number' = v_om ->> 'order_number' and (v_on ->> 'total_amount')::numeric = (v_om ->> 'total_amount')::numeric
+      and (select count(*) from public.orders) = v_n + 1
+    then 'PASS T76a the same "Place order" tap sent twice makes one order; the second reply is the first order'
+    else 'FAIL T76a duplicate submission: ' || coalesce(v_om ->> 'id', '?') || ' vs ' || coalesce(v_on ->> 'id', '?') end);
+
+  -- Another account using the same key must never be handed this order.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_rc, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    v_json := public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 5)), p_idempotency_key => 'tap-0001-aaaa-bbbb');
+    v_txt := v_json ->> 'id';
+  exception when others then v_txt := 'refused';
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt is distinct from (v_om ->> 'id')
+    then 'PASS T76b a submission key belongs to the person who used it: another account never receives that order'
+    else 'FAIL T76b another account was handed the order by reusing its key' end);
+
+  select count(*) into v_n from public.orders;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 5)));
+  perform public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 5)));
+  begin
+    perform public.place_order(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 5)), p_idempotency_key => 'short');
+    v_txt := 'accepted';
+  exception when others then v_txt := 'refused';
+  end;
+  begin
+    perform public.place_order_v8_legacy(jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 5)));
+    v_txt := v_txt || '/legacy callable';
+  exception when insufficient_privilege then v_txt := v_txt || '/legacy closed';
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when (select count(*) from public.orders) = v_n + 2 and v_txt = 'refused/legacy closed'
+    then 'PASS T76c without a key nothing changes (two calls, two orders); a malformed key is refused; the superseded function is closed'
+    else 'FAIL T76c ' || ((select count(*) from public.orders) - v_n) || ' orders, ' || v_txt end);
+
+  -- Editing: the version I was looking at must still be the latest.
+  select updated_at into v_ts from public.orders where id = (v_om ->> 'id')::uuid;
+  set local role authenticated;
+  begin
+    perform public.edit_order((v_om ->> 'id')::uuid, jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 7)), p_expected_updated_at => v_ts - interval '1 second');
+    v_txt := 'overwrote';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  select quantity into v_num from public.order_items where order_id = (v_om ->> 'id')::uuid;
+  v_res := v_res || jsonb_build_array(case when v_txt like '%changed after you opened it%' and v_num = 5
+    then 'PASS T76d an edit based on an out-of-date copy of the order is refused, and nothing is overwritten'
+    else 'FAIL T76d stale edit: ' || v_txt || ' (qty now ' || v_num || ')' end);
+  set local role authenticated;
+  begin
+    perform public.edit_order((v_om ->> 'id')::uuid, jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 6)), p_expected_updated_at => v_ts);
+    perform public.edit_order((v_om ->> 'id')::uuid, jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 8)));
+    v_txt := 'ok';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  select quantity into v_num from public.order_items where order_id = (v_om ->> 'id')::uuid;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'ok' and v_num = 8
+    then 'PASS T76e an edit on the latest version goes through; screens that send no version behave as before'
+    else 'FAIL T76e edit_order: ' || v_txt || ' (qty now ' || v_num || ')' end);
+  -- Someone else's order: the version check must not answer for it.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_rc, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.edit_order((v_om ->> 'id')::uuid, jsonb_build_array(jsonb_build_object('product_id', v_p1, 'quantity', 9)), p_expected_updated_at => v_ts - interval '1 day');
+    v_txt := 'edited';
+  exception when others then v_txt := sqlerrm;
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt <> 'edited' and v_txt not like '%changed after you opened it%'
+    then 'PASS T76f another customer gets the ordinary refusal, not a hint that the order exists'
+    else 'FAIL T76f foreign edit: ' || v_txt end);
+
+  -- The invoice as issued.
+  perform set_config('request.jwt.claims', '', true);
+  update public.company_settings set gstin = '36AAAAA0000A1Z5', address = '1 Old Road' where id;
+  update public.restaurants set gstin = '36BBBBB1111B1Z6' where owner_id = v_ra;
+  select invoice_snapshot is null into v_txt from public.orders where id = (v_om ->> 'id')::uuid;
+  update public.orders set status = 'delivered', assigned_to = v_del where id = (v_om ->> 'id')::uuid;   -- a driver, because cash on delivery is booked to one
+  update public.company_settings set gstin = '36ZZZZZ9999Z1Z9', address = '2 New Road' where id;
+  select invoice_snapshot into v_json from public.orders where id = (v_om ->> 'id')::uuid;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'true'
+      and v_json -> 'seller' ->> 'gstin' = '36AAAAA0000A1Z5' and v_json -> 'seller' ->> 'address' = '1 Old Road'
+      and v_json -> 'buyer' ->> 'gstin' = '36BBBBB1111B1Z6' and v_json ? 'taken_at'
+    then 'PASS T76g on delivery the order keeps the seller''s details and the buyer''s GSTIN as they stood; changing Settings later does not rewrite it'
+    else 'FAIL T76g invoice snapshot: ' || coalesce(v_json::text, 'none') end);
+  update public.company_settings set gstin = '', address = '' where id;
+
+  -- ── T77 · privacy tools (035) ─────────────────────────────────────────────
+  reset role;
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.77"}', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_json := public.consent_status();
+  reset role;
+  v_res := v_res || jsonb_build_array(case when not (v_json ->> 'enabled')::boolean and not (v_json ->> 'required')::boolean and not (v_json ->> 'marketing')::boolean
+    then 'PASS T77a the notice is off until it is switched on: nobody is asked anything, and offers are off by default'
+    else 'FAIL T77a consent_status by default: ' || v_json::text end);
+
+  perform set_config('request.jwt.claims', '', true);
+  update public.company_settings set consent_notice_enabled = true where id;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_json := public.consent_status();
+  begin
+    perform public.record_consent('an-older-version');
+    v_txt := 'accepted';
+  exception when others then v_txt := 'refused';
+  end;
+  perform public.record_consent(v_json ->> 'version');
+  perform public.record_consent(v_json ->> 'version');     -- agreeing twice is one record
+  v_om := public.consent_status();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  update public.company_settings set consent_version = '2' where id;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_on := public.consent_status();
+  reset role;
+  v_res := v_res || jsonb_build_array(case when (v_json ->> 'required')::boolean and v_txt = 'refused'
+      and not (v_om ->> 'required')::boolean and (v_om ->> 'accepted')::boolean
+      and (select count(*) from public.consents where user_id = v_ra and kind = 'notice' and granted and version = '1' and ip = '203.0.113.77') = 1
+      and (v_on ->> 'required')::boolean
+    then 'PASS T77b once on, each account is asked once; agreement is recorded with its version, time and address; a new version asks again'
+    else 'FAIL T77b consent flow: before ' || v_json::text || ' stale ' || v_txt || ' after ' || v_om::text || ' new version ' || v_on::text end);
+  perform set_config('request.jwt.claims', '', true);
+  update public.company_settings set consent_notice_enabled = false, consent_version = '1' where id;
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.set_marketing_consent(true);
+  v_json := public.consent_status();
+  perform public.set_marketing_consent(false);
+  v_om := public.consent_status();
+  begin
+    insert into public.consents (user_id, kind, granted) values (v_ra, 'marketing', true);
+    v_txt := 'written';
+  exception when insufficient_privilege then v_txt := 'blocked';
+  end;
+  select count(*) into v_n from public.consents;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_rc, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select count(*) into v_num from public.consents;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when (v_json ->> 'marketing')::boolean and not (v_om ->> 'marketing')::boolean
+      and (select count(*) from public.consents where user_id = v_ra and kind = 'marketing') = 2
+      and v_txt = 'blocked' and v_n = 3 and v_num = 0
+    then 'PASS T77c offers are a separate yes that can be withdrawn; every change is kept; a person sees only their own record and cannot write it directly'
+    else 'FAIL T77c marketing consent: on ' || v_json::text || ' off ' || v_om::text || ' direct ' || v_txt || ' own ' || v_n || ' other ' || v_num end);
+
+  -- My data.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_json := public.my_data_export();
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_json -> 'account' ->> 'email' = 'ra@test.local' and v_json -> 'business' ->> 'name' = 'Test Kitchen A'
+      and jsonb_array_length(v_json -> 'orders') >= 3 and jsonb_array_length(v_json -> 'consents') = 3
+      and jsonb_array_length(v_json -> 'orders' -> 0 -> 'items') >= 1
+      and not exists (select 1 from jsonb_array_elements(v_json -> 'orders') e
+                      where e ->> 'order_number' not in (select o.order_number from public.orders o join public.restaurants r on r.id = o.restaurant_id where r.owner_id = v_ra))
+      and v_json::text not like '%Test Kitchen B%' and v_json::text not like '%Trip Kitchen%' and v_json::text not like '%rb@test.local%'
+      and exists (select 1 from public.audit_log where table_name = 'privacy' and changed_by = v_ra and changes ->> 'event' = 'exported')
+    then 'PASS T77d "my data" holds the person''s own account, business, orders and consents - and nothing of anyone else''s; the download is logged'
+    else 'FAIL T77d my_data_export: ' || left(coalesce(v_json::text, 'null'), 300) end);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_json := public.my_data_export();
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_json -> 'account' ->> 'email' = 'del@test.local' and not v_json ? 'orders' and not v_json ? 'business'
+    then 'PASS T77e a driver''s copy is their own account only, not the orders they carried'
+    else 'FAIL T77e driver export: ' || left(v_json::text, 200) end);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.request_data_action('correction', '  ');
+    v_txt := 'accepted';
+  exception when others then v_txt := 'refused';
+  end;
+  begin
+    perform public.request_data_action('everything', 'x');
+    v_txt := v_txt || '/accepted';
+  exception when others then v_txt := v_txt || '/refused';
+  end;
+  v_json := public.request_data_action('deletion');
+  v_om := public.request_data_action('correction', 'My phone number is wrong');
+  perform public.request_data_action('deletion', 'third');
+  begin
+    perform public.request_data_action('deletion', 'fourth');
+    v_txt := v_txt || '/fourth accepted';
+  exception when others then v_txt := v_txt || '/fourth refused';
+  end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_on := public.security_alerts();
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'refused/refused/fourth refused' and v_json ->> 'ticket_number' is not null
+      and exists (select 1 from public.support_tickets t where t.ticket_number = v_json ->> 'ticket_number' and t.subject = 'Privacy request: delete my data' and t.priority = 'high')
+      and exists (select 1 from public.support_tickets t where t.ticket_number = v_om ->> 'ticket_number' and t.subject = 'Privacy request: correct my data')
+      and (select count(*) from public.audit_log where table_name = 'privacy' and changed_by = v_ra and changes ->> 'event' in ('deletion_requested', 'correction_requested')) = 3
+      and (select count(*) from jsonb_array_elements(v_on) e where e ->> 'key' like 'privacy:%') = 3
+    then 'PASS T77f a deletion or correction request opens a ticket, is logged, and shows as an alert; nothing is deleted by it; more than three a day are refused'
+    else 'FAIL T77f request_data_action: ' || v_txt || ' ' || coalesce(v_json::text, '') end);
+
+  -- The grievance contact travels with the public footer details, blank until filled in.
+  perform set_config('request.jwt.claims', '{}', true);
+  set local role anon;
+  v_json := public.support_channels();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  update public.company_settings set grievance_name = 'A. Officer', grievance_email = 'grievance@test.local' where id;
+  perform set_config('request.jwt.claims', '{}', true);
+  set local role anon;
+  v_om := public.support_channels();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  update public.company_settings set grievance_name = '', grievance_email = '' where id;
+  v_res := v_res || jsonb_build_array(case when v_json ->> 'grievance_email' = '' and v_json ? 'phone' and v_om ->> 'grievance_email' = 'grievance@test.local' and v_om ->> 'grievance_name' = 'A. Officer'
+    then 'PASS T77g the grievance contact is published with the support details once it is filled in, and is blank (so hidden) until then'
+    else 'FAIL T77g support_channels: ' || v_om::text end);
+
+  -- Housekeeping deletes only what has no reason to be kept.
+  insert into public.rate_limit_hits (bucket, who, hit_at) values ('old', 'x', now() - interval '2 days'), ('new', 'x', now());
+  insert into public.login_attempts (email_hash, succeeded, created_at) values
+    (repeat('a', 64), false, now() - interval '410 days'), (repeat('b', 64), false, now() - interval '200 days');
+  insert into public.client_errors (message, created_at) values ('old fault', now() - interval '410 days'), ('last summer''s fault', now() - interval '200 days');
+  insert into public.order_submissions (placed_by, idempotency_key, order_id, created_at)
+  select v_ra, 'old-key-0001', id, now() - interval '8 days' from public.orders limit 1;
+  select count(*) into v_n from public.consents;
+  select count(*) into v_num from public.audit_log;
+  perform public.tidy_housekeeping();
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform public.tidy_housekeeping();
+    v_txt := 'callable';
+  exception when insufficient_privilege then v_txt := 'closed';
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when not exists (select 1 from public.rate_limit_hits where bucket = 'old')
+      and exists (select 1 from public.rate_limit_hits where bucket = 'new')
+      and not exists (select 1 from public.login_attempts where email_hash = repeat('a', 64))
+      and exists (select 1 from public.login_attempts where email_hash = repeat('b', 64))
+      and exists (select 1 from public.login_attempts where email = 'admin@test.local')
+      and not exists (select 1 from public.client_errors where message = 'old fault')
+      and exists (select 1 from public.client_errors where message = 'last summer''s fault')
+      and not exists (select 1 from public.order_submissions where idempotency_key = 'old-key-0001')
+      and exists (select 1 from public.order_submissions where idempotency_key = 'tap-0001-aaaa-bbbb')
+      and (select count(*) from public.consents) = v_n and (select count(*) from public.audit_log) = v_num
+      and v_txt = 'closed'
+    then 'PASS T77h housekeeping removes expired counters and keys, and sign-in history and error reports only once they are over a year old; consents and the change log are never touched'
+    else 'FAIL T77h tidy_housekeeping (' || v_txt || ')' end);
+
+  -- ── T81 · the safeguards check themselves (F5) ────────────────────────────
+  -- The rule that keeps the rest true: a table added without row security, a
+  -- policy and a change log - or a function a visitor can call - is reported.
+  select count(*), string_agg(g.check_name || ':' || g.object, ', ') into v_n, v_txt from public.security_guard() g;
+  v_res := v_res || jsonb_build_array(case when v_n = 0
+    then 'PASS T81a every table has row security, a policy and a change log (or a written exception); no function is open that should not be'
+    else 'FAIL T81a safeguards missing: ' || v_txt end);
+  create table public.zz_guard_probe (id int primary key, note text);
+  create function public.zz_guard_probe_fn() returns int language sql security definer as 'select 1';
+  grant select on public.zz_guard_probe to anon;
+  select string_agg(g.check_name, ',' order by g.check_name) into v_txt from public.security_guard() g where g.object like 'zz_guard_probe%';
+  drop function public.zz_guard_probe_fn();
+  drop table public.zz_guard_probe;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'function_search_path,no_change_log,row_security_off,stray_privilege,visitor_can_call,visitor_can_read,visitor_can_write'
+    then 'PASS T81b a careless new table and function are caught seven ways: no row security, no change log, readable and writable by visitors, stray privileges, callable by visitors, unsafe search path'
+    else 'FAIL T81b the guard reported only: ' || coalesce(v_txt, 'nothing') end);
+  set local role authenticated;
+  begin
+    perform public.security_guard();
+    v_txt := 'callable';
+  exception when insufficient_privilege then v_txt := 'closed';
+  end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = 'closed'
+    then 'PASS T81c the list of safeguards is not itself readable by signed-in users' else 'FAIL T81c security_guard is callable by any signed-in user' end);
 
   -- Last, because it empties the transactional tables.
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);

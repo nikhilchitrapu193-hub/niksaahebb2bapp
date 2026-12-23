@@ -95,6 +95,19 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
     lists reviewed guides your change made stale. After applying a migration or deploying an Edge Function, refresh
     `appatlas/live-state.json` (`supabase/tests/appatlas_snapshot.sql`). AppAtlas never calls AI; drafts are labelled.
 
+23. **The browser enforces a security policy** (`web/_headers`, ADR 0031). No inline `<script>`, no `onclick=` or
+    any other `on…=` attribute in HTML or in templates, no `javascript:` links, no `eval` / `new Function`; nothing
+    loads from another host. Wire events with `on(container, …)` and `data-*` attributes. A new outside host is
+    added to the policy on purpose, never `'unsafe-inline'` / `'unsafe-eval'` in `script-src`. `npm test` refuses
+    all of these; `npm start` sends the same policy, so a blocked screen shows locally first.
+24. **A new table needs row security, a policy and a change-log trigger** — or its name in one of the lists at the
+    top of `security_guard()` (migration 033), added in the same migration with the reason. A new function ends with
+    `revoke execute … from public, anon` unless visitors are meant to call it (then it goes on the guard's public
+    list). The security suite (T81) and the dashboard's "Needs a look" both report anything missed.
+25. **A screen wires its listeners once per visit.** The router hands each visit a fresh container element. Inside a
+    screen, call `on(container, …)` once and redraw through an inner `draw()`; never re-run the screen's own render
+    function from a handler (each run would add the listeners again).
+
 ## Where things live
 ```
 web/index.html                 public landing page

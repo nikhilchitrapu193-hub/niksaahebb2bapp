@@ -394,3 +394,9 @@ details.more .form-grid { margin-top: var(--space-2); }
   border: 1px solid var(--line, #e5e7eb); border-radius: var(--radius-sm, 6px); padding: var(--space-2) var(--space-3); word-break: break-all; }
 .code-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .3em; font-size: 1.25rem; text-align: center; max-width: 11ch; }
 @media (max-width: 560px) { .qr-panel { flex-direction: column; } .code-input { max-width: 100%; } }
+
+/* Security alerts (dashboard "Needs a look", Audit log → Alerts; migration 033) */
+.alert-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-3); }
+.alert-item { display: flex; gap: var(--space-3); align-items: flex-start; }
+.alert-item .badge { flex-shrink: 0; margin-top: 2px; }
+.alert-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }

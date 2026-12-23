@@ -1,0 +1,119 @@
+# =============================================================================
+# Security scan — four independent checks, each answering one question
+#
+#   secrets     Has a password, key or token ever been committed, in ANY commit?
+#               (Gitleaks, whole history.) FAILS if it finds one.
+#   code        Does the code contain patterns that are usually vulnerabilities?
+#               (Semgrep, the community OWASP rules.) REPORTS, never blocks: it
+#               has not been tuned to this code yet, so read what it says before
+#               trusting it to stop a release.
+#   vendor      Is the one third-party file shipped to customers' browsers
+#               (web/vendor/supabase.js) a version with a published
+#               vulnerability? (The OSV database, the same one osv-scanner uses.
+#               osv-scanner itself reads lockfiles; this file is not in one, so
+#               the database is asked directly.) FAILS if it is.
+#   live-site   What can anyone learn by simply visiting the site? Missing
+#               headers, cookies without flags, information in responses.
+#               (OWASP ZAP *baseline*: it browses and looks. It does not attack,
+#               submit forms, or try passwords.) REPORTS, never blocks. Skipped
+#               while the repository is public, because the report would be
+#               downloadable by anyone.
+#
+# What this is not: a penetration test. Nothing here tries to break in. An
+# attack tool pointed at a live business with real customers' data can corrupt
+# that data or take the site down; that kind of test belongs on a copy, run by
+# someone accountable for the result.
+#
+# No secrets are needed for any of these.
+# =============================================================================
+
+name: Security scan
+
+on:
+  push:
+    branches: [main, preview]
+  schedule:
+    - cron: '17 20 * * 0'      # Mondays 01:47 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secrets in any commit (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # every commit, not just the latest
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'   # a report naming where a secret sits must not be downloadable
+
+  code:
+    name: Risky code patterns (Semgrep, report only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Semgrep
+        run: pipx install semgrep     # pipx, not pip: the runner's own Python refuses system-wide installs
+      - name: Scan
+        run: |
+          set -uo pipefail
+          semgrep scan --metrics=off \
+            --config p/owasp-top-ten --config p/javascript \
+            --exclude web/vendor --exclude docs/appatlas --exclude appatlas/out --exclude node_modules \
+            --exclude 'tests/web' --exclude 'tests/docs' --exclude 'tests/supabase' --exclude 'tests/tests' \
+            --json --output semgrep.json . || true
+          node -e '
+            const fs = require("fs");
+            let r = { results: [] };
+            try { r = JSON.parse(fs.readFileSync("semgrep.json", "utf8")); } catch (e) { console.log("Semgrep produced no report."); }
+            const rows = r.results.map((x) => `| ${x.extra.severity} | \`${x.path}:${x.start.line}\` | ${x.check_id.split(".").pop()} | ${String(x.extra.message).split("\n")[0].slice(0, 140)} |`);
+            const out = ["## Semgrep: " + rows.length + " finding(s)", "",
+              "Report only. Most findings about `innerHTML` are the template helper in `web/js/core/ui.js`, which escapes every value it is given; each one is still worth a look once.", "",
+              rows.length ? "| Severity | Where | Rule | What |\n|---|---|---|---|\n" + rows.slice(0, 80).join("\n") : "Nothing flagged."].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + "\n");
+            console.log(rows.length + " finding(s); see the run summary.");
+          '
+
+  vendor:
+    name: Known vulnerabilities in the shipped Supabase client (OSV)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-vendor.js
+
+  live-site:
+    name: What a visitor can see (OWASP ZAP baseline, report only)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'push'    # weekly and by hand; not on every push
+    steps:
+      - name: Only when the repository is private
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          private=$(gh repo view "${{ github.repository }}" --json isPrivate --jq .isPrivate)
+          if [ "$private" != "true" ]; then
+            echo "ran=no" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Live-site scan skipped::The repository is public, so the scan report would be downloadable by anyone. It starts by itself once the repository is private."
+          else
+            echo "ran=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: ZAP baseline (passive)
+        if: steps.guard.outputs.ran == 'yes'
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: 'https://www.freshsupply.dpdns.org/'
+          fail_action: false
+          allow_issue_writing: false     # findings stay in the run, not in a GitHub issue
+          artifact_name: zap-baseline-report
+          cmd_options: '-m 2'            # browse for two minutes at most

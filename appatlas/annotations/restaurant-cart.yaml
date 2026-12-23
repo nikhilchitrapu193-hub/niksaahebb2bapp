@@ -8,7 +8,7 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "restaurant#cart"
 admin:
-  what_is_this: "The cart drawer: lines, delivery outlet, date and slot, payment method (cash on delivery or pay later within the credit rules), PO number when the sector needs one, coupon, and Place order. Can also save the basket as a standing order."
+  what_is_this: "The cart drawer: lines, delivery outlet, date and slot, payment method (cash on delivery or pay later within the credit rules), PO number when the sector needs one, coupon, and Place order. Can also save the basket as a standing order. Each press of Place order carries a submission key: the same basket sent twice — a double tap, or a retry after a lost connection — comes back as the one order instead of creating a second (migration 034)."
   why_it_exists: "This is where an order is actually placed. The database recalculates every price, fee and rule when the order is placed."
   what_if_i_change_it: "Placing an order reserves stock (counted mode), queues an \"order placed\" message and shows the order under Orders."
   what_if_wrong: "Below the minimum order the fee is added, or the order is refused if the fee is ₹0. Pay later is refused while an invoice is overdue or the limit is reached; cash on delivery is offered instead."

@@ -361,9 +361,92 @@ staff who received the document on WhatsApp. Approve once the FSSAI document (or
 * **SEO**: the home page title and description shown by Google. `robots.txt` keeps the apps out of search; add a
   `<url>` to `sitemap.xml` when you publish a new page and submit the sitemap once in Google Search Console.
 
-## Who changed what
-Admin → **Audit log**: every change to prices, orders, payments, customers, team members, permissions and
-settings, with the person and the old and new values. Filter by table or person; export as CSV.
+## Who changed what, and what needs a look
+Admin → **Audit log** has four tabs.
+
+* **Changes** — every change to prices, orders and the lines inside them, payments, customers, team
+  members, permissions and settings, with the person, their role at the time, and the old and new values.
+  Filter by table or person; export as CSV. Nobody can edit or delete an entry, the service key included.
+* **Alerts** — the things the database thinks deserve a second look (below).
+* **Sign-ins** — attempts made through this app's login pages: the account, right or wrong password,
+  which app, and the network address. Kept a year.
+* **App errors** — faults the app reported from people's browsers, including anything the security
+  policy refused to load. Kept a year. A customer rarely tells you a page broke; this does.
+
+### Needs a look (the dashboard card)
+Anyone who may see the audit log gets a **Needs a look** card on the dashboard, with a count on the
+Dashboard menu item. A super admin can **Dismiss** an alert; it then stays dismissed, and the dismissal
+is itself logged with their name.
+
+| Alert | What it means | What to do |
+|---|---|---|
+| Repeated failed sign-ins | Five or more wrong passwords for one account within an hour | If it was not that person: change their password; check they have two-step |
+| A password was accepted but the two-step code was never entered | Somebody has the password and stopped at the code screen. Either the owner walked away, or it is not the owner | If it was not you, change that password **now**. This one is read from Supabase itself, so it shows even if our login page was not used |
+| Permissions were changed · A person's access was changed · A new staff account was created | Somebody's power in the app changed | Confirm you meant it |
+| A password was set for someone · A login email was changed | Done from Team by a super admin | Confirm you meant it |
+| Two-step login was removed from an account | — | Confirm; re-enrol |
+| Wrong two-step codes entered | Three or more rejected codes in an hour | Usually a phone with the wrong time. If not, someone has the password |
+| A price was cut by more than 30% | One change, one product | A typo (₹320 → ₹32) or deliberate |
+| An order was changed after it left | Office staff altered lines after dispatch. A driver recording a doorstep return is normal and not flagged | Ask why |
+| Sensitive changes outside working hours | Permissions, logins, settings, payments or price lists changed by staff outside the hours set under Settings → Security & privacy | If you work late, widen the hours — an alert you expect teaches you to ignore alerts |
+| Many records were deleted at once | Twenty or more deletions by one person in an hour | Ask why |
+| A super admin has no two-step login | Their password alone opens everything | Have them set it up (Settings → Company → Two-step login) |
+| Test mode is still on | *Reset test data* can still erase every order | Switch it off before real customers |
+| Someone asked for their data to be deleted / corrected | A privacy request (👤 → Your data) | Answer it — see `docs/data-protection.md` |
+| A safeguard is missing: *name* | The database has checked itself and a rule is not in place: a table without row security, a function a visitor can call, a change log that could be rewritten | Treat as urgent. It names what and why. Fix by migration |
+| The app reported errors | Faults in people's browsers in the last day | Open Audit log → App errors |
+
+**What does not raise an alert:** somebody *looking* at something. The log records changes, not views.
+
+## Sign-ins, the wait after wrong passwords, and signed-in devices
+* **Five wrong passwords** for one account from one network address make that address wait: one minute,
+  then five, then fifteen. Another address — the real owner at home — is not affected, so a stranger
+  cannot lock anyone out by failing on purpose. A successful sign-in clears it.
+* **What this is not:** a lock inside Supabase. It is asked by our login pages. Someone guessing passwords
+  with a script, not through the site, never asks it. Supabase's own rate limits apply there, and the
+  feature that would let us refuse those attempts ourselves is on a paid plan. **Two-step login is what
+  protects the super admin.** Confirm Supabase's limits once: dashboard → Authentication → Rate Limits.
+* **Settings → Security & privacy → Signed-in devices** lists who is signed in, on what, from where. A
+  super admin sees everyone and can **End session** (it asks for confirmation; with two-step set up, the
+  database requires the code step). Anyone can see and end their *own* other devices from the **👤**
+  button in the header. An ended session cannot renew itself; what that device already holds runs out
+  within the hour.
+* **The admin app signs itself out** after 30 minutes without a tap, a key or a scroll, and the login
+  page says why. Working in one admin tab keeps the others alive. Change the time in `web/js/core/config.js`
+  (`adminIdleMinutes`; 0 switches it off). Drivers and customers are not signed out.
+
+## When someone leaves
+1. **Team → their row → Inactive.** The database stops answering them at once, whatever they have open.
+2. **Settings → Security & privacy → End session** on each of their devices.
+3. If they were a **super admin**: change the password of any shared login they knew; in the Supabase
+   dashboard remove them from the project's members if they were one; remove them as a collaborator on
+   GitHub and from Cloudflare. If they knew the **backup passphrase**, change the `BACKUP_PASSPHRASE`
+   secret — older backups stay readable with the old one, so keep it written down until they expire (30 days).
+4. **Audit log → Changes**, filtered by them, for their last week. You are looking for exports of nothing
+   (not logged) — so also ask yourself what they could see, and whether any customer needs telling.
+5. Their name stays in the change log. That is deliberate: history must survive the account.
+
+## The security policy in the browser (content security policy)
+Every page is served with a policy (`web/_headers`) saying what the browser may load: this site's own
+scripts, the Supabase project, and nothing else. An injected script does not run; a script that did get
+in could not send data to another server.
+
+* **If a screen misbehaves after a change:** Audit log → App errors → look for *Blocked by security
+  policy*. It names what was refused.
+* **The Knowledge Base** is the one page with an inline script; the policy allows it by its fingerprint.
+  `npm run atlas` rewrites that fingerprint; `npm run atlas:check` fails if the two disagree.
+* **Before switching on online payments**, add Razorpay's addresses to the policy — the note at the top
+  of `web/_headers` lists them, and a test fails if you set a key without them.
+* `npm start` sends the same policy, so you see a blocked screen on your own machine first.
+* Never add `'unsafe-inline'` or `'unsafe-eval'` to `script-src` to "fix" something. A test refuses it.
+
+## Your account, privacy requests and the notice
+The **👤** button in every app's header opens *Your account*: signed-in devices, **Download my data**,
+**Ask for a correction**, **Ask for my data to be deleted**, and (customers) whether they want offers.
+A request deletes nothing by itself — it opens a ticket and raises an alert; a person decides.
+The privacy notice people must accept is **off**; Settings → Security & privacy switches it on, and holds
+the grievance contact shown in the website footer. What to do with a request, how long things are kept,
+and the first 72 hours of a breach: `docs/data-protection.md`.
 
 ## Troubleshooting
 | Symptom | Likely cause |
@@ -415,6 +498,14 @@ settings, with the person and the old and new values. Filter by table or person;
 | "A mandi purchase needs the bill amount" | Type the total on the bill; the *Paid in cash* tick and the photo are how finance reconciles it later. |
 | Dispatch fails | No driver assigned to the order. |
 | Everything fails after weeks idle | Free project paused — resume it in the dashboard. |
+| "Too many wrong passwords. Try again in N minutes" | Five wrong passwords from this network address. Wait, or use *Forgot password*; a super admin can set a new password under Team. |
+| "You were signed out after 30 minutes without activity" | The admin app signs out when left idle. Sign in again; change `adminIdleMinutes` in `config.js` if 30 is wrong for you. |
+| "This order was changed after you opened it" | Someone else changed the order while the edit box was open. Close it, open the order again, make the change on the latest version. |
+| "Order … was already placed" | *Place order* was sent twice (a double tap, or a retry after a lost connection). There is one order, not two. |
+| "This file is named as a picture but its contents are something else" | The file is not really a JPG/PNG/WebP/PDF — often a HEIC photo renamed by hand. Export it as JPG and upload that. |
+| A screen is blank or half-drawn after a deploy | Audit log → App errors. *Blocked by security policy* means the page needs something `web/_headers` does not allow. |
+| Audit log → Alerts / Sign-ins / App errors say "Not available yet" | Migration 033 has not been applied to the live database. |
+| The Knowledge Base opens blank | The viewer's script no longer matches the fingerprint in `web/_headers`: `npm run atlas`, copy `appatlas/out/index.html` and `knowledge-graph.json` into `docs/appatlas/out/`, push. |
 
 ---
 
@@ -468,13 +559,38 @@ before real customers; the database then refuses the reset itself, not just the 
 Run before every push, or any time you want reassurance:
 
     npm run check:all        # everything below, in order
-    npm test                 # 202 tests: every screen, every page, the fake backend
-    npm run atlas:check      # the Knowledge Base matches the code
+    npm test                 # 244 tests: every screen, every page, the security policy, the fake backend
+    npm run atlas:check      # the Knowledge Base matches the code, and the policy allows its script
     npm run check:security   # row security, privileged functions, snapshot freshness, personal data
     npm run check:deps       # known vulnerabilities in dependencies
+    npm run check:vendor     # (on its own) is the shipped Supabase client a version with a known hole?
 
 GitHub runs all of them on every push to `preview` and `main`. A red tick there means one of these failed;
 open the run to see which rule, and the message names the fix.
+
+`check:security` is **red on purpose** whenever a migration is in the repository but not in the live
+database: screens that expect it would be describing a database that is not there yet.
+
+### The security scan (`.github/workflows/security-scan.yml`)
+Runs on every push, every Monday, and by hand (Actions → Security scan → Run workflow).
+
+| Job | Question it answers | If it finds something |
+|---|---|---|
+| Secrets (Gitleaks) | Has a key or password ever been committed, in any commit? | **Fails.** Rotate that key first — it is already public if the repository was. Removing it from history comes second |
+| Code (Semgrep) | Patterns that are usually vulnerabilities | Reports only. Read the run's summary. Findings about `innerHTML` are mostly the escaping template helper |
+| Vendor (OSV) | Is the Supabase client shipped to browsers a version with a published vulnerability? | **Fails.** Upgrade it: `web/vendor/README.md` |
+| Live site (ZAP baseline) | What can a visitor learn just by browsing? | Reports only. Waits until the repository is private |
+
+None of these attacks the site. Nothing here is a penetration test; that belongs on a copy of the
+system, run by someone accountable for the result.
+
+### The safeguards, checked by the database (`security_guard()`)
+The database can list every rule it relies on that is *not* in place. It is asked in three places: the
+dashboard's **Needs a look**, the test suite, and nightly by GitHub (the `guard` job in the backup
+workflow, once the repository is private and the database secret is set). To ask it yourself, in the
+Supabase SQL editor: `select * from public.security_guard();` — no rows means everything is in place.
+**Adding a table?** Give it row security, a policy and a change-log trigger, or add its name to one of
+the lists at the top of that function, in the same migration, with the reason. Otherwise the tests fail.
 
 ---
 

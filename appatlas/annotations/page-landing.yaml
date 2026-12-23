@@ -8,7 +8,7 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "page#landing"
 admin:
-  what_is_this: "The public website: categories and listed products for logged-out visitors, \"Do you deliver here?\", who we serve, the FAQ and the footer."
+  what_is_this: "The public website: categories and listed products for logged-out visitors, \"Do you deliver here?\", who we serve, the FAQ and the footer. The \"products listed\" tile shows the real number in the catalogue. The customer-quotes section is hidden until the quotes are real ones. The footer shows the grievance contact once it is set under Settings → Security & privacy."
   why_it_exists: "New customers find us, check we deliver to them and register."
   what_if_i_change_it: "Products, FAQ articles and pages are edited in the admin app; the home page updates by itself."
   what_if_wrong: "A pin code missing from Cities & warehouses makes the delivery check say no."

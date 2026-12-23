@@ -25,7 +25,7 @@ import { join, resolve, dirname } from 'node:path';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline/promises';
 import { build, loadConfig } from './lib/build.js';
-import { renderSite } from './lib/site.js';
+import { renderSite, inlineScriptHash } from './lib/site.js';
 import { writeMarkdown, onboardingMarkdown, migrationGuideMarkdown, featureMarkdown } from './lib/export-md.js';
 import { stringify, parse } from './lib/yaml.js';
 import { QUESTIONS } from './lib/annotations.js';
@@ -49,7 +49,32 @@ function writeOut(k, formats = ['html', 'json', 'md']) {
     writeFileSync(join(out, 'appatlas-artifact.html'), renderSite(k, { root, cfg, fragment: true }));
   }
   if (formats.includes('md')) writeMarkdown(k, join(out, 'md'));
+  if (formats.includes('html')) syncPolicyHash();
   return out;
+}
+
+/**
+ * The site's content security policy (web/_headers) lets exactly one inline
+ * script run: this page's, named by its hash. If the viewer's code changed, the
+ * hash did too — write the new one in, so a rebuild can never leave the
+ * Knowledge Base blocked by a stale policy. `check` and the tests verify it.
+ */
+function syncPolicyHash() {
+  const file = join(root, 'web/_headers');
+  if (!existsSync(file)) return;
+  const text = readFileSync(file, 'utf8');
+  const hash = inlineScriptHash();
+  const next = text.replace(/'sha256-[A-Za-z0-9+/=]+'/, `'${hash}'`);
+  if (next !== text) { writeFileSync(file, next); console.log(`  web/_headers: Knowledge Base script hash updated to ${hash}`); }
+}
+
+/** Problems with the policy hash, as a list of messages (empty = fine). */
+function policyHashProblems() {
+  const file = join(root, 'web/_headers');
+  if (!existsSync(file)) return [];
+  const found = readFileSync(file, 'utf8').match(/'(sha256-[A-Za-z0-9+/=]+)'/);
+  if (!found) return [];
+  return found[1] === inlineScriptHash() ? [] : [`web/_headers allows ${found[1]} but the Knowledge Base script is ${inlineScriptHash()} — run: npm run atlas`];
 }
 
 function summary(k) {
@@ -88,6 +113,9 @@ async function main() {
       }
       const bad = k.health.stale.length + k.health.annotationErrors.length + k.health.troubleErrors.length;
       if (bad) { console.log('  Review the features above, then: node tools/appatlas/cli.js review <id> --by "Your name"'); process.exit(1); }
+      const policy = policyHashProblems();
+      for (const p of policy) console.log(`  ERROR ${p}`);
+      if (policy.length) process.exit(1);
       console.log('  OK: no stale or invalid annotations.');
       break;
     }

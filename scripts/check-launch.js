@@ -107,6 +107,37 @@ const fns = Object.keys(state.database?.functions ?? {});
 if (fns.includes('block_audit_log_write')) add('done', 'The audit log cannot be erased', '');
 else add('to do', 'The audit log can still be erased with the service key', 'Batch C');
 
+// ── 7b. Every migration in the repository is live ─────────────────────────────
+const bare = (name) => name.replace(/^\d+_/, '');
+const live = new Set((state.database?.migrations ?? []).map((m) => bare(m.name)));
+const waiting = migrations.map((f) => bare(f.replace(/\.sql$/, ''))).filter((n) => !live.has(n) && n !== 'super_admin_reset');
+if (waiting.length === 0) add('done', 'Every migration in the repository is applied to the live database', '');
+else add('to do', `${waiting.length} migration(s) are in the repository but not live: ${waiting.join(', ')}`,
+  'apply them, then refresh appatlas/live-state.json. Screens that need them say "not available yet" until then');
+
+// ── 7c. The safeguards check themselves ──────────────────────────────────────
+if (fns.includes('security_guard')) add('done', 'The database can list its own missing safeguards (security_guard)', 'shown on the dashboard, in the tests, and nightly');
+else add('to do', 'The self-checking safeguards are not live yet', 'migration 033');
+
+// ── 7d. The browser security policy ──────────────────────────────────────────
+const headersText = readFileSync(join(root, 'web/_headers'), 'utf8');
+const scriptSrc = headersText.match(/script-src([^;]*)/)?.[1] ?? '';
+if (!scriptSrc) add('to do', 'No content security policy in web/_headers', 'see docs/adr/0031-content-security-policy.md');
+else if (/unsafe-inline|unsafe-eval/.test(scriptSrc)) add('to do', 'The content security policy allows inline or evaluated scripts', 'remove unsafe-inline / unsafe-eval from script-src in web/_headers');
+else add('done', 'Content security policy enforced: no inline scripts, no outside scripts', '');
+const configText = readFileSync(join(root, 'web/js/core/config.js'), 'utf8');
+const razorpayOn = /razorpayKeyId:\s*'[^']+'/.test(configText);
+if (razorpayOn && !/checkout\.razorpay\.com/.test(headersText)) {
+  add('to do', 'Online payments are switched on but the security policy does not allow the payment page', 'add the Razorpay addresses listed at the top of web/_headers');
+}
+
+// ── 7e. Customer quotes on the home page ─────────────────────────────────────
+const home = readFileSync(join(root, 'web/index.html'), 'utf8');
+if (/id="testimonials"[^>]*data-placeholder/.test(home)) {
+  add('confirm', 'The home page has no customer quotes yet (the placeholder ones are hidden)',
+    'when real customers agree to be quoted: replace the text in web/index.html, remove "hidden" and "data-placeholder"');
+}
+
 // ── 8. The ones only a person can answer ────────────────────────────────────
 for (const [what, detail] of [
   ['Both super admins have two-step login set up', 'Settings → Two-step login, on each account'],
@@ -114,7 +145,12 @@ for (const [what, detail] of [
   ['Test mode is off', 'Settings → Danger zone. The reset is then refused by the database itself'],
   ['Cloudflare Access covers fresh-supply.pages.dev and preview builds', 'otherwise the app has a second front door'],
   ['A backup has been downloaded and opened by hand at least once', 'docs/runbook.md, "Restoring from a backup"'],
-  ['Privacy policy and terms published, reviewed by a lawyer', 'DPDP; grievance contact on the site'],
+  ['Privacy policy and terms reviewed by a lawyer', 'they must now also mention sign-in records, error reports and one-year logs: docs/data-protection.md'],
+  ['Grievance officer filled in', 'Settings → Security & privacy. Shown in the website footer once set'],
+  ['The privacy notice is switched on', 'Settings → Security & privacy — only after the two lines above'],
+  ['Working hours for alerts match when you actually work', 'Settings → Security & privacy. Default is 6 am to 11 pm'],
+  ['Supabase sign-in rate limits checked', 'dashboard → Authentication → Rate Limits. The wait after wrong passwords in this app does not cover someone calling Supabase directly'],
+  ['The first Security scan run has been read', 'Actions → Security scan. A Gitleaks failure means a key was committed at some point: rotate it'],
   ['One full rehearsal: order → pick → dispatch → deliver with the code → payment', 'on a real phone, not a desktop'],
   ['Test accounts removed or renamed', 'including the test customer'],
 ]) add('confirm', what, detail);

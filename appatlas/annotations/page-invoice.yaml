@@ -9,7 +9,7 @@ screens:
   - "page#invoice"
 admin:
   who_uses_it: "The customer who placed the order, and staff who can see that order (Row Level Security decides)."
-  what_is_this: "The printable GST tax invoice for one order, with HSN codes and the tax split, for the customer and for staff."
+  what_is_this: "The printable GST tax invoice for one order, with HSN codes and the tax split, for the customer and for staff. Once an order is delivered, the invoice prints the seller's details and the buyer's GSTIN as they stood that day (a copy kept on the order, migration 034); a field that was blank then is filled from today's settings. Staff printing an invoice now see the buyer's GSTIN too."
   why_it_exists: "Customers need a valid GST invoice for every delivery."
   what_if_i_change_it: "Company details come from Settings; lines and prices come from the order and never change."
   what_if_wrong: "Wrong GSTIN or address means Settings is wrong; wrong tax means the product's HSN or GST was wrong when ordered."

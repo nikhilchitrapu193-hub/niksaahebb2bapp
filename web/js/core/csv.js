@@ -6,10 +6,20 @@
 // A column's `value` function wins over `key` when present.
 // =============================================================================
 
-/** Quote a cell the way Excel expects: wrap in quotes, double inner quotes. */
+/**
+ * Quote a cell the way Excel expects: wrap in quotes, double inner quotes.
+ *
+ * A cell that starts with = + - or @ is run by Excel as a formula. Much of what
+ * is exported was typed by customers (a business name, an order note, a ticket),
+ * so a name like  =HYPERLINK("http://…")  would become a live link in the
+ * spreadsheet of whoever opens the export. Such text gets a leading apostrophe,
+ * which Excel shows as plain text. Real numbers (−5, 12.5) are left alone.
+ */
 function cell(value) {
   if (value === null || value === undefined) return '';
-  const text = String(value);
+  let text = String(value);
+  const isNumber = typeof value === 'number' || (text.trim() !== '' && Number.isFinite(Number(text)));
+  if (!isNumber && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -20,10 +30,9 @@ export function toCsv(rows, columns) {
   return [header, ...lines].join('\r\n');
 }
 
-/** Trigger a download of `rows` as `filename` (add .csv yourself). */
-export function downloadCsv(filename, rows, columns) {
-  // The BOM makes Excel read ₹ and other non-ASCII characters correctly.
-  const blob = new Blob(['﻿' + toCsv(rows, columns)], { type: 'text/csv;charset=utf-8' });
+/** Hand a piece of text to the browser as a file to save. */
+export function downloadFile(filename, text, type = 'text/plain;charset=utf-8') {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -32,6 +41,12 @@ export function downloadCsv(filename, rows, columns) {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+/** Trigger a download of `rows` as `filename` (add .csv yourself). */
+export function downloadCsv(filename, rows, columns) {
+  // The BOM makes Excel read ₹ and other non-ASCII characters correctly.
+  downloadFile(filename, '\uFEFF' + toCsv(rows, columns), 'text/csv;charset=utf-8');
 }
 
 /**

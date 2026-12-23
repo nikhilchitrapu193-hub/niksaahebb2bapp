@@ -12,7 +12,7 @@ Write down, in one short list, every file the change touches: migration, securit
 
 ## 2. Database first
 - New file `supabase/migrations/2026MMDDNNNNNN_<name>.sql`. Never edit an applied one. Replacing a function with a new signature: rename the old one `*_legacy` and revoke it (no DROP).
-- Every table: RLS on, `revoke all ... from anon` unless the public site needs it, policies that use `has_permission()` / `in_my_scope()`.
+- Every table: RLS on, `revoke all ... from anon` unless the public site needs it, policies that use `has_permission()` / `in_my_scope()`, and an `audit_<table>` trigger calling `write_audit_log()` — or the table's name added, with the reason, to the lists at the top of `security_guard()` (migration 033). Test T81 fails otherwise.
 - Every function: `security definer`, `set search_path = ''`, first lines check the caller, then business rules with a comment naming the rule. Revoke from `public, anon`; grant to `authenticated`.
 - Add a numbered check (next free T-number) to `supabase/tests/security_test.sql` for each new rule, including one that proves the wrong role is refused.
 - If you have local Postgres: `supabase/tests/local_postgres_stub.sql` → migrations → seed → security test; every line PASS.

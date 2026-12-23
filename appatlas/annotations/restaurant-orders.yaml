@@ -8,7 +8,7 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "restaurant#orders"
 admin:
-  what_is_this: "The customer's order history and order detail, with edit or cancel inside the sector's edit window, reorder, invoice and report an issue on a delivered order. While an order is out for delivery it shows the 4-digit delivery code the driver will ask for."
+  what_is_this: "The customer's order history and order detail, with edit or cancel inside the sector's edit window, reorder, invoice and report an issue on a delivered order. While an order is out for delivery it shows the 4-digit delivery code the driver will ask for. An edit names the version of the order it was made on; if someone else has changed the order since, the edit is refused with a message to reopen it, instead of overwriting their change (migration 034)."
   why_it_exists: "Customers track their orders and fix mistakes themselves within the window."
   what_if_i_change_it: "Editing or cancelling inside the window changes the order; after it, the detail says \"Call us to make changes\"."
   what_if_wrong: "An issue reported on the wrong order goes to the wrong investigation."

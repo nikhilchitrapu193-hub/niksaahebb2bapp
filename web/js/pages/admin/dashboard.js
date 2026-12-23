@@ -3,10 +3,13 @@
 // (Settings → Launch, migration 014), the receivables tiles (migration 015),
 // and — migration 019 — a city filter (for people who see several) plus the
 // last 14 days of orders / revenue as a small bar chart.
+// Migration 033 adds "Needs a look": the security alerts the database worked
+// out (failed sign-ins, permission changes, a missing safeguard…), for anyone
+// who may see the audit log. A super admin can dismiss one; it is then logged.
 // =============================================================================
 
-import { html, mount, on, formatINR, STATUS_LABELS, statusBadge, reportError } from '../../core/ui.js';
-import { getDashboardStats, listProducts, listSectors, listCities } from '../../core/api.js';
+import { html, mount, on, formatINR, formatDateTime, STATUS_LABELS, statusBadge, reportError, withBusy } from '../../core/ui.js';
+import { getDashboardStats, listProducts, listSectors, listCities, listSecurityAlerts, dismissAlert } from '../../core/api.js';
 import { stockLevel } from './inventory.js';
 import { isSimpleStock, launchSummary } from '../../core/launch.js';
 import { can } from '../../core/permissions.js';
@@ -14,8 +17,34 @@ import { barHeights, shortDate } from '../../core/reports.js';
 
 const OPEN_STATUSES = ['placed', 'confirmed', 'packed', 'out_for_delivery'];
 
+const ALERTS_SHOWN = 6;
+const SEVERITY_BADGE = { high: 'rejected', medium: 'pending', low: 'approved' };
+const SEVERITY_LABEL = { high: 'Look now', medium: 'Worth a look', low: 'For information' };
+
+/** The "Needs a look" card (migration 033). Exported so the audit screen can show the full list the same way. */
+export function alertsList(alerts, { canDismiss, limit = alerts.length } = {}) {
+  return html`<ul class="alert-list">${alerts.slice(0, limit).map((a) => html`<li class="alert-item">
+      <span class="badge ${SEVERITY_BADGE[a.severity] ?? 'pending'}">${SEVERITY_LABEL[a.severity] ?? a.severity}</span>
+      <div class="alert-text"><strong>${a.title}</strong><div class="small muted">${a.detail} · ${formatDateTime(a.at)}</div></div>
+      ${canDismiss ? html`<button class="btn small" data-dismiss-alert="${a.key}" title="Mark as looked at. It will not show again.">Dismiss</button>` : ''}
+    </li>`)}</ul>`;
+}
+
 export async function renderDashboard(container, me, settings = {}, cityId = null) {
-  const [s, products, sectors, cities] = await Promise.all([getDashboardStats(cityId), listProducts(), listSectors().catch(() => []), listCities().catch(() => [])]);
+  const seesAlerts = can(me, 'audit', 'view');
+  const isSuperAdmin = me.profile?.team_role === 'super_admin';
+
+  // Listeners are wired once per visit; choosing a city or dismissing an alert only redraws.
+  on(container, 'change', '#dash-city', (_e, el) => { cityId = el.value || null; draw().catch(reportError); });
+  on(container, 'click', '[data-dismiss-alert]', async (_e, button) => {
+    try { await withBusy(button, () => dismissAlert(button.dataset.dismissAlert)); await draw(); }
+    catch (error) { reportError(error); }
+  });
+  await draw();
+
+  async function draw() {
+  const [s, products, sectors, cities, alerts] = await Promise.all([getDashboardStats(cityId), listProducts(), listSectors().catch(() => []), listCities().catch(() => []),
+    seesAlerts ? listSecurityAlerts().catch(() => null) : null]);
   const scopedCity = me.profile?.city_id ?? null;
   const daily = s.daily_14d ?? [];
   const heights = barHeights(daily.map((d) => d.revenue));
@@ -32,6 +61,12 @@ export async function renderDashboard(container, me, settings = {}, cityId = nul
       ${can(me, 'settings', 'view') ? html`<a href="#launch">Change</a>` : ''}</div></div>` : ''}
     ${s.pending_restaurants > 0 ? html`<div class="banner warn">
       ${s.pending_restaurants} customer${s.pending_restaurants === 1 ? '' : 's'} waiting for approval. <a href="#customers">Review</a></div>` : ''}
+    ${alerts && alerts.length ? html`<section class="card card-pad" id="alerts" style="margin-bottom:var(--space-5)">
+      <div class="spread"><h2>Needs a look <span class="badge ${alerts.some((a) => a.severity === 'high') ? 'rejected' : 'pending'}">${alerts.length}</span></h2>
+        <a href="#audit" class="small">Audit log</a></div>
+      ${alertsList(alerts, { canDismiss: isSuperAdmin, limit: ALERTS_SHOWN })}
+      ${alerts.length > ALERTS_SHOWN ? html`<p class="small muted" style="margin:var(--space-3) 0 0">and ${alerts.length - ALERTS_SHOWN} more under <a href="#audit">Audit log → Alerts</a></p>` : ''}
+    </section>` : ''}
     <div class="stat-grid">
       <div class="card stat"><div class="stat-label">Orders today</div><div class="stat-value">${s.orders_today}</div></div>
       <div class="card stat"><div class="stat-label">Revenue today</div><div class="stat-value">${formatINR(s.revenue_today)}</div><div class="stat-note">excludes cancelled</div></div>
@@ -66,5 +101,5 @@ export async function renderDashboard(container, me, settings = {}, cityId = nul
       </section>
     </div>`);
 
-  on(container, 'change', '#dash-city', (_e, el) => renderDashboard(container, me, settings, el.value || null).catch(reportError));
+  }
 }

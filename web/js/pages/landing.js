@@ -15,6 +15,10 @@ async function fillCatalogue() {
   // Tiles are the top-level categories; a product in a sub-category counts under its parent.
   const countBy = {};
   for (const p of products) countBy[p.category_id] = (countBy[p.category_id] ?? 0) + 1;
+  // The "products listed" tile says how many there actually are (it used to say "100+" whatever the catalogue held).
+  const listed = products.filter((p) => !p.parent_product_id).length;
+  const tile = $('#stat-products');
+  if (tile && listed > 0) { tile.textContent = String(listed); const label = $('#stat-products-label'); if (label) label.textContent = `product${listed === 1 ? '' : 's'} listed`; }
   const tops = categoryTree(categories.filter((c) => c.is_active !== false))
     .map((t) => ({ ...t, count: (countBy[t.id] ?? 0) + t.children.reduce((n, c) => n + (countBy[c.id] ?? 0), 0) }))
     .filter((t) => t.count > 0);

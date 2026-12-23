@@ -15,7 +15,7 @@ export function installDom(bodyHtml = '<header id="app-header"></header><main id
   const location = { hash: '', href: '', search: '', replaced: null, replace(url) { this.replaced = url; } };
 
   Object.assign(globalThis, {
-    window, document: window.document, localStorage: window.localStorage,
+    window, document: window.document, localStorage: window.localStorage, sessionStorage: window.sessionStorage,
     FormData: window.FormData, FileReader: window.FileReader, File: window.File, location, history: window.history,
   });
   return { dom, window, document: window.document, location };

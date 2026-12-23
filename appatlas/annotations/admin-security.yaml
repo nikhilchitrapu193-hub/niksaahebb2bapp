@@ -1,0 +1,53 @@
+# admin-security.yaml — AppAtlas guide for "Security & privacy". DRAFT until a person checks it against the app and runs:
+#   node tools/appatlas/cli.js review admin-security --by "Your name"
+feature_id: "admin-security"
+name: "Security & privacy"
+module: "settings"
+status: "draft"
+drafted_by: "Claude (AI) on 2026-12-23, from web/js/pages/admin/security.js, migrations 033 and 035, docs/runbook.md and docs/data-protection.md — not yet checked by a person"
+screens:
+  - "admin#security"
+admin:
+  what_is_this: "A settings tab with three things. Signed-in devices: who is signed in right now, on what browser, from which network address, and whether they entered a two-step code — with a button to end a session. Working hours for alerts: the hours your business works, so a sensitive change at 3 a.m. is pointed out on the dashboard. Privacy notice and grievance contact: the switch that asks every account to accept the privacy notice (off by default), the notice version, and the grievance officer shown in the website footer."
+  why_it_exists: "A session left open on a lost phone or a shared tablet is the easiest way into the admin screens. And India's data-protection rules ask a business to publish a grievance contact and to be able to show what each person agreed to."
+  who_uses_it: "Super admins (they see everyone's sessions). Other staff with Settings access see only their own devices and can read, not change, the rest unless they hold settings: edit."
+  what_does_it_affect: "Ending a session stops that device renewing its access; what it already holds runs out within the hour. Working hours only decide which changes raise an alert; nothing is blocked. Switching the notice on makes every account — customers, drivers and staff — accept it at their next visit before they can continue. The grievance contact appears in the website footer once filled in."
+  what_if_i_change_it: "Widening the working hours means fewer out-of-hours alerts; narrowing them means more. Changing the notice version asks everyone to accept again. Blanking the grievance contact removes it from the website."
+  what_if_wrong: "Hours set too narrow produce alerts for ordinary work, and alerts people expect get ignored. Switching the notice on before the privacy policy has been checked by a lawyer asks people to agree to wording that may be wrong. Ending the wrong session only makes that person sign in again."
+  prerequisites: "Migration 033 (sessions, alerts) and 035 (notice, grievance contact) applied. Settings view to open the tab; settings edit to save; super admin — and the authenticator code where two-step is set up — to end someone else's session."
+  workflow:
+    - "Open Settings → Security & privacy"
+    - "Signed-in devices: look for a device or address you do not recognise; End session"
+    - "\"Sign me out everywhere else\" ends your own other sessions in one go"
+    - "Working hours: pick when work starts and ends (India time); Save hours"
+    - "Privacy: fill in the grievance officer's name, email and phone; Save"
+    - "Only after a lawyer has checked the privacy policy: tick \"Ask every account to accept the privacy notice\", confirm, Save"
+  common_errors:
+    - symptom: "\"This list is unavailable right now\""
+      solution: "Migration 033 is not applied, or the connection failed. Reload."
+    - symptom: "\"Only a super admin can end someone else's session\""
+      solution: "You can end your own other sessions from the 👤 button in the header."
+    - symptom: "\"Work must end after it starts\""
+      solution: "Pick an end hour later than the start hour."
+    - symptom: "A message asking for your 6-digit code when ending a session"
+      solution: "Sign out, sign in again with the authenticator code, then end the session."
+  when_to_call_developer: "If a session you ended is still active after an hour, if the network address column is always empty (the sign-in wait then never applies), or if the privacy notice appears although the switch is off."
+developer:
+  notes: "Sessions are read from Supabase's own auth.sessions through active_sessions() and ended by end_session(), which deletes the row (refresh tokens cascade) and writes to the change log. An ended session's access token still works until it expires: that is how the tokens work, not a fault. The alert rules are in security_alerts() (migration 033); the notice is consent.js, shown by the shared shell in all three apps."
+  known_issues:
+    - "The caller's network address is taken from the cf-connecting-ip header. This is tested with the header set by hand, not against a live request."
+evidence:
+  functions:
+    - "active_sessions"
+    - "end_session"
+    - "security_alerts"
+    - "consent_status"
+    - "record_consent"
+  tables:
+    - "company_settings"
+    - "consents"
+    - "alert_dismissals"
+  files:
+    - "web/js/pages/admin/security.js"
+    - "web/js/core/consent.js"
+    - "web/js/core/account-dialog.js"

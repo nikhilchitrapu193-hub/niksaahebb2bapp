@@ -217,3 +217,50 @@ jobs:
             echo "Download it from the Artifacts section of this run. To open it you need"
             echo "\`BACKUP_PASSPHRASE\`; the steps are in \`docs/runbook.md\`."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # The safeguards, checked against the live database every night.
+  #
+  # public.security_guard() (migration 033) lists every rule the app relies on
+  # that is NOT in place: a table without row security or without a policy, a
+  # table whose changes are not logged, a function a visitor could call, a
+  # change log that could be rewritten, a public storage bucket. No rows = fine.
+  # The same check runs in the test suite (so a migration that forgets a rule
+  # never ships) and behind the dashboard's "Needs a look" (so a gap shows the
+  # moment an admin opens the app). This run catches the case in between: a
+  # change made directly in the Supabase dashboard, with nobody looking.
+  #
+  # Like the backup, it waits for the repository to be private: the output names
+  # exactly what is unprotected, and a public repository's logs are public.
+  # ---------------------------------------------------------------------------
+  guard:
+    name: Safeguards still in place
+    needs: backup
+    if: needs.backup.outputs.ran == 'yes'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the database what is missing
+        env:
+          PGCONNECT_TIMEOUT: '30'
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          missing=$(psql "$SUPABASE_DB_URL" -At -F ' | ' -v ON_ERROR_STOP=1 \
+            -c "select check_name, object, detail from public.security_guard() order by 1, 2")
+          if [ -n "$missing" ]; then
+            count=$(printf '%s\n' "$missing" | wc -l)
+            echo "::error title=Safeguards missing::$count safeguard(s) are not in place in the live database. See this step's output."
+            printf '%s\n' "$missing"
+            {
+              echo "## $count safeguard(s) missing in the live database"
+              echo
+              echo '```'
+              printf '%s\n' "$missing"
+              echo '```'
+              echo
+              echo "Each line is: what is wrong | where | why it matters. Fix it with a migration, or — if it is deliberate —"
+              echo "add the table or function to the lists at the top of \`security_guard()\` in a migration, with the reason."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "All safeguards are in place." | tee -a "$GITHUB_STEP_SUMMARY"

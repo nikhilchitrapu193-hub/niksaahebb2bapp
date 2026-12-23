@@ -8,14 +8,17 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "admin#audit"
 admin:
-  what_is_this: "Who changed what and when: prices, orders, payments, customers, team members, permissions and settings, with old and new values. Since migration 032 it also covers the lines inside an order, roles, driver cash, returns, goods received, trips, coupons and scheduled prices, and it records the person's name and role as they were at the time, so history stays readable after an account is removed. Entries can no longer be changed or deleted by anyone, the service key included. A delivery code is never copied into it. Stock movements have their own ledger under Inventory."
+  what_is_this: "Four tabs. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, and any safeguard the database finds missing. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory."
   why_it_exists: "To answer \"who changed this price?\" or \"who approved this customer?\" without guessing."
   what_if_i_change_it: "Nothing can be changed here; the log is written automatically by the database."
-  what_if_wrong: "It cannot be set up wrongly. If an entry looks missing, check whether the table keeps its own ledger instead (stock, prices, order status)."
+  what_if_wrong: "It cannot be set up wrongly. If an entry looks missing, check whether the table keeps its own ledger instead (stock, prices, order status). Sign-ins shows only attempts made through this app's pages: someone using the database service directly does not appear there. Viewing a record is not logged, only changing it."
   prerequisites: "Audit view permission."
   workflow:
     - "Open Audit log"
     - "Filter by table or by person"
     - "Open a row to see old and new values"
     - "Export CSV if needed"
-  when_to_call_developer: "If a change you know happened is missing from the log."
+    - "Alerts tab: read what needs a look; a super admin can Dismiss (the dismissal is logged)"
+    - "Sign-ins tab: who tried to sign in, from where, and whether the password was right"
+    - "App errors tab: what broke in someone's browser"
+  when_to_call_developer: "If a change you know happened is missing from the log. Also if an alert says \"A safeguard is missing\", or if the newer tabs say \"Not available yet\" (migration 033 is not applied)."
