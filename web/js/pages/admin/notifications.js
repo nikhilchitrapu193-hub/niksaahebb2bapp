@@ -35,7 +35,7 @@ export async function renderNotifications(container, me) {
   async function load() {
     if (tab === 'templates') [rows, sectors] = await Promise.all([listNotificationSettings(), listSectors()]);
     else if (tab === 'channels') settings = await getCompanySettings();
-    else log = await listNotifications({ status: logFilter.status || undefined, limit: 200 });
+    else [log, settings] = await Promise.all([listNotifications({ status: logFilter.status || undefined, limit: 200 }), getCompanySettings()]);
     draw();
   }
 
@@ -146,6 +146,10 @@ export async function renderNotifications(container, me) {
   // ---------- Log ----------
   function logTable() {
     return html`
+      ${settings.auto_send_messages === undefined ? '' : html`<label class="check" style="margin-bottom:var(--space-3)">
+        <input type="checkbox" id="auto-send" ${settings.auto_send_messages ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>
+        Send automatically every five minutes
+        <span class="muted small">(queued messages, payment reminders and standing orders. Off: they wait for “Send now”.)</span></label>`}
       <div class="toolbar"><select class="select" data-log-status aria-label="Filter by status"><option value="">All statuses</option>
         ${Object.entries(NOTIFICATION_STATUSES).map(([k, v]) => html`<option value="${k}" ${k === logFilter.status ? 'selected' : ''}>${v.label}</option>`)}</select>
         <span class="muted small">${log.length} shown (latest 200)</span></div>
@@ -153,7 +157,7 @@ export async function renderNotifications(container, me) {
         <thead><tr><th>When</th><th>Event</th><th>To</th><th>Customer</th><th>Status</th><th>Detail</th><th></th></tr></thead>
         <tbody>${log.length === 0 ? html`<tr><td colspan="7"><div class="empty"><strong>No messages yet</strong>They appear here as orders move and payments land.</div></td></tr>` : log.map((n) => html`<tr>
           <td class="nowrap muted small">${formatDateTime(n.created_at)}</td>
-          <td class="small">${NOTIFICATION_EVENTS[n.event]?.label ?? n.event}<div class="muted tiny">${NOTIFICATION_CHANNELS[n.channel] ?? n.channel}</div></td>
+          <td class="small">${NOTIFICATION_EVENTS[n.event]?.label ?? (n.event === 'security_alert' ? 'Security alert (to a super admin)' : n.event)}<div class="muted tiny">${NOTIFICATION_CHANNELS[n.channel] ?? n.channel}</div></td>
           <td class="small">${n.to_address}</td>
           <td class="small">${n.restaurants?.name ?? '—'}</td>
           <td><span class="badge ${NOTIFICATION_STATUSES[n.status]?.badge ?? ''}">${NOTIFICATION_STATUSES[n.status]?.label ?? n.status}</span>${n.attempts > 1 ? html`<div class="muted tiny">${n.attempts} attempts</div>` : ''}</td>
@@ -199,6 +203,18 @@ export async function renderNotifications(container, me) {
       toast(`Sent ${r.sent}, failed ${r.failed}, skipped ${r.skipped}${r.reminders_queued ? ` · ${r.reminders_queued} reminders queued` : ''}`, r.failed ? 'info' : 'success');
       await load();
     } catch (error) { reportError(error); }
+  });
+  on(container, 'change', '#auto-send', async (_e, box) => {
+    const turningOn = box.checked;
+    if (turningOn && !(await confirmDialog('Send automatically? Every five minutes the queue is sent, payment reminders are queued and standing orders are placed, without anyone pressing “Send now”. Customers receive whatever is switched on under Templates once an SMS or email service is connected.', { confirmText: 'Switch on' }))) {
+      box.checked = false;
+      return;
+    }
+    try {
+      await saveCompanySettings({ auto_send_messages: turningOn });
+      toast(turningOn ? 'Messages are now sent automatically' : 'Automatic sending is off', 'success');
+      await load();
+    } catch (error) { box.checked = !turningOn; reportError(error); }
   });
   on(container, 'click', '#dry-run', async (_e, button) => {
     try {

@@ -1,5 +1,10 @@
 // =============================================================================
-// send-notifications — Supabase Edge Function (migration 018)
+// send-notifications — Supabase Edge Function (migration 018; jobs added by 037 and 038)
+//
+// One worker, three jobs, chosen by `job` in the request body:
+//   send        (default) everything below: standing orders, reminders, drain the outbox
+//   alerts      send only queued security-alert emails (event 'security_alert'); nothing else runs
+//   tidy_files  delete delivery photos that are past their keep-period (scheduler only)
 //
 // Drains the notifications OUTBOX. Database triggers queue one row per enabled
 // channel (SMS / email) for order status changes, receipts, ticket replies and
@@ -17,16 +22,20 @@
 //   EMAIL_PROVIDER  resend | brevo | none         (default none → email rows are 'skipped')
 //     resend:   RESEND_API_KEY, EMAIL_FROM ("Fresh Supply <orders@yourdomain.in>")
 //     brevo:    BREVO_API_KEY,  EMAIL_FROM
-//   CRON_SECRET     optional shared secret for the scheduler (header x-cron-secret)
+//   CRON_SECRET     optional shared secret for an OUTSIDE scheduler (header x-cron-secret).
+//                   The database's own scheduler needs no setup: it sends a secret it made
+//                   itself and this function asks check_cron_secret() whether it matches.
 //
 // Who may call it:
-//   • a scheduler (cron-job.org / GitHub Actions / Supabase cron) with x-cron-secret,
-//   • a signed-in admin with settings:edit ("Send now" on Settings → Notifications).
+//   • the database scheduler (pg_cron + pg_net: notifications_tick(), files_tick()) with x-cron-secret,
+//   • an outside scheduler with the CRON_SECRET set here,
+//   • a signed-in admin with settings:edit ("Send now" on Settings → Notifications, and the
+//     test email on Settings → Security & privacy). tidy_files is never open to a person.
 // A 'none' provider is a valid setting: rows are marked 'skipped' with a reason,
 // so nothing is lost and the log shows exactly what did not go out.
 //
 // Deploy:  supabase functions deploy send-notifications
-// Call:    POST { limit?: number, dry_run?: boolean }
+// Call:    POST { job?: "send" | "alerts" | "tidy_files", limit?: number, dry_run?: boolean }
 //          The scheduler sends "Authorization: Bearer <anon key>" (the gateway's
 //          JWT check) plus "x-cron-secret: <CRON_SECRET>" (this function's check).
 // =============================================================================
@@ -130,6 +139,56 @@ async function send(row: Row): Promise<SendResult> {
   return { ok: false, provider: "none", error: "EMAIL_PROVIDER is not set (none): message skipped", skipped: true };
 }
 
+// ---------- Shared by the send and alerts jobs -----------------------------------
+
+// deno-lint-ignore no-explicit-any
+type Admin = any;
+
+/** Send each claimed row and report back. One failure never blocks the rest. */
+async function deliver(admin: Admin, rows: Row[]) {
+  const summary = { sent: 0, failed: 0, skipped: 0 };
+  for (const row of rows) {
+    let result: SendResult;
+    try { result = await send(row); }
+    catch (e) { result = { ok: false, provider: "?", error: (e as { message?: string })?.message ?? String(e) }; }
+    if (result.ok) {
+      summary.sent++;
+      await admin.rpc("mark_notification", { p_id: row.id, p_status: "sent", p_provider: result.provider, p_provider_ref: result.ref ?? null });
+    } else {
+      const status = result.skipped ? "skipped" : "failed";
+      summary[status]++;
+      await admin.rpc("mark_notification", { p_id: row.id, p_status: status, p_provider: result.provider, p_error: result.error });
+    }
+  }
+  return summary;
+}
+
+// ---------- The tidy_files job (migration 038) ------------------------------------
+// Files must be deleted through the Storage API: removing the database row leaves the
+// file behind. delivery_photos_due() says which files; delivery_photos_removed() then
+// clears the path on the order or trip, and re-checks the rule itself before it does.
+
+async function tidyFiles(admin: Admin): Promise<[number, unknown]> {
+  const { data: due, error } = await admin.rpc("delivery_photos_due", { p_limit: 500 });
+  if (error) return [500, { error: `delivery_photos_due: ${error.message}` }];
+  const byBucket = new Map<string, string[]>();
+  for (const row of (due ?? []) as { bucket: string; path: string }[]) {
+    if (!byBucket.has(row.bucket)) byBucket.set(row.bucket, []);
+    byBucket.get(row.bucket)!.push(row.path);
+  }
+  const summary = { due: (due ?? []).length, deleted: 0, cleared: 0, errors: [] as string[] };
+  for (const [bucket, paths] of byBucket) {
+    const { data: removed, error: removeError } = await admin.storage.from(bucket).remove(paths);
+    if (removeError) { summary.errors.push(`${bucket}: ${removeError.message}`); continue; }
+    summary.deleted += removed?.length ?? 0;
+    // A file that was already gone is not in `removed`, and its path is cleared all the same.
+    const { data: cleared, error: markError } = await admin.rpc("delivery_photos_removed", { p_bucket: bucket, p_paths: paths });
+    if (markError) summary.errors.push(`${bucket}: ${markError.message}`);
+    else summary.cleared += Number(cleared ?? 0);
+  }
+  return [summary.errors.length ? 500 : 200, { ok: summary.errors.length === 0, job: "tidy_files", ...summary }];
+}
+
 // ---------- Handler ------------------------------------------------------------
 
 Deno.serve(async (req: Request) => {
@@ -144,9 +203,18 @@ Deno.serve(async (req: Request) => {
   const cronSecret = Deno.env.get("CRON_SECRET");
   const givenSecret = req.headers.get("x-cron-secret");
   let callerId: string | null = null;
-  if (cronSecret && givenSecret && givenSecret === cronSecret) {
-    callerId = null; // scheduler
-  } else {
+  let scheduler = false;
+  if (givenSecret) {
+    if (cronSecret && givenSecret === cronSecret) {
+      scheduler = true; // an outside scheduler
+    } else {
+      // The database's own scheduler: the secret lives in Vault and only the database can compare it.
+      const { data: matches } = await admin.rpc("check_cron_secret", { p_secret: givenSecret });
+      scheduler = matches === true;
+    }
+    if (!scheduler) return json(401, { error: "Wrong scheduler secret" });
+  }
+  if (!scheduler) {
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     if (!token) return json(401, { error: "Not signed in" });
     const { data: caller, error: callerError } = await admin.auth.getUser(token);
@@ -161,9 +229,26 @@ Deno.serve(async (req: Request) => {
     callerId = caller.user.id;
   }
 
-  let body: { limit?: number; dry_run?: boolean } = {};
+  let body: { limit?: number; dry_run?: boolean; job?: string } = {};
   try { body = await req.json(); } catch { /* empty body is fine */ }
   const limit = Math.max(1, Math.min(Number(body.limit) || 50, 200));
+  const job = body.job ?? "send";
+  if (!["send", "alerts", "tidy_files"].includes(job)) return json(400, { error: `Unknown job ${job}` });
+
+  // ---- Job: remove delivery photos past their keep-period (038). The database decides which.
+  if (job === "tidy_files") {
+    if (!scheduler) return json(403, { error: "Only the scheduler runs this job" });
+    return json(...(await tidyFiles(admin)));
+  }
+
+  // ---- Job: alert emails only (037). No standing orders, no reminders, no customer messages.
+  if (job === "alerts") {
+    const { data: alertRows, error: alertError } = await admin.rpc("claim_alert_emails", { p_limit: limit });
+    if (alertError) return json(500, { error: `claim_alert_emails: ${alertError.message}` });
+    const alertSummary = await deliver(admin, (alertRows ?? []) as Row[]);
+    return json(200, { ok: true, job, claimed: alertRows?.length ?? 0, ...alertSummary,
+      email_provider: Deno.env.get("EMAIL_PROVIDER") ?? "none" });
+  }
 
   // ---- 2. Standing orders (021; idempotent per day), reminders, then claim a batch.
   const { data: standing, error: soError } = await admin.rpc("run_standing_orders");
@@ -179,20 +264,7 @@ Deno.serve(async (req: Request) => {
   if (claimError) return json(500, { error: `claim_notifications: ${claimError.message}` });
 
   // ---- 3. Send each, 4. report back. One failure never blocks the rest.
-  const summary = { sent: 0, failed: 0, skipped: 0 };
-  for (const row of (rows ?? []) as Row[]) {
-    let result: SendResult;
-    try { result = await send(row); }
-    catch (e) { result = { ok: false, provider: "?", error: (e as { message?: string })?.message ?? String(e) }; }
-    if (result.ok) {
-      summary.sent++;
-      await admin.rpc("mark_notification", { p_id: row.id, p_status: "sent", p_provider: result.provider, p_provider_ref: result.ref ?? null });
-    } else {
-      const status = result.skipped ? "skipped" : "failed";
-      summary[status]++;
-      await admin.rpc("mark_notification", { p_id: row.id, p_status: status, p_provider: result.provider, p_error: result.error });
-    }
-  }
+  const summary = await deliver(admin, (rows ?? []) as Row[]);
 
   if (callerId) {
     await admin.from("audit_log").insert({

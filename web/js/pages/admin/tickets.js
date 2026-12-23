@@ -12,6 +12,7 @@ import { listTickets, listTicketMessages, openTicket, replyTicket, setTicket, li
 import { can } from '../../core/permissions.js';
 import { TICKET_STATUSES, TICKET_PRIORITIES } from '../../core/config.js';
 import { telHref, whatsappHref } from '../../core/notify.js';
+import { noteRecord } from '../../core/access-log.js';
 
 export async function renderTickets(container, me) {
   const canEdit = can(me, 'orders', 'edit');
@@ -50,6 +51,7 @@ export async function renderTickets(container, me) {
   on(container, 'click', '#new-ticket', () => newTicket());
 
   async function detail(ticket) {
+    noteRecord('ticket', ticket.ticket_number);
     const { el, close } = openModal(html`<div class="loading"><span class="spinner"></span></div>`, { title: `${ticket.ticket_number} · ${ticket.subject}`, wide: true });
     const redraw = async () => {
       const [messages, mine] = await Promise.all([listTicketMessages(ticket.id), listTickets({ restaurantId: ticket.restaurant_id, limit: 50 })]);

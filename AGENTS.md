@@ -107,6 +107,17 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
 25. **A screen wires its listeners once per visit.** The router hands each visit a fresh container element. Inside a
     screen, call `on(container, …)` once and redraw through an inner `draw()`; never re-run the screen's own render
     function from a handler (each run would add the listeners again).
+26. **A new admin screen is classified for the views record** (`web/js/core/access-log.js`, ADR 0034): it shows
+    people's details (`PERSONAL_SCREENS`) or it does not (`OTHER_SCREENS`). `npm test` fails on a screen in neither.
+    A private file is opened through the `…Url()` helpers in `api.js`, and an export through `downloadCsv` /
+    `downloadFile`, because that is where views and exports are reported from. One record in a pop-up: `noteRecord()`.
+27. **Nothing is sent or deleted on a timer from outside the database.** `pg_cron` runs `notifications_tick()` and
+    `files_tick()`; they call the `send-notifications` function with a secret only the database knows (ADR 0035).
+    A new timed job is a new `job` of that worker plus a tick, not a new cron service, workflow or secret.
+    A file in Storage is deleted through the Storage API by that worker, never by SQL (ADR 0036).
+28. **The backend is chosen by the address, and staging never reaches production** (`config.js` `BACKENDS`,
+    ADR 0037). Production stays the first entry. `scripts/apply-migrations.sh` is for staging only and refuses
+    production; production migrations are applied through the Supabase connector after review, never `db push`.
 
 ## Where things live
 ```

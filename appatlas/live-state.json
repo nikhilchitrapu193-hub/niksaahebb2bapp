@@ -35,6 +35,10 @@
         "rls": true,
         "rows": 0
       },
+      "consents": {
+        "rls": true,
+        "rows": 0
+      },
       "payments": {
         "rls": true,
         "rows": 0
@@ -111,6 +115,10 @@
         "rls": true,
         "rows": 0
       },
+      "client_errors": {
+        "rls": true,
+        "rows": 0
+      },
       "content_pages": {
         "rls": true,
         "rows": 0
@@ -147,11 +155,19 @@
         "rls": true,
         "rows": 0
       },
+      "login_attempts": {
+        "rls": true,
+        "rows": 0
+      },
       "product_pricing": {
         "rls": true,
         "rows": 0
       },
       "purchase_orders": {
+        "rls": true,
+        "rows": 0
+      },
+      "rate_limit_hits": {
         "rls": true,
         "rows": 0
       },
@@ -174,6 +190,10 @@
       "warehouse_stock": {
         "rls": true,
         "rows": 26
+      },
+      "alert_dismissals": {
+        "rls": true,
+        "rows": 0
       },
       "benchmark_prices": {
         "rls": true,
@@ -208,6 +228,10 @@
         "rows": 0
       },
       "benchmark_sources": {
+        "rls": true,
+        "rows": 0
+      },
+      "order_submissions": {
         "rls": true,
         "rows": 0
       },
@@ -368,6 +392,15 @@
         {
           "cmd": "UPDATE",
           "name": "sectors_settings_update",
+          "roles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "consents": [
+        {
+          "cmd": "SELECT",
+          "name": "consents_select",
           "roles": [
             "authenticated"
           ]
@@ -614,6 +647,15 @@
           ]
         }
       ],
+      "client_errors": [
+        {
+          "cmd": "SELECT",
+          "name": "client_errors_select",
+          "roles": [
+            "authenticated"
+          ]
+        }
+      ],
       "content_pages": [
         {
           "cmd": "SELECT",
@@ -737,6 +779,15 @@
           ]
         }
       ],
+      "login_attempts": [
+        {
+          "cmd": "SELECT",
+          "name": "login_attempts_select",
+          "roles": [
+            "authenticated"
+          ]
+        }
+      ],
       "product_pricing": [
         {
           "cmd": "SELECT",
@@ -802,6 +853,15 @@
         {
           "cmd": "SELECT",
           "name": "warehouse_stock_select",
+          "roles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "alert_dismissals": [
+        {
+          "cmd": "SELECT",
+          "name": "alert_dismissals_select",
           "roles": [
             "authenticated"
           ]
@@ -1045,6 +1105,21 @@
     "postgres": "17.11",
     "triggers": [
       {
+        "name": "audit_log_no_delete",
+        "table": "audit_log",
+        "function": "block_audit_log_write"
+      },
+      {
+        "name": "audit_log_no_truncate",
+        "table": "audit_log",
+        "function": "block_audit_log_write"
+      },
+      {
+        "name": "audit_log_no_update",
+        "table": "audit_log",
+        "function": "block_audit_log_write"
+      },
+      {
         "name": "audit_benchmark_sources",
         "table": "benchmark_sources",
         "function": "write_audit_log"
@@ -1080,6 +1155,11 @@
         "function": "set_updated_at"
       },
       {
+        "name": "two_step_company_settings",
+        "table": "company_settings",
+        "function": "enforce_two_step_settings"
+      },
+      {
         "name": "audit_content_pages",
         "table": "content_pages",
         "function": "write_audit_log"
@@ -1088,6 +1168,11 @@
         "name": "content_pages_set_updated_at",
         "table": "content_pages",
         "function": "set_updated_at"
+      },
+      {
+        "name": "audit_coupon_redemptions",
+        "table": "coupon_redemptions",
+        "function": "write_audit_log"
       },
       {
         "name": "audit_coupons",
@@ -1135,6 +1220,21 @@
         "function": "set_updated_at"
       },
       {
+        "name": "audit_delivery_returns",
+        "table": "delivery_returns",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_driver_cash",
+        "table": "driver_cash",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_goods_receipt_items",
+        "table": "goods_receipt_items",
+        "function": "write_audit_log"
+      },
+      {
         "name": "audit_goods_receipts",
         "table": "goods_receipts",
         "function": "write_audit_log"
@@ -1165,8 +1265,18 @@
         "function": "set_updated_at"
       },
       {
+        "name": "audit_order_delivery_codes",
+        "table": "order_delivery_codes",
+        "function": "write_audit_log"
+      },
+      {
         "name": "audit_order_issues",
         "table": "order_issues",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "audit_order_items",
+        "table": "order_items",
         "function": "write_audit_log"
       },
       {
@@ -1193,6 +1303,11 @@
         "name": "orders_ensure_delivery_code",
         "table": "orders",
         "function": "ensure_delivery_code"
+      },
+      {
+        "name": "orders_invoice_snapshot",
+        "table": "orders",
+        "function": "orders_snapshot_invoice"
       },
       {
         "name": "orders_notify",
@@ -1263,6 +1378,11 @@
         "name": "pricing_rules_set_updated_at",
         "table": "pricing_rules",
         "function": "set_updated_at"
+      },
+      {
+        "name": "audit_product_city_availability",
+        "table": "product_city_availability",
+        "function": "write_audit_log"
       },
       {
         "name": "audit_product_pricing",
@@ -1355,6 +1475,16 @@
         "function": "write_audit_log"
       },
       {
+        "name": "two_step_role_permissions",
+        "table": "role_permissions",
+        "function": "enforce_two_step_write"
+      },
+      {
+        "name": "audit_scheduled_prices",
+        "table": "scheduled_prices",
+        "function": "write_audit_log"
+      },
+      {
         "name": "audit_sectors",
         "table": "sectors",
         "function": "write_audit_log"
@@ -1420,6 +1550,21 @@
         "function": "set_updated_at"
       },
       {
+        "name": "audit_team_roles",
+        "table": "team_roles",
+        "function": "write_audit_log"
+      },
+      {
+        "name": "two_step_team_roles",
+        "table": "team_roles",
+        "function": "enforce_two_step_write"
+      },
+      {
+        "name": "audit_trip_orders",
+        "table": "trip_orders",
+        "function": "write_audit_log"
+      },
+      {
         "name": "audit_trips",
         "table": "trips",
         "function": "write_audit_log"
@@ -1443,86 +1588,6 @@
         "name": "warehouses_set_updated_at",
         "table": "warehouses",
         "function": "set_updated_at"
-      },
-      {
-        "name": "two_step_role_permissions",
-        "table": "role_permissions",
-        "function": "enforce_two_step_write"
-      },
-      {
-        "name": "two_step_team_roles",
-        "table": "team_roles",
-        "function": "enforce_two_step_write"
-      },
-      {
-        "name": "two_step_company_settings",
-        "table": "company_settings",
-        "function": "enforce_two_step_settings"
-      },
-      {
-        "name": "audit_order_items",
-        "table": "order_items",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_team_roles",
-        "table": "team_roles",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_driver_cash",
-        "table": "driver_cash",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_delivery_returns",
-        "table": "delivery_returns",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_order_delivery_codes",
-        "table": "order_delivery_codes",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_goods_receipt_items",
-        "table": "goods_receipt_items",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_trip_orders",
-        "table": "trip_orders",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_coupon_redemptions",
-        "table": "coupon_redemptions",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_scheduled_prices",
-        "table": "scheduled_prices",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_product_city_availability",
-        "table": "product_city_availability",
-        "function": "write_audit_log"
-      },
-      {
-        "name": "audit_log_no_update",
-        "table": "audit_log",
-        "function": "block_audit_log_write"
-      },
-      {
-        "name": "audit_log_no_delete",
-        "table": "audit_log",
-        "function": "block_audit_log_write"
-      },
-      {
-        "name": "audit_log_no_truncate",
-        "table": "audit_log",
-        "function": "block_audit_log_write"
       }
     ],
     "functions": {
@@ -1550,6 +1615,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "login_gate": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "my_city_id": {
         "trigger": false,
         "overloads": 1,
@@ -1557,6 +1628,12 @@
         "security_definer": true
       },
       "price_calc": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "request_ip": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -1587,6 +1664,12 @@
         "security_definer": true
       },
       "create_trip": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "end_session": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -1623,6 +1706,12 @@
         "security_definer": false
       },
       "save_outlet": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "two_step_ok": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -1736,6 +1825,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "dismiss_alert": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "dispatch_trip": {
         "trigger": false,
         "overloads": 1,
@@ -1766,6 +1861,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "rate_limit_ok": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "receive_goods": {
         "trigger": false,
         "overloads": 1,
@@ -1784,6 +1885,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "consent_status": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "customer_price": {
         "trigger": false,
         "overloads": 1,
@@ -1797,6 +1904,12 @@
         "security_definer": true
       },
       "is_super_admin": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "my_data_export": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -1826,7 +1939,19 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "record_consent": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "record_payment": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "security_guard": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -1837,6 +1962,12 @@
         "overloads": 1,
         "search_path_set": true,
         "security_definer": false
+      },
+      "active_sessions": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
       },
       "assign_delivery": {
         "trigger": false,
@@ -1874,6 +2005,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "security_alerts": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "set_outlet_hold": {
         "trigger": false,
         "overloads": 1,
@@ -1881,6 +2018,12 @@
         "security_definer": true
       },
       "set_trip_status": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "two_step_status": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -1928,6 +2071,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "log_client_error": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "my_customer_role": {
         "trigger": false,
         "overloads": 1,
@@ -1947,6 +2096,12 @@
         "security_definer": true
       },
       "raise_debit_note": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "require_two_step": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2024,7 +2179,31 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "tidy_housekeeping": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "two_step_required": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "two_step_verified": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "update_my_profile": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "write_audit_event": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2132,6 +2311,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "has_two_step_factor": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "notify_order_status": {
         "trigger": true,
         "overloads": 1,
@@ -2157,6 +2342,12 @@
         "security_definer": true
       },
       "receivables_summary": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "request_data_action": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2198,6 +2389,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "edit_order_v1_legacy": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "ensure_delivery_code": {
         "trigger": true,
         "overloads": 1,
@@ -2211,6 +2408,12 @@
         "security_definer": true
       },
       "receive_stock_legacy": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "record_login_attempt": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2242,6 +2445,12 @@
       },
       "apply_coupon_to_order": {
         "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "block_audit_log_write": {
+        "trigger": true,
         "overloads": 1,
         "search_path_set": true,
         "security_definer": true
@@ -2300,6 +2509,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "place_order_v8_legacy": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "record_online_payment": {
         "trigger": false,
         "overloads": 1,
@@ -2312,6 +2527,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "record_two_step_event": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "restaurant_for_outlet": {
         "trigger": false,
         "overloads": 1,
@@ -2319,6 +2540,12 @@
         "security_definer": false
       },
       "set_customer_document": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "set_marketing_consent": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2350,6 +2577,12 @@
       },
       "effective_pricing_rule": {
         "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "enforce_two_step_write": {
+        "trigger": true,
         "overloads": 1,
         "search_path_set": true,
         "security_definer": true
@@ -2390,6 +2623,12 @@
         "search_path_set": true,
         "security_definer": false
       },
+      "orders_snapshot_invoice": {
+        "trigger": true,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "queue_payment_reminders": {
         "trigger": false,
         "overloads": 1,
@@ -2422,6 +2661,12 @@
       },
       "allocate_customer_credits": {
         "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "enforce_two_step_settings": {
+        "trigger": true,
         "overloads": 1,
         "search_path_set": true,
         "security_definer": true
@@ -2485,66 +2730,6 @@
         "overloads": 1,
         "search_path_set": true,
         "security_definer": true
-      },
-      "two_step_verified": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": false
-      },
-      "has_two_step_factor": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": false
-      },
-      "two_step_required": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": false
-      },
-      "two_step_ok": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": false
-      },
-      "require_two_step": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": false
-      },
-      "two_step_status": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": false
-      },
-      "record_two_step_event": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": false
-      },
-      "enforce_two_step_write": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": true
-      },
-      "enforce_two_step_settings": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": true
-      },
-      "block_audit_log_write": {
-        "overloads": 1,
-        "search_path_set": true,
-        "security_definer": true,
-        "trigger": true
       }
     },
     "generated": "2026-12-23",
@@ -2675,7 +2860,19 @@
       },
       {
         "name": "audit_completeness",
-        "version": "20261223000001"
+        "version": "20261222203903"
+      },
+      {
+        "name": "security_monitoring",
+        "version": "20261223000002"
+      },
+      {
+        "name": "order_safeguards",
+        "version": "20261223000003"
+      },
+      {
+        "name": "privacy_tools",
+        "version": "20261223062618"
       }
     ],
     "team_roles": [

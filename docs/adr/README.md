@@ -37,3 +37,7 @@ Short notes on *why* we chose something. Add a new numbered file for each signif
 | [0031](0031-content-security-policy.md) | An enforced content security policy, with one hashed exception |
 | [0032](0032-order-safeguards.md) | One tap one order, no silent overwrite, the invoice as issued; a fresh container per screen visit |
 | [0033](0033-privacy-tools.md) | Privacy tools: built, and switched off until the words are right |
+| [0034](0034-record-of-views-and-exports.md) | A record of who looked and who exported, kept by the app itself; what it cannot see |
+| [0035](0035-alert-emails-and-the-database-scheduler.md) | Alert emails through the existing outbox; the database is the scheduler; no person handles its secret |
+| [0036](0036-delivery-photo-retention.md) | Delivery photos are removed when their job is done; the database decides, the worker deletes |
+| [0037](0037-files-backup-and-staging.md) | A backup of uploaded files, and a staging copy that cannot reach production |

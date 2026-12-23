@@ -75,6 +75,19 @@ gate, not a search for the address.
 * **Email:** verify your domain at Resend or Brevo, then `EMAIL_PROVIDER=resend|brevo`, `RESEND_API_KEY` / `BREVO_API_KEY`, `EMAIL_FROM="Fresh Supply <orders@yourdomain.in>"`. (Supabase Auth's own emails — confirmation, reset — use the SMTP settings in the Supabase dashboard; the same Resend / Brevo account provides those credentials.)
 * **Scheduler:** anything that can POST a URL every 5 minutes with a header (cron-job.org free tier, GitHub Actions schedule, or Supabase `pg_cron` + `pg_net`) → `POST https://<project>.supabase.co/functions/v1/send-notifications` with `Authorization: Bearer <anon key>` and `x-cron-secret: <CRON_SECRET>`.
 
+## Since migration 037: alert emails, and a scheduler inside the database
+* **Security alert emails** to super admins are one more event in this outbox (`security_alert`, email only, no
+  template: the text is built by `queue_alert_emails()`). They show in the Message log as "Security alert (to a
+  super admin)". Switch: Settings → Security & privacy. `docs/adr/0035`.
+* **The scheduler is the database itself.** `pg_cron` runs `notifications_tick()` every five minutes; it calls this
+  function with `pg_net` and a secret the database made and keeps in Vault (`configure_scheduler()` once per
+  environment). No cron-job.org, no workflow, no `CRON_SECRET` to type. An outside scheduler with `CRON_SECRET`
+  still works.
+* **One worker, three jobs** (`job` in the body): `send` — everything, as before; `alerts` — alert emails only, so
+  they can be on while customer messages still wait for "Send now"; `tidy_files` — removes delivery photos past
+  their keep-period (migration 038), scheduler only.
+* **Send automatically** (Message log): `company_settings.auto_send_messages`. Off by default.
+
 ## What this batch does not do (on purpose)
 * No phone-OTP sign-in (ADR 0023): email + password + the customer-access backups cover Phase 1; a SIM gateway is not reliable enough for the login path.
 * No WhatsApp Business API messages: the *WhatsApp* buttons open a chat (wa.me) for a person to type; automated WhatsApp needs a Meta-approved business account and templates (Phase 2 growth batch can add it as one more provider in the same interface).

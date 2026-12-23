@@ -1,0 +1,30 @@
+# job-photo-removal.yaml — AppAtlas guide for "Old delivery photos are removed". DRAFT until a person checks it against the app and runs:
+#   node tools/appatlas/cli.js review job-photo-removal --by "Your name"
+feature_id: "job-photo-removal"
+name: "Old delivery photos are removed"
+module: "jobs"
+status: "draft"
+drafted_by: "Claude (AI) on 2026-12-23, from migration 038, the send-notifications function and ADR 0036 — not yet checked by a person, and not yet applied to the live database"
+screens: []
+admin:
+  who_uses_it: "Nobody directly: the database checks every night at 03:07 India time."
+  what_is_this: "Removes a proof-of-delivery photo once the order was delivered more than the set number of days ago (Settings → Security & privacy, default 180), is paid, and has no open ticket or reported issue. An unpaid or disputed order keeps its photo until settled, three years at most. A loading photo is removed the same number of days after its trip closed."
+  why_it_exists: "A delivery photo shows a customer's premises and sometimes a person. It exists to settle whether a delivery happened; once that is beyond dispute, India's data-protection rules say it should go."
+  what_does_it_affect: "Only files in the delivery-pod and trip-photos buckets, and the photo field on the order or trip, which is cleared and dated. The change log records it. Customer documents, purchase bills and product photos are never touched."
+  what_if_i_change_it: "A shorter period removes more photos at the next night's run; a longer one only delays future removals. A photo already removed cannot be brought back except from a weekly files backup, for up to five weeks."
+  what_if_wrong: "If the job fails, nothing is removed and the dashboard shows \"A background job is failing — Removing old delivery photos\" with the reason. It tries again the next night."
+  prerequisites: "Migration 038 applied; version 2 of the send-notifications function deployed; configure_scheduler() run once."
+  workflow:
+    - "Settings → Security & privacy → Delivery photos → set the number of days → Save"
+    - "Nothing else to do. To check the job exists: Supabase → Integrations → Cron → files-tick"
+  when_to_call_developer: "If a photo that should have been kept has gone, or the failing-job alert repeats for more than two nights."
+evidence:
+  functions:
+    - "files_tick"
+    - "delivery_photos_due"
+    - "delivery_photos_removed"
+    - "pod_photo_due"
+    - "trip_photo_due"
+  tables:
+    - "orders"
+    - "trips"

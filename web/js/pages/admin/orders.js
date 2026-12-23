@@ -17,6 +17,7 @@ import { can } from '../../core/permissions.js';
 import { contactLinks } from '../../core/notify.js';
 import { listOutlets } from '../../core/api.js';
 import { downloadCsv } from '../../core/csv.js';
+import { noteRecord } from '../../core/access-log.js';
 
 const NEXT_STATUS = {
   placed: { to: 'confirmed', label: 'Confirm order' },
@@ -167,6 +168,7 @@ async function newOrderDialog(onPlaced) {
 }
 
 async function showOrder(order, drivers, me, refresh) {
+  noteRecord('order', order.order_number);
   const { el, close } = openModal(html`<div class="loading"><span class="spinner"></span></div>`,
     { title: order.order_number, wide: true });
   try {

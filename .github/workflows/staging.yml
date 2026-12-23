@@ -1,0 +1,87 @@
+# =============================================================================
+# Staging database
+#
+# Builds or updates the STAGING copy of the database from this repository, so a
+# database change can be tried there before it goes anywhere near production.
+#
+# Runs when the `staging` branch gets a new migration, or by hand from the
+# Actions tab. Cloudflare Pages publishes that same branch at
+# https://staging.<project>.pages.dev, and the site at that address talks to the
+# staging backend only (web/js/core/config.js). docs/staging.md has the whole
+# walk-through, including how to get a staging project on the free plan.
+#
+# Secret:    STAGING_DB_URL           the staging project's connection string
+#                                      (Supabase → Connect → Session pooler).
+# Variables: STAGING_PROJECT_URL      https://<staging-ref>.supabase.co     (optional;
+#            STAGING_PUBLISHABLE_KEY  the staging publishable key            both public)
+#            Give both and the staging copy also runs its scheduled jobs.
+#
+# It cannot touch production: scripts/apply-migrations.sh refuses the production
+# project three different ways, and SUPABASE_DB_URL is passed in only so that the
+# script can refuse an address equal to it.
+# =============================================================================
+
+name: Staging database
+
+on:
+  push:
+    branches: [staging]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/seed.sql'
+      - 'scripts/apply-migrations.sh'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Load the sample catalogue if the catalogue is empty
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-database
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Apply migrations to staging
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is staging set up?
+        id: guard
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+        run: |
+          if [ -z "${STAGING_DB_URL:-}" ]; then
+            echo "ready=no" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Staging is not set up::There is no STAGING_DB_URL secret yet. docs/staging.md says how to create the staging project and add it."
+            echo "## Staging is not set up" >> "$GITHUB_STEP_SUMMARY"
+            echo "No \`STAGING_DB_URL\` secret exists, so nothing was done. See \`docs/staging.md\`." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.ready == 'yes'
+
+      - name: Apply
+        if: steps.guard.outputs.ready == 'yes'
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_DB_URL }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          STAGING_PROJECT_URL: ${{ vars.STAGING_PROJECT_URL }}
+          STAGING_PUBLISHABLE_KEY: ${{ vars.STAGING_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          flag=""
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.seed }}" = "true" ]; then flag="--seed"; fi
+          bash scripts/apply-migrations.sh $flag 2>&1 | grep -v '^psql:.*NOTICE' | tee apply.log
+          {
+            echo "## Staging database"
+            echo
+            echo '```'
+            grep -E '^(Empty database|Applying|Migrations applied|Loading|The catalogue|Scheduler|Tables|All safeguards)' apply.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

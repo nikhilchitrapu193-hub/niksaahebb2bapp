@@ -1,0 +1,173 @@
+# =============================================================================
+# Weekly backup of uploaded files
+#
+# The nightly backup (backup.yml) holds the database ROWS. The photos and
+# documents people upload are not rows; they live in Supabase Storage and a
+# database dump does not contain them. This copies every one of them out,
+# encrypts the bundle with the same passphrase as the database backup, and keeps
+# it for 35 days (five weekly copies).
+#
+# Like backup.yml, it does nothing while the repository is public.
+#
+# Secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_SERVICE_KEY   Supabase → Project Settings → API keys → a secret key
+#                          (make one named "files-backup" so it can be revoked on
+#                          its own). It can read every file: it belongs here and
+#                          nowhere else.
+#   BACKUP_PASSPHRASE      the one backup.yml already uses.
+#
+# Space: a free private repository has 500 MB for all stored artifacts. The run
+# says how big the bundle is and warns from 80 MB, which is the point to move
+# these copies somewhere roomier (docs/runbook.md, "When the file backup grows").
+#
+# Old delivery photos are removed by the database's own nightly job, not here
+# (migration 038). A photo removed there stays in these copies until they expire,
+# five weeks at most.
+# =============================================================================
+
+name: Weekly files backup
+
+on:
+  schedule:
+    - cron: '12 20 * * 0'       # Mondays 01:42 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    name: Copy and encrypt
+    runs-on: ubuntu-latest
+    outputs:
+      files: ${{ steps.copy.outputs.files }}
+    steps:
+      - name: Only back up a private repository
+        id: guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          private=$(gh repo view "${{ github.repository }}" --json isPrivate --jq .isPrivate)
+          if [ "$private" != "true" ]; then
+            echo "ran=no" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Files backup skipped::The repository is public, so a backup stored here could be downloaded by anyone. Make the repository private and this starts working on its own."
+            echo "## Files backup skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "This repository is still **public**, so no copy of the uploaded files was taken. Make it private; nothing else needs changing." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "ran=yes" >> "$GITHUB_OUTPUT"
+
+      - name: Check the two secrets exist
+        if: steps.guard.outputs.ran == 'yes'
+        env:
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          missing=""
+          [ -z "${SERVICE_KEY:-}" ] && missing="$missing SUPABASE_SERVICE_KEY"
+          [ -z "${PASSPHRASE:-}" ] && missing="$missing BACKUP_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::error title=Files backup not configured::Missing secret(s):$missing — add them under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          if [ ${#PASSPHRASE} -lt 20 ]; then
+            echo "::error::BACKUP_PASSPHRASE is shorter than 20 characters."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.ran == 'yes'
+
+      - uses: actions/setup-node@v4
+        if: steps.guard.outputs.ran == 'yes'
+        with:
+          node-version: 22
+
+      - name: Copy every uploaded file
+        id: copy
+        if: steps.guard.outputs.ran == 'yes'
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          set -euo pipefail
+          # The production address is the first one in config.js; the key above is the only secret.
+          SUPABASE_URL=$(grep -oP "supabaseUrl:\s*'\K[^']+" web/js/core/config.js | head -1)
+          export SUPABASE_URL
+          node scripts/storage-files.js download files
+          count=$(node -e "console.log(require('./files/manifest.json').files.length)")
+          echo "files=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" = "0" ]; then
+            echo "## Nothing to back up yet" >> "$GITHUB_STEP_SUMMARY"
+            echo "No photo or document has been uploaded to the app so far." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Encrypt
+        if: steps.guard.outputs.ran == 'yes' && steps.copy.outputs.files != '0'
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y-%m-%d)
+          tar -cf plain.tar files
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
+            -pass env:BACKUP_PASSPHRASE -in plain.tar -out "fresh-supply-files-${stamp}.tar.enc"
+          shred -u plain.tar
+          bytes=$(stat -c%s "fresh-supply-files-${stamp}.tar.enc")
+          {
+            echo "backup: fresh-supply-files-${stamp}.tar.enc"
+            echo "taken:  $(date -u +'%Y-%m-%d %H:%M UTC')"
+            echo "files:  ${{ steps.copy.outputs.files }}"
+            echo "size:   ${bytes} bytes (encrypted)"
+            echo "cipher: aes-256-cbc, pbkdf2, 600000 iterations"
+            echo "restore: see docs/runbook.md, 'Restoring uploaded files'"
+          } > files-manifest.txt
+          rm -rf files
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          echo "BYTES=$bytes" >> "$GITHUB_ENV"
+          if [ "$bytes" -gt 80000000 ]; then
+            echo "::warning title=The files backup is getting large::$((bytes / 1000000)) MB a week, five copies kept. A free private repository has 500 MB for all artifacts. See docs/runbook.md, 'When the file backup grows'."
+          fi
+
+      - name: Keep it for 35 days
+        if: steps.guard.outputs.ran == 'yes' && steps.copy.outputs.files != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: files-backup-${{ env.STAMP }}
+          path: |
+            fresh-supply-files-*.tar.enc
+            files-manifest.txt
+          retention-days: 35
+
+  verify:
+    name: Open it and check every file
+    needs: backup
+    if: needs.backup.outputs.files != '' && needs.backup.outputs.files != '0'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: files-backup-*
+          merge-multiple: true
+          path: artifact
+      - name: Decrypt, unpack and compare with the manifest
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE \
+            -in artifact/fresh-supply-files-*.tar.enc | tar -xf -
+          node scripts/storage-files.js verify files | tee verify.txt
+          {
+            echo "## Files backup verified"
+            echo
+            echo '```'
+            cat verify.txt
+            echo '```'
+            echo
+            echo "Download it from the Artifacts section of this run. To open it you need \`BACKUP_PASSPHRASE\`; the steps are in \`docs/runbook.md\`, 'Restoring uploaded files'."
+          } >> "$GITHUB_STEP_SUMMARY"

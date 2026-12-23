@@ -24,6 +24,8 @@ customer, your staff, your drivers. That is what this is about.
 | Sign-in attempts: email, time, network address, which app | Everyone who signs in | `login_attempts` | Staff with Audit permission |
 | Signed-in devices: browser, network address | Everyone signed in | Supabase Auth (`auth.sessions`) | The person; super admins |
 | Browser fault reports: message, page, browser, network address | Whoever was using the page | `client_errors` | Staff with Audit permission |
+| Which screens, records and files staff opened, and what they exported or printed; with the network address | Staff of the admin app | `access_log` (migration 036) | Staff with Audit permission |
+| Security alert emails: titles and times only, no names or amounts | Super admins | `notifications`, and the email service's own logs | Staff with Settings permission |
 | Who changed what, with their name and role at the time | Staff, customers | `audit_log` (cannot be edited or deleted) | Staff with Audit permission |
 | Notice accepted / offers yes-or-no, with time and address | Everyone | `consents` | The person; staff with Audit permission |
 | Messages queued to customers (phone, email, text) | Customers | `notifications` | Staff with Notifications permission |
@@ -57,10 +59,14 @@ passwords (Supabase stores only a one-way hash), delivery codes in the change lo
 | Order submission keys | 7 days | Only stop a double tap; the order itself stays |
 | Sign-in history | 400 days | An access log. The DPDP Rules ask for logs to be kept **at least one year** |
 | Browser fault reports | 400 days | The same |
+| The record of views and exports | 400 days | The access log that rule 6(1)(c) of the DPDP Rules asks for; kept a year under rules 6(1)(e) and 8(3) |
+| Which alerts were emailed | 400 days | A log |
+| Delivery and loading photos | **180 days after delivery by default** (Settings → Security & privacy; 30 to 1095), once the order is paid and nothing about it is in dispute; three years at most whatever its state | Their purpose is settling "was it delivered". Migration 038, `docs/adr/0036` |
+| Encrypted copies of uploaded files | 35 days each (five weekly copies) | A removed photo therefore survives in a backup for at most five weeks |
 | Encrypted backups | 30 days each | A rolling month to restore from |
 
 **Never deleted by the software:** orders, invoices, payments, credit and debit notes, the change log,
-consent records, support tickets, customer documents, delivery photos, queued messages.
+consent records, support tickets, customer documents, purchase bills, product photos, queued messages.
 
 **A proposal for the rest — each line is a decision for you, with advice:**
 
@@ -69,7 +75,7 @@ consent records, support tickets, customer documents, delivery photos, queued me
 | Invoices, payments, GST records | 8 years | Your CA. GST law (CGST Act s.36) asks for 72 months from the annual return's due date; a company's books must be kept 8 financial years (Companies Act s.128). Eight covers both |
 | Orders and their lines | Same as invoices | They are the invoice's working papers |
 | Change log | Indefinitely | It is small. It is also personal data (names). Lawyer: is "indefinitely" defensible? |
-| Delivery and loading photos | 1 year, then delete | Long enough for a dispute. Needs a small server function to delete files safely — **not built** |
+| Delivery and loading photos | **Built (migration 038): 180 days by default, your choice of 30 to 1095** | Is 180 days right for your disputes? A lawyer may prefer the full limitation period for unpaid orders; the software already keeps an unpaid or disputed order's photo up to three years |
 | Customer documents (FSSAI, GST certificates) | While the account is open, plus 1 year | Lawyer / CA |
 | Support tickets | 3 years | Limitation period for a contract claim — lawyer |
 | Queued and sent messages | 1 year | They are logs of processing |

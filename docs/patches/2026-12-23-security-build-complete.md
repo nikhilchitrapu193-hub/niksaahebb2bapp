@@ -5,10 +5,7 @@ the keep-alive / change-log zip of 23 Dec): everything since your last push (`3b
 
 ## Read this first: one step is waiting for you
 
-**Three database migrations are built and tested, and are NOT live.** When I went to apply the first one,
-the Supabase connector asked for your approval — it does that for SQL containing `delete`, `revoke` or
-`drop` — and nobody was there, so it timed out. I checked afterwards: the live database is exactly as it
-was (32 migrations, 61 tables). Nothing was half-applied.
+**Update, 23 December, 11:56 India time: the three migrations (033–035) are LIVE.** They were applied in one approved run and checked straight after: 35 updates in the live log, every function identical to the tested copy, `security_guard()` reports nothing missing, the nightly tidy-up job is scheduled. `appatlas/live-state.json` is refreshed from the live database. The text below is as it was written before that, and step 2 of it is done.
 
 **Do it in this order:**
 
@@ -123,7 +120,7 @@ if it did. Tested in a real browser — see "How it was checked".
 | Vendored Supabase client vs the npm release it claims to be | Identical (line endings aside); 0 known advisories for 2.117.2. Latest is 2.121.0 — not urgent |
 | The three migrations with comments stripped (as applied) vs the files | Build an identical database |
 | Live database, before and after my failed attempt | Unchanged. Its functions match the repository |
-| `npm run check:security` | **Fails, on purpose**: three migrations not live. Goes green after step 2 |
+| `npm run check:security` | Was red for 033–035 until they were applied on 23 Dec; it is red again only for the three newer migrations of the follow-up patch (036–038) |
 
 **Not checked, because it cannot be from here:**
 * A real sign-in and a real photo upload under the new policy (the browser test used a stand-in for

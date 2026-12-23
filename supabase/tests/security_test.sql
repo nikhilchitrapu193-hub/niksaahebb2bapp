@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 382
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 395
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the record of views and exports (036) + 7 for alert emails and the scheduler (037) + 3 for photo retention (038) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -47,6 +47,7 @@ declare
   -- Migration 021 (ordering +)
   v_coupon uuid; v_so uuid; v_quote jsonb; v_ok jsonb; v_ol jsonb;
   -- Migrations 033-035 (monitoring, order safeguards, privacy tools)
+  v_x1 int; v_x2 int; v_x3 int; v_x4 uuid; v_ids uuid[]; v_body text; v_txt2 text; v_b1 boolean; v_req bigint;
   v_ts timestamptz; v_key text; v_sess uuid := gen_random_uuid(); v_sess2 uuid := gen_random_uuid(); v_sess3 uuid := gen_random_uuid(); v_hr int; v_om jsonb; v_on jsonb;
 begin
   select id into v_city from public.cities where name = 'Visakhapatnam';
@@ -3030,6 +3031,283 @@ begin
       and v_txt = 'closed'
     then 'PASS T77h housekeeping removes expired counters and keys, and sign-in history and error reports only once they are over a year old; consents and the change log are never touched'
     else 'FAIL T77h tidy_housekeeping (' || v_txt || ')' end);
+
+  -- ── T82 · who looked at, exported or printed (036) ────────────────────────
+  perform set_config('request.jwt.claims', '', true);
+  delete from public.rate_limit_hits where bucket = 'access_log';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.log_access('view', 'customers');
+  perform public.log_access('view', 'customers');                        -- the same screen again within ten minutes: one visit
+  perform public.log_access('view', 'customer', v_rcid::text);
+  perform public.log_access('export', 'customers', null, 132);
+  perform public.log_access('print', 'invoice', 'ORD-1');
+  perform public.log_access('steal', 'customers');                       -- not a kind
+  perform public.log_access('view', 'Robert''); drop table x;--');       -- not a subject
+  perform public.log_access(null, null);
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.log_access('view', 'customers');                        -- a customer: nothing is recorded…
+  select count(*) into v_n from public.access_log;                       -- …and nothing can be read
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  perform public.log_access('export', 'orders', null, 5);                -- a driver: the same
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when (select count(*) from public.access_log where user_id = v_cm) = 4
+      and (select count(*) from public.access_log where user_id = v_cm and kind = 'view' and subject = 'customers' and subject_id is null) = 1
+      and exists (select 1 from public.access_log where user_id = v_cm and kind = 'export' and row_count = 132 and user_role = 'city_manager' and user_name is not null)
+      and exists (select 1 from public.access_log where user_id = v_cm and kind = 'view' and subject = 'customer' and subject_id = v_rcid::text)
+      and not exists (select 1 from public.access_log where user_id in (v_ra, v_del)) and v_n = 0
+    then 'PASS T82a a staff member''s screen, record, export and print-out are each recorded once with who and how many rows; nonsense is ignored; customers and drivers leave no line and read none'
+    else 'FAIL T82a access_log holds ' || (select count(*) from public.access_log) || ' rows, customer could read ' || v_n end);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_txt := '';
+  begin insert into public.access_log (user_id, kind, subject) values (v_admin, 'view', 'forged'); v_txt := v_txt || 'insert ';
+  exception when insufficient_privilege then null; end;
+  begin update public.access_log set subject = 'rewritten'; v_txt := v_txt || 'update ';
+  exception when insufficient_privilege then null; end;
+  begin delete from public.access_log; v_txt := v_txt || 'delete ';
+  exception when insufficient_privilege then null; end;
+  select count(*) into v_n from public.access_log;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select count(*) into v_hr from public.access_log;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and v_n = 4 and v_hr = 0
+    then 'PASS T82b the record of views and exports cannot be forged, rewritten or emptied by anyone signed in, a super admin included; only people who may see the audit log can read it'
+    else 'FAIL T82b access_log allowed: ' || v_txt || '(super admin sees ' || v_n || ', picker sees ' || v_hr || ')' end);
+
+  update public.company_settings set work_start_hour = 6, work_end_hour = 23 where id;
+  insert into public.access_log (user_id, user_name, user_role, kind, subject, row_count, created_at)
+  select v_cm, 'City Manager', 'city_manager', 'export', 'orders', 50, date_trunc('hour', now()) + interval '1 minute' from generate_series(1, 8);
+  insert into public.access_log (user_id, user_name, user_role, kind, subject, row_count, created_at)
+  values (v_pick, 'Night Owl', 'picker', 'export', 'customers', 900,
+          (((now() at time zone 'Asia/Kolkata')::date)::timestamp + interval '3 hours') at time zone 'Asia/Kolkata');
+  insert into public.access_log (user_id, user_name, user_role, kind, subject, subject_id, created_at)
+  select v_buyer, 'Curious Buyer', 'buyer', 'view', 'customer', 'rec-' || g, date_trunc('hour', now()) + interval '2 minutes' from generate_series(1, 40) g;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_on := public.security_alerts();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when
+          exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'exports:%' and e ->> 'severity' = 'high' and e ->> 'detail' like '%City Manager%')
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'exporthours:%' and e ->> 'detail' like '%Night Owl%customers%')
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'views:%' and e ->> 'detail' like '40 %Curious Buyer%')
+    then 'PASS T82c a burst of exports, an export outside working hours and forty records opened in an hour each raise an alert naming the person'
+    else 'FAIL T82c alerts: ' || (select coalesce(string_agg(e ->> 'key', ', '), 'none') from jsonb_array_elements(v_on) e where e ->> 'key' ~ '^(exports|exporthours|views):') end);
+
+  -- ── T83 · alert emails and the scheduler (037) ────────────────────────────
+  delete from public.alert_emails;
+  delete from public.notifications where event = 'security_alert';
+  update public.company_settings set alert_emails_enabled = false, alert_email_level = 'high', auto_send_messages = false where id;
+  v_n := public.queue_alert_emails();                                    -- switched off: nothing
+  select count(*) into v_num from public.notifications where event = 'security_alert';
+  update public.company_settings set alert_emails_enabled = true where id;
+  select count(*) into v_hr from jsonb_array_elements(public.security_alerts_all(2)) a where a ->> 'severity' = 'high';
+  v_x1 := public.queue_alert_emails();                                   -- switched on: the serious ones
+  select count(*), min(n.body), bool_and(n.channel = 'email' and n.status = 'queued' and n.to_address = u.email and n.subject like '%security alert%')
+    into v_x2, v_body, v_b1
+  from public.notifications n join auth.users u on u.id = n.user_id where n.event = 'security_alert';
+  v_x3 := public.queue_alert_emails();                                   -- again: each alert is emailed once
+  v_res := v_res || jsonb_build_array(case when v_n = 0 and v_num = 0 and v_hr > 0 and v_x1 = least(v_hr, 30) and v_x3 = 0 and v_b1
+      and v_x2 = (select count(*) from public.profiles p join auth.users u on u.id = p.id where p.role = 'admin' and p.team_role = 'super_admin' and p.is_active and u.email is not null)
+      and (select count(*) from public.notifications where event = 'security_alert') = v_x2
+      and (select count(*) from public.alert_emails) = v_x1
+      and not exists (select 1 from public.alert_emails where severity <> 'high')
+    then 'PASS T83a alert emails: nothing while switched off; switched on, the ' || v_x1 || ' serious alerts go as one email to each active super admin, and are never sent twice'
+    else 'FAIL T83a queued ' || coalesce(v_x1, -1) || ' of ' || v_hr || ' serious alerts in ' || coalesce(v_x2, -1) || ' emails, then ' || coalesce(v_x3, -1) || ' (off: ' || v_n || '/' || v_num || ')' end);
+
+  v_res := v_res || jsonb_build_array(case when v_body like '%Many exports in a short time%' and v_body like '%Serious: %'
+      and v_body !~ '@' and v_body !~ '₹' and v_body not like '%City Manager%' and v_body !~* 'https?://'
+    then 'PASS T83b the alert email carries the titles and times only: no names, addresses or amounts, and no link to click'
+    else 'FAIL T83b alert email body: ' || left(coalesce(v_body, 'none'), 400) end);
+
+  update public.company_settings set alert_email_level = 'medium' where id;
+  v_x1 := public.queue_alert_emails();                                   -- now the medium ones too
+  insert into public.alert_emails (alert_key, severity, title, emailed_at)
+  select 'filler:' || g, 'high', 'filler', now() - make_interval(mins => g) from generate_series(1, 11) g;
+  insert into public.access_log (user_id, user_name, user_role, kind, subject, row_count, created_at)
+  select v_buyer, 'Curious Buyer', 'buyer', 'export', 'payments', 10, date_trunc('hour', now()) + interval '3 minutes' from generate_series(1, 8);
+  v_x2 := public.queue_alert_emails();                                   -- a thirteenth email in a day: held back
+  delete from public.alert_emails where alert_key like 'filler:%';
+  v_x3 := public.queue_alert_emails();                                   -- …and sent once the day has room
+  v_res := v_res || jsonb_build_array(case when v_x1 > 0 and exists (select 1 from public.alert_emails where severity = 'medium')
+      and v_x2 = 0 and v_x3 = 1 and exists (select 1 from public.alert_emails where alert_key like 'exports:%' and title = 'Many exports in a short time')
+    then 'PASS T83c "serious and medium" adds the medium alerts; a noisy day stops at twelve emails and what was held back goes in the next one'
+    else 'FAIL T83c medium run queued ' || v_x1 || ', over the cap queued ' || v_x2 || ', after the cap ' || v_x3 end);
+
+  insert into public.notifications (event, channel, to_address, body) values ('order_placed', 'sms', '919000000001', 'a customer message that must not be swept up');
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.send_test_alert_email(); v_txt := 'sent';
+  exception when insufficient_privilege then v_txt := 'refused'; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_key := public.send_test_alert_email()::text;
+  v_json := public.alert_email_status();
+  begin perform public.claim_alert_emails(1); v_txt := v_txt || '/claimable';
+  exception when insufficient_privilege then v_txt := v_txt || '/closed'; end;
+  reset role;
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  set local role service_role;
+  select count(*) into v_n from public.claim_alert_emails(200);
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_txt = 'refused/closed'
+      and exists (select 1 from public.notifications where id = v_key::uuid and to_address = 'admin@test.local' and subject like '%test of security alert emails')
+      and v_json ->> 'enabled' = 'true' and v_json ->> 'level' = 'medium' and (v_json ->> 'waiting')::int > 0 and jsonb_array_length(v_json -> 'recipients') >= 1
+      and v_n > 0 and not exists (select 1 from public.notifications where event = 'security_alert' and status = 'queued')
+      and exists (select 1 from public.notifications where event = 'order_placed' and to_address = '919000000001' and status = 'queued')
+    then 'PASS T83d a test email goes only to the super admin who asks; the sender''s claim for alert emails takes those and leaves customer messages alone, and is closed to signed-in users'
+    else 'FAIL T83d test email / claim: ' || v_txt || ' claimed ' || v_n || ' status ' || coalesce(v_json::text, '') end);
+
+  delete from vault.secrets;
+  delete from net.http_request_queue;
+  delete from public.scheduled_jobs;
+  v_req := public.run_scheduled_job('alerts');                           -- not configured: nothing leaves the database
+  select count(*) into v_n from net.http_request_queue;
+  v_txt := '';
+  begin perform public.configure_scheduler('https://x.supabase.co/functions/v1', 'sb_publishable_abcdefghijklmnopqrstuvwx'); v_txt := v_txt || 'path ';
+  exception when others then null; end;
+  begin perform public.configure_scheduler('https://x.supabase.co', 'sb_secret_abcdefghijklmnopqrstuvwx'); v_txt := v_txt || 'secret-key ';
+  exception when others then null; end;
+  perform public.configure_scheduler('https://test-project.supabase.co/', 'sb_publishable_abcdefghijklmnopqrstuvwx');
+  perform public.configure_scheduler('https://test-project.supabase.co', 'sb_publishable_abcdefghijklmnopqrstuvwx');
+  select decrypted_secret into v_key from vault.decrypted_secrets where name = 'cron_secret';
+  update public.notifications set status = 'queued' where event = 'security_alert';
+  perform public.notifications_tick();                                   -- alert emails waiting, automatic sending off: the alerts job
+  select url || ' ' || (body ->> 'job') || ' ' || (headers ->> 'apikey') || ' ' || (headers ->> 'x-cron-secret') into v_body
+    from net.http_request_queue order by id desc limit 1;
+  update public.company_settings set auto_send_messages = true where id;
+  perform public.notifications_tick();                                   -- automatic sending on: the full job
+  select body ->> 'job' into v_txt2 from net.http_request_queue order by id desc limit 1;
+  update public.company_settings set auto_send_messages = false where id;
+  update public.notifications set status = 'sent' where event = 'security_alert';
+  select count(*) into v_hr from net.http_request_queue;
+  perform public.notifications_tick();                                   -- nothing waiting: no call at all
+  v_res := v_res || jsonb_build_array(case when v_req is null and v_n = 0 and v_txt = '' and length(v_key) = 64
+      and (select count(*) from vault.secrets) = 3
+      and v_body = 'https://test-project.supabase.co/functions/v1/send-notifications alerts sb_publishable_abcdefghijklmnopqrstuvwx ' || v_key
+      and v_txt2 = 'send' and (select count(*) from net.http_request_queue) = v_hr
+      and exists (select 1 from public.scheduled_jobs where job = 'send' and last_request_id is not null and last_status is null)
+    then 'PASS T83e the scheduler calls nothing until it is configured, refuses a secret key or a wrong address, makes its own 64-character secret once, and calls the sender only when there is something to send'
+    else 'FAIL T83e scheduler: ' || coalesce(v_body, 'no call') || ' / ' || coalesce(v_txt2, '-') || ' / refused badly: ' || v_txt end);
+
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  set local role service_role;
+  v_txt := public.check_cron_secret(v_key)::text || '/' || public.check_cron_secret(repeat('x', 64))::text || '/' || public.check_cron_secret(null)::text;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.check_cron_secret(v_key); v_txt := v_txt || '/askable';
+  exception when insufficient_privilege then v_txt := v_txt || '/closed'; end;
+  begin select count(*) into v_n from vault.decrypted_secrets; v_txt := v_txt || '/readable';
+  exception when insufficient_privilege then v_txt := v_txt || '/sealed'; end;
+  begin perform public.run_scheduled_job('send'); v_txt := v_txt || '/runnable';
+  exception when insufficient_privilege then v_txt := v_txt || '/closed'; end;
+  begin perform public.configure_scheduler('https://evil.example', 'sb_publishable_abcdefghijklmnopqrstuvwx'); v_txt := v_txt || '/configurable';
+  exception when insufficient_privilege then v_txt := v_txt || '/closed'; end;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_txt = 'true/false/false/closed/sealed/closed/closed'
+    then 'PASS T83f only the server function can ask whether a scheduler secret is right; no signed-in user, a super admin included, can read the secret, run a job or point the scheduler elsewhere'
+    else 'FAIL T83f scheduler secret: ' || v_txt end);
+
+  select last_request_id into v_req from public.scheduled_jobs where job = 'send';
+  insert into net._http_response (id, status_code, content) values (v_req, 500, '{"error":"queue_payment_reminders: boom"}');
+  perform public.resolve_job_answers();
+  update public.notifications set status = 'skipped', error = 'EMAIL_PROVIDER is not set (none): message skipped' where event = 'security_alert';
+  insert into auth.mfa_factors (user_id, status) values (v_admin, 'verified');
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  v_on := public.security_alerts();
+  begin update public.company_settings set alert_emails_enabled = false where id; v_txt := 'switched off without the code';
+  exception when insufficient_privilege then v_txt := 'refused'; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  update public.company_settings set alert_emails_enabled = false where id;
+  v_om := public.security_alerts();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  delete from auth.mfa_factors where user_id = v_admin;
+  v_res := v_res || jsonb_build_array(case when
+          exists (select 1 from public.scheduled_jobs where job = 'send' and last_status = 500 and last_error like '%boom%')
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'job:send:%' and e ->> 'detail' like 'Sending messages: %boom%')
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'alertmail:%' and e ->> 'detail' like 'No email service is set up yet%EMAIL_PROVIDER%')
+      and not exists (select 1 from public.alert_emails where alert_key like 'alertmail:%')
+      and v_txt = 'refused' and not (select alert_emails_enabled from public.company_settings where id)
+      and exists (select 1 from jsonb_array_elements(v_om) e where e ->> 'key' like 'alertsoff:%' and e ->> 'severity' = 'high')
+      and not exists (select 1 from jsonb_array_elements(v_om) e where e ->> 'key' like 'alertmail:%')
+    then 'PASS T83g the alarm watches itself: a failing job and an unsent alert email each raise an alert; switching alert emails off needs the authenticator code and is itself an alert'
+    else 'FAIL T83g self-monitoring: switch-off ' || v_txt || ', alerts ' || (select coalesce(string_agg(e ->> 'key', ', '), 'none') from jsonb_array_elements(v_on || v_om) e where e ->> 'key' ~ '^(job|alertmail|alertsoff):') end);
+
+  -- ── T84 · delivery photos go when their job is done (038) ─────────────────
+  select array_agg(id) into v_ids from (select id from public.orders order by created_at limit 5) o;
+  select id into v_x4 from public.trips order by created_at limit 1;
+  set local session_replication_role = replica;      -- arrange five finished orders directly; the rule is what is under test
+  update public.orders set status = 'delivered', payment_status = 'paid',   delivered_at = now() - interval '200 days',  pod_photo_path = 'pod/a.jpg' where id = v_ids[1];
+  update public.orders set status = 'delivered', payment_status = 'unpaid', delivered_at = now() - interval '200 days',  pod_photo_path = 'pod/b.jpg' where id = v_ids[2];
+  update public.orders set status = 'delivered', payment_status = 'paid',   delivered_at = now() - interval '100 days',  pod_photo_path = 'pod/c.jpg' where id = v_ids[3];
+  update public.orders set status = 'delivered', payment_status = 'unpaid', delivered_at = now() - interval '1200 days', pod_photo_path = 'pod/d.jpg' where id = v_ids[4];
+  update public.orders set status = 'delivered', payment_status = 'paid',   delivered_at = now() - interval '200 days',  pod_photo_path = 'pod/e.jpg' where id = v_ids[5];
+  update public.orders set pod_photo_path = null where id <> all (v_ids);
+  insert into public.support_tickets (restaurant_id, order_id, subject, status, opened_by)
+  select restaurant_id, id, 'Was this delivered?', 'open', v_ra from public.orders where id = v_ids[5];
+  update public.trips set pre_departure_photo_path = null;
+  update public.trips set status = 'closed', closed_at = now() - interval '200 days', pre_departure_photo_path = 'trip/t.jpg' where id = v_x4;
+  set local session_replication_role = origin;
+  select string_agg(bucket || ':' || path, ',' order by path) into v_txt from public.delivery_photos_due();
+  v_res := v_res || jsonb_build_array(case when cardinality(v_ids) = 5 and v_x4 is not null and v_txt = 'delivery-pod:pod/a.jpg,delivery-pod:pod/d.jpg,trip-photos:trip/t.jpg'
+    then 'PASS T84a a delivery photo is due for removal only when the order is old enough, paid and undisputed (or three years old whatever its state); a loading photo when its trip closed long enough ago'
+    else 'FAIL T84a due for removal: ' || coalesce(v_txt, 'nothing') end);
+
+  select count(*) into v_num from public.audit_log;
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  set local role service_role;
+  v_n := public.delivery_photos_removed('delivery-pod', array['pod/a.jpg', 'pod/b.jpg', 'pod/c.jpg', 'pod/d.jpg', 'pod/e.jpg', 'pod/never-existed.jpg']);
+  v_txt := '';
+  begin perform public.delivery_photos_removed('product-photos', array['x.jpg']); v_txt := v_txt || 'other bucket accepted ';
+  exception when others then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.delivery_photos_due(); v_txt := v_txt || 'list open ';
+  exception when insufficient_privilege then null; end;
+  begin perform public.delivery_photos_removed('delivery-pod', array['pod/b.jpg']); v_txt := v_txt || 'removal open ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_n = 2 and v_txt = ''
+      and (select count(*) from public.orders where id in (v_ids[1], v_ids[4]) and pod_photo_path is null and pod_photo_removed_at is not null) = 2
+      and (select count(*) from public.orders where id in (v_ids[2], v_ids[3], v_ids[5]) and pod_photo_path is not null and pod_photo_removed_at is null) = 3
+      and (select count(*) from public.audit_log where table_name = 'orders' and action = 'update' and changes ? 'pod_photo_path' and row_id in (v_ids[1]::text, v_ids[4]::text)) = 2
+    then 'PASS T84b told that six photos were deleted, the database clears only the two the rule allows, dates them and logs it; signed-in users can neither list nor clear'
+    else 'FAIL T84b cleared ' || v_n || ' ' || v_txt end);
+
+  delete from net.http_request_queue;
+  perform public.files_tick();                                           -- the loading photo is still due: wake the job
+  select count(*), max(body ->> 'job') into v_n, v_txt from net.http_request_queue;
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  set local role service_role;
+  v_hr := public.delivery_photos_removed('trip-photos', array['trip/t.jpg']);
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  perform public.files_tick();                                           -- nothing due: the job is left asleep
+  v_res := v_res || jsonb_build_array(case when v_n = 1 and v_txt = 'tidy_files' and v_hr = 1
+      and (select count(*) from net.http_request_queue) = 1
+      and exists (select 1 from public.trips where id = v_x4 and pre_departure_photo_path is null and pre_departure_photo_removed_at is not null)
+    then 'PASS T84c the nightly check wakes the tidy job only when a photo is due, and not again once it is gone'
+    else 'FAIL T84c files_tick made ' || v_n || ' call(s) for ' || coalesce(v_txt, '-') end);
 
   -- ── T81 · the safeguards check themselves (F5) ────────────────────────────
   -- The rule that keeps the rest true: a table added without row security, a

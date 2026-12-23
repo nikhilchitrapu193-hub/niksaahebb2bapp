@@ -88,15 +88,33 @@ Messages are queued by the database and sent by the `send-notifications` Edge Fu
      template with one `##message##` variable).
    * Email: `EMAIL_PROVIDER=resend` + `RESEND_API_KEY`, or `EMAIL_PROVIDER=brevo` + `BREVO_API_KEY`; both need
      `EMAIL_FROM="Fresh Supply <orders@yourdomain.in>"` on a verified domain.
-   * `CRON_SECRET=<a long random string>` for the scheduler.
-3. **Schedule it:** any free scheduler that can POST with a header, every 5 minutes:
-   `POST https://<project-ref>.supabase.co/functions/v1/send-notifications` with headers
-   `Authorization: Bearer <anon / publishable key>` (the gateway's own check; the key from `config.js` is fine),
-   `x-cron-secret: <CRON_SECRET>` and `Content-Type: application/json`, body `{"limit": 50}`.
-   cron-job.org (free) is the simplest; a GitHub Actions `schedule` workflow or Supabase `pg_cron` + `pg_net` also work.
+3. **The scheduler** (migration 037): the database calls the function itself, so no outside cron service is needed.
+   Run once per project, in the SQL editor, with the two public values from `web/js/core/config.js`:
+   `select public.configure_scheduler('https://<project-ref>.supabase.co', '<publishable key>');`
+   It answers *Scheduler configured.* The database makes its own secret and keeps it in Vault; nobody types one.
+   Then choose what runs on the five-minute tick:
+   * Settings → Security & privacy → **Email security alerts to super admins** — alert emails only;
+   * Settings → Notifications → Message log → **Send automatically every five minutes** — everything: queued
+     customer messages, payment reminders, standing orders. Off, they wait for **Send now**.
+   (An outside scheduler still works: set `CRON_SECRET` and POST with `x-cron-secret`, as before.)
 4. **Check:** Settings → Notifications → **Check queue** shows the providers the function sees; **Send now** runs it;
    the Message log shows the result per message.
 5. **Support channels:** Settings → Notifications → Support channels — phone, WhatsApp, email, company name.
+
+### Email for alerts and customer messages (free, about ten minutes)
+Security alert emails (Settings → Security & privacy) and customer emails go through the same email service. Until
+one is connected every email is logged as *skipped*, and the Security screen says so.
+
+1. Create a free account with **Brevo** (300 emails a day) or **Resend** (100 a day). No card is needed for either.
+2. Tell the service who the emails come from: add and confirm a sender address, and authenticate the domain if it
+   asks (it gives you DNS records to add where the domain's DNS is managed). Until the business has its own domain,
+   use an address you really read; never an invented one.
+3. Create an API key there. Paste it **only** into Supabase → Edge Functions → Secrets, never into a chat, an email or
+   this repository: `EMAIL_PROVIDER=brevo` and `BREVO_API_KEY=…` (or `resend` and `RESEND_API_KEY=…`), and
+   `EMAIL_FROM="Fresh Supply <the address from step 2>"`.
+4. Settings → Security & privacy → **Send me a test email**. It says *sent*, or shows the service's own reason.
+5. **Before step 3**, look at Settings → Notifications → Templates: from the moment an email service is connected,
+   customer emails that are switched on there go out too whenever "Send now" is pressed or automatic sending is on.
 
 Supabase Auth's own emails (confirmation, reset, invite) are separate: Authentication → SMTP settings, with the same
 Resend / Brevo SMTP credentials (section 2).

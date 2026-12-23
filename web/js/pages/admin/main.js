@@ -59,6 +59,7 @@ import { renderCoupons } from './coupons.js';
 import { renderQuotes } from './quotes.js';
 import { renderAtlas } from './atlas.js';
 import { renderSecurity } from './security.js';
+import { startAccessLog, noteScreen } from '../../core/access-log.js';
 
 /** Sub-pages keep their parent menu item highlighted. */
 const PARENT_OF = { '#launch': '#settings', '#locations': '#settings', '#sectors': '#settings', '#roles': '#settings',
@@ -84,6 +85,9 @@ if (me) {
   if (can(me, 'audit', 'view')) {
     listSecurityAlerts().then((alerts) => shell.setBadge('#dashboard', alerts.filter((a) => a.severity !== 'low').length)).catch(() => {});
   }
+
+  // Which screens, records and files staff open, and what they export or print, is recorded (access-log.js).
+  startAccessLog();
 
   // An admin screen left open signs itself out (idle.js). The login page says why.
   startIdleSignOut({
@@ -112,7 +116,7 @@ if (me) {
   startRouter({
     container: $('#view'),
     fallback: can(me, 'dashboard', 'view') ? '#dashboard' : (visibleNav(me, hidden)[0]?.href ?? '#dashboard'),
-    onRoute: (key) => shell.setActive(PARENT_OF[key] ?? key),
+    onRoute: (key) => { shell.setActive(PARENT_OF[key] ?? key); noteScreen(key); },
     routes: {
       '#dashboard': guard('dashboard', (c) => renderDashboard(c, me, settings)),
       '#orders':    guard('orders', (c) => renderOrders(c, me)),

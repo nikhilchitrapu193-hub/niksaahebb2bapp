@@ -242,6 +242,23 @@ The previous functions are `place_order_v8_legacy` and `edit_order_v1_legacy`, c
 
 `company_settings`: `consent_notice_enabled` (default false), `consent_version`, `grievance_name`, `grievance_email`, `grievance_phone`.
 
+## Views record, alert emails, photo retention (migrations 036–038)
+
+| Call | Database | Who | Notes |
+|---|---|---|---|
+| `logAccess(kind, subject, id, rows)` | `log_access(p_kind, p_subject, p_subject_id, p_rows)` | staff of the admin app | `kind` view / export / print. Never throws, never waits; off until `enableAccessLog()` (only `admin/main.js` calls it). The database ignores non-staff, bad input, and the same view within ten minutes |
+| `listAccessLog({ limit })` | table `access_log` | `audit:view` | Read-only for every role |
+| `alertEmailStatus()` | `alert_email_status()` → `{ enabled, level, auto_send, scheduler_ready, recipients, waiting, last, jobs }` | `settings:view` | What the Security screen shows |
+| `queueTestAlertEmail()` | `send_test_alert_email()` → notification id | super admin | One email to the caller, five an hour at most |
+| `sendNotificationsNow({ job })` | Edge Function `send-notifications`, body `{ job }` | `settings:edit` | `job` send (default) / alerts. `tidy_files` is refused for a person |
+| `saveCompanySettings({ … })` | columns `alert_emails_enabled`, `alert_email_level` (high / medium), `auto_send_messages`, `delivery_photo_days` (30–1095) | `settings:edit` | Switching alert emails off needs the authenticator code where the person has one |
+| — | `queue_alert_emails()`, `notifications_tick()` every 5 minutes; `files_tick()` nightly (pg_cron) | — | Queue alert emails once each; call the worker only when there is something to do |
+| — | `configure_scheduler(project_url, publishable_key)` | database owner, once per environment | Stores both in Vault and makes the scheduler's secret. `scheduler_ready()` says whether it is set up |
+| — | `check_cron_secret(p)`, `claim_alert_emails(n)`, `delivery_photos_due(n)`, `delivery_photos_removed(bucket, paths)` | service key (the worker) | `delivery_photos_removed` re-checks the keep rule and clears only what it allows |
+
+`security_alerts(p_days)` is unchanged for callers; its body is `security_alerts_all()`, which adds `exports:`, `exporthours:`,
+`views:`, `alertsoff:`, `alertmail:` and `job:` alerts.
+
 ## Edge Functions
 
 | Function | Who | Body | Does |

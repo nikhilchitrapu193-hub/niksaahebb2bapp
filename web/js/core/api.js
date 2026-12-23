@@ -881,6 +881,7 @@ export async function uploadBillPhoto(file) {
 /** A short-lived link to a bill photo (the bucket is private). */
 export async function billPhotoUrl(path, seconds = 600) {
   if (!path) return null;
+  logAccess('view', `file:${config.billBucket}`, path);
   return unwrap(await supabase.storage.from(config.billBucket).createSignedUrl(path, seconds)).signedUrl;
 }
 
@@ -994,6 +995,7 @@ export async function uploadPodPhoto(file) {
 }
 export async function podPhotoUrl(path, seconds = 600) {
   if (!path) return null;
+  logAccess('view', `file:${config.podBucket}`, path);
   return unwrap(await supabase.storage.from(config.podBucket).createSignedUrl(path, seconds)).signedUrl;
 }
 
@@ -1022,6 +1024,7 @@ export async function recordTripDeparture(tripId, photoPath) {
 /** Signed URL for a trip loading photo (admin view). */
 export async function tripPhotoUrl(path, seconds = 600) {
   if (!path) return null;
+  logAccess('view', `file:${config.tripPhotosBucket}`, path);
   return unwrap(await supabase.storage.from(config.tripPhotosBucket).createSignedUrl(path, seconds)).signedUrl;
 }
 
@@ -1230,9 +1233,10 @@ export async function retryNotification(id) {
 /**
  * "Send now": runs the send-notifications Edge Function (queue reminders, then drain the outbox).
  * Returns { reminders_queued, claimed, sent, failed, skipped } or, with dryRun, the queue size and providers.
+ * job 'alerts' sends only queued security-alert emails and touches nothing else (migration 037).
  */
-export async function sendNotificationsNow({ limit = 50, dryRun = false } = {}) {
-  const { data, error } = await supabase.functions.invoke('send-notifications', { body: { limit, dry_run: dryRun } });
+export async function sendNotificationsNow({ limit = 50, dryRun = false, job = 'send' } = {}) {
+  const { data, error } = await supabase.functions.invoke('send-notifications', { body: { limit, dry_run: dryRun, job } });
   if (error) {
     let message = error.message;
     try { message = (await error.context?.json())?.error ?? message; } catch { /* keep default */ }
@@ -1338,6 +1342,7 @@ export async function uploadCustomerDocument(restaurantId, kind, file) {
 
 export async function customerDocumentUrl(path, seconds = 600) {
   if (!path) return null;
+  logAccess('view', `file:${config.documentBucket}`, path);
   return unwrap(await supabase.storage.from(config.documentBucket).createSignedUrl(path, seconds)).signedUrl;
 }
 
@@ -1687,3 +1692,38 @@ export async function getRestaurantTaxIds(restaurantId) {
   const { data } = await supabase.from('restaurants').select('gstin, fssai').eq('id', restaurantId).maybeSingle();
   return data ?? null;
 }
+
+// ---------- Who looked, alert emails, delivery photos (migrations 036-038) ----------
+
+let accessLogOn = false;
+/** The admin app switches this on at start-up (access-log.js). The customer and driver apps never do. */
+export function enableAccessLog() { accessLogOn = true; }
+
+/**
+ * Record that a member of staff opened a screen, a record or a private file, or exported or printed something.
+ * kind: 'view' | 'export' | 'print'. Never throws and never waits: a logging fault must not stop anyone working.
+ * On a database without migration 036 the call fails quietly.
+ */
+export function logAccess(kind, subject, subjectId = null, rows = null) {
+  if (!accessLogOn) return;
+  try {
+    Promise.resolve(supabase.rpc('log_access', { p_kind: kind, p_subject: subject, p_subject_id: subjectId, p_rows: rows }))
+      .catch(() => { /* never in the way */ });
+  } catch { /* never in the way */ }
+}
+
+/** The record of views, exports and print-outs. Needs audit:view. */
+export async function listAccessLog({ limit = 500 } = {}) {
+  return unwrap(await supabase.from('access_log').select('*').order('created_at', { ascending: false }).limit(limit));
+}
+
+/** { enabled, level, auto_send, scheduler_ready, recipients: [names], waiting, last: {status, error, provider, at}, jobs: [...] } */
+export async function alertEmailStatus() {
+  return unwrap(await supabase.rpc('alert_email_status'));
+}
+
+/** Queue one test email to the super admin who asks. Returns the id of the queued message. */
+export async function queueTestAlertEmail() {
+  return unwrap(await supabase.rpc('send_test_alert_email'));
+}
+

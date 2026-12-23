@@ -655,3 +655,38 @@ entries:
       - "admin-audit"
       - "infra-supabase-postgres"
     source: "docs/runbook.md#the-standing-checks"
+  - id: "alert-emails-not-going-out"
+    symptom: "The dashboard says \"Alert emails are not going out\", or the test email says \"Not sent\""
+    match:
+      - "Alert emails are not going out"
+      - "no email service is connected"
+      - "EMAIL_PROVIDER is not set"
+    cause: "Alert emails are switched on but no email service is connected to the send-notifications function, or the service refused the message. Alerts still show on the dashboard; only the email is missing."
+    fix: "Connect Brevo or Resend (free): docs/deployment.md, \"Email for alerts and customer messages\". Put the key only in Supabase → Edge Functions → Secrets. Then Settings → Security & privacy → Send me a test email."
+    features:
+      - "admin-security"
+      - "job-alert-emails"
+      - "job-send-notifications"
+    source: "docs/runbook.md#security-alerts-by-email-settings--security--privacy"
+  - id: "background-job-failing"
+    symptom: "The dashboard says \"A background job is failing\""
+    match:
+      - "A background job is failing"
+      - "Wrong scheduler secret"
+    cause: "The database asked the send-notifications function to send messages or remove old photos and the function answered with an error. 401 means the function is an older version or configure_scheduler() was never run for this project; other answers come from the email service or from Storage."
+    fix: "Read the answer in the alert. For 401: deploy the current supabase/functions/send-notifications, then run select public.configure_scheduler('<project address>', '<publishable key>') once in the SQL editor."
+    features:
+      - "job-alert-emails"
+      - "job-photo-removal"
+      - "job-send-notifications"
+    source: "docs/deployment.md#7-customer-messages-sms-and-email-optional-recommended-before-launch"
+  - id: "staging-not-connected"
+    symptom: "A page says \"This is the staging address … no staging database is connected to it yet\""
+    match:
+      - "no staging database is connected"
+      - "STAGING COPY"
+    cause: "The site was opened at an address that starts with \"staging.\", and the staging backend in web/js/core/config.js is still blank. This is deliberate: a staging address never falls back to the real database."
+    fix: "Nothing is wrong with the real app. To set staging up, follow docs/staging.md."
+    features:
+      - "infra-supabase-postgres"
+    source: "docs/staging.md#setting-it-up-once-a-project-exists"
