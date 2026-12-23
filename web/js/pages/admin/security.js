@@ -6,6 +6,8 @@
 //   * The hours your business works, so "a sensitive change at 3 a.m." means
 //     something on the dashboard's alerts.
 //   * The privacy notice switch and the grievance contact (migration 035).
+//   * Security alerts by email to super admins, with a test button (migration 037).
+//   * How long delivery photos are kept before they are removed (migration 038).
 //
 // Nothing on this screen is the security itself: sessions live in Supabase, the
 // alert rules live in the database (security_alerts), and ending someone else's
@@ -14,7 +16,8 @@
 // =============================================================================
 
 import { html, mount, on, $, withBusy, toast, reportError, confirmDialog, formatDateTime } from '../../core/ui.js';
-import { getCompanySettings, saveCompanySettings, listActiveSessions, endSession, signOutOtherSessions } from '../../core/api.js';
+import { getCompanySettings, saveCompanySettings, listActiveSessions, endSession, signOutOtherSessions,
+         alertEmailStatus, queueTestAlertEmail, sendNotificationsNow } from '../../core/api.js';
 import { can } from '../../core/permissions.js';
 import { deviceLabel } from '../../core/account-dialog.js';
 import { settingsTabs } from './settings.js';
@@ -29,15 +32,43 @@ export function hourLabel(h) {
   return h < 12 ? `${h} am` : `${h - 12} pm`;
 }
 
+const JOB_NAMES = { send: 'Sending messages', alerts: 'Sending alert emails', tidy_files: 'Removing old delivery photos' };
+
+/**
+ * What the "Security alerts by email" card says about the state of things, worst news first.
+ * Pure; exported for tests. Returns [{ tone: 'warn' | 'ok' | 'info', text }].
+ */
+export function alertEmailNotes(mail) {
+  const notes = [];
+  const last = mail.last;
+  if (last?.status === 'skipped') {
+    notes.push({ tone: 'warn', text: `The last alert email was not sent: no email service is connected yet${last.error ? ` (${last.error})` : ''}. Connecting one is free and takes about ten minutes: docs/deployment.md, “Email for alerts and customer messages”.` });
+  } else if (last?.status === 'failed') {
+    notes.push({ tone: 'warn', text: `The email service refused the last alert email${last.error ? `: ${last.error}` : ''}.` });
+  }
+  for (const job of mail.jobs ?? []) {
+    if (job.status != null && !(job.status >= 200 && job.status <= 299)) {
+      notes.push({ tone: 'warn', text: `${JOB_NAMES[job.job] ?? job.job} failed on its last run${job.error ? `: ${job.error}` : ` (the server answered ${job.status})`}.` });
+    }
+  }
+  if (!mail.scheduler_ready) {
+    notes.push({ tone: 'warn', text: 'The automatic sender is not set up on this database, so an alert email waits until someone presses “Send now” under Notifications. One command fixes it: docs/deployment.md, “The scheduler”.' });
+  }
+  if (Number(mail.waiting) > 0) notes.push({ tone: 'info', text: `${mail.waiting} alert email${Number(mail.waiting) === 1 ? ' is' : 's are'} waiting to be sent.` });
+  if (last?.status === 'sent') notes.push({ tone: 'ok', text: `The last alert email was sent ${formatDateTime(last.at)}${last.provider ? ` through ${last.provider}` : ''}.` });
+  if (!last && notes.length === 0) notes.push({ tone: 'info', text: 'No alert email has been sent yet. Use the test button to check that one reaches you.' });
+  return notes;
+}
+
 export async function renderSecurity(container, me) {
   const readOnly = !can(me, 'settings', 'edit');
   const isSuperAdmin = me.profile?.team_role === 'super_admin';
 
   async function draw() {
-    const [s, sessions] = await Promise.all([getCompanySettings(), listActiveSessions().catch(() => null)]);
+    const [s, sessions, mail] = await Promise.all([getCompanySettings(), listActiveSessions().catch(() => null), alertEmailStatus().catch(() => null)]);
     const disabled = readOnly ? 'disabled' : '';
     mount(container, html`
-      <div class="page-head"><div><h1>Settings</h1><p>Who is signed in, when alerts fire, and the privacy notice.</p></div></div>
+      <div class="page-head"><div><h1>Settings</h1><p>Who is signed in, when alerts fire and who is emailed, how long delivery photos are kept, and the privacy notice.</p></div></div>
       ${settingsTabs(me, '#security')}
 
       <section class="card card-pad stack" id="sessions">
@@ -72,6 +103,36 @@ export async function renderSecurity(container, me) {
             ${HOURS.slice(1).map((h) => html`<option value="${h}" ${h === Number(s.work_end_hour ?? 23) ? 'selected' : ''}>${hourLabel(h)}</option>`)}</select></label>
         </div>
         ${readOnly ? '' : html`<div><button class="btn primary" type="submit">Save hours</button></div>`}
+      </form>
+
+      <form class="card card-pad stack" id="alert-email-form" style="margin-top:var(--space-6)" novalidate>
+        <div><h2 style="margin-bottom:var(--space-1)">Security alerts by email</h2>
+          <p class="small muted" style="margin:0">A few minutes after a new alert appears, every active super admin gets one short email saying what happened.
+            It carries titles and times only — the names and figures stay in the app — and it never contains a link. Each alert is emailed once, and nobody gets more than twelve in a day.</p></div>
+        ${mail === null ? html`<p class="banner warn" style="margin:0">Not available yet: this needs a database update (migration 037, “alert emails”) that has not been applied to the live database.</p>` : html`
+          <label class="check"><input type="checkbox" name="alert_emails_enabled" ${mail.enabled ? 'checked' : ''} ${disabled}>
+            Email security alerts to super admins
+            <span class="muted small">(${mail.recipients.length === 0 ? 'no active super admin has an email address' : `goes to ${mail.recipients.join(' and ')}`})</span></label>
+          <label class="field" style="max-width:340px"><span class="label">Which alerts</span><select class="select" name="alert_email_level" ${disabled}>
+            <option value="high" ${mail.level === 'high' ? 'selected' : ''}>Serious alerts only</option>
+            <option value="medium" ${mail.level === 'medium' ? 'selected' : ''}>Serious and medium alerts</option></select>
+            <span class="hint">Serious: permissions, logins, two-step removed, bulk deletions or exports, repeated failed sign-ins, a missing safeguard.
+              Medium adds delivery holds, deep price cuts, changes and exports outside working hours, and privacy requests.</span></label>
+          ${alertEmailNotes(mail).map((n) => html`<p class="${n.tone === 'warn' ? 'banner warn' : 'small muted'}" style="margin:0">${n.text}</p>`)}
+          <div class="row">${readOnly ? '' : html`<button class="btn primary" type="submit">Save alert emails</button>`}
+            ${isSuperAdmin ? html`<button class="btn" type="button" id="test-alert-email">Send me a test email</button>` : ''}</div>
+          <p class="small muted" style="margin:0">Switching these emails off asks for your authenticator code if you have two-step login, and is itself an alert.</p>`}
+      </form>
+
+      <form class="card card-pad stack" id="photo-form" style="margin-top:var(--space-6)" novalidate>
+        <div><h2 style="margin-bottom:var(--space-1)">Delivery photos</h2>
+          <p class="small muted" style="margin:0">A proof-of-delivery or loading photo is removed by itself once it has done its job: the order was delivered this many days ago,
+            is paid, and has no open ticket or reported issue. An unpaid or disputed order keeps its photo until that is settled, three years at most. The removal is recorded on the order.</p></div>
+        ${s.delivery_photo_days === undefined ? html`<p class="banner warn" style="margin:0">Not available yet: this needs a database update (migration 038, “photo retention”) that has not been applied to the live database.</p>` : html`
+          <label class="field" style="max-width:260px"><span class="label">Keep delivery photos for (days)</span>
+            <input class="input" type="number" name="delivery_photo_days" min="30" max="1095" step="1" required value="${s.delivery_photo_days}" ${disabled}>
+            <span class="hint">Between 30 and 1095. 180 is about six months.</span></label>
+          ${readOnly ? '' : html`<div><button class="btn primary" type="submit">Save</button></div>`}`}
       </form>
 
       <form class="card card-pad stack" id="privacy-form" style="margin-top:var(--space-6)" novalidate>
@@ -112,6 +173,38 @@ export async function renderSecurity(container, me) {
     try {
       await withBusy($('button[type="submit"]', form), () => saveCompanySettings({ work_start_hour: start, work_end_hour: end }));
       toast('Working hours saved', 'success');
+    } catch (error) { reportError(error); }
+  });
+  on(container, 'submit', '#alert-email-form', async (event, form) => {
+    event.preventDefault();
+    const enabled = form.elements.alert_emails_enabled.checked;
+    try {
+      await withBusy($('button[type="submit"]', form), () => saveCompanySettings({ alert_emails_enabled: enabled, alert_email_level: form.elements.alert_email_level.value }));
+      toast(enabled ? 'Alert emails are on' : 'Alert emails are off', 'success');
+      await draw();
+    } catch (error) { reportError(error); }
+  });
+  on(container, 'click', '#test-alert-email', async (_e, button) => {
+    try {
+      const result = await withBusy(button, async () => {
+        await queueTestAlertEmail();
+        return sendNotificationsNow({ job: 'alerts' });
+      });
+      if (result.job !== 'alerts') toast('Queued. The server function has not been updated yet, so it goes out with the next “Send now”.', 'info');
+      else if (result.sent > 0) toast('Test email sent. Check your inbox, and the spam folder the first time.', 'success');
+      else if (result.skipped > 0) toast('Not sent: no email service is connected yet. The note below says how.', 'error');
+      else if (result.failed > 0) toast('The email service refused it. The reason is shown below.', 'error');
+      else toast('Queued. It goes out with the next five-minute run.', 'info');
+      await draw();
+    } catch (error) { reportError(error); }
+  });
+  on(container, 'submit', '#photo-form', async (event, form) => {
+    event.preventDefault();
+    const days = Number(form.elements.delivery_photo_days.value);
+    if (!Number.isInteger(days) || days < 30 || days > 1095) { toast('Give a whole number of days between 30 and 1095.', 'error'); return; }
+    try {
+      await withBusy($('button[type="submit"]', form), () => saveCompanySettings({ delivery_photo_days: days }));
+      toast('Delivery photos are now kept for ' + days + ' days', 'success');
     } catch (error) { reportError(error); }
   });
   on(container, 'submit', '#privacy-form', async (event, form) => {

@@ -7,9 +7,41 @@
 // NEVER put a privileged server-side ("secret") key in this file.
 // =============================================================================
 
+/**
+ * The backends this code can talk to. Which one is used is decided by the ADDRESS the site is opened at
+ * (environmentFor below), never by a setting someone can forget to change back.
+ *
+ * production must stay first: .github/workflows/keep-alive.yml reads the first supabaseUrl / supabaseKey in this file.
+ * staging is a second Supabase project holding test data only. It is blank until that project exists; a staging
+ * address with a blank entry shows "not connected" (supabase.js) and never falls back to production.
+ * Filling it in: docs/staging.md. The address must also be allowed in web/_headers (tests/static.test.js checks).
+ */
+export const BACKENDS = Object.freeze({
+  production: Object.freeze({
+    supabaseUrl: 'https://bzxygscjhvcwahwqgqin.supabase.co',
+    supabaseKey: 'sb_publishable_DrQ5oEUzzdeshkS3tALJQw_vf8yvCFO',
+  }),
+  staging: Object.freeze({
+    supabaseUrl: '',
+    supabaseKey: '',
+  }),
+});
+
+/**
+ * 'staging' for an address that starts with "staging." or "staging-" (staging.fresh-supply.pages.dev,
+ * staging.localhost), otherwise 'production'. Pure; exported for tests.
+ */
+export function environmentFor(hostname) {
+  return /^staging[.-]/.test(String(hostname ?? '').toLowerCase()) ? 'staging' : 'production';
+}
+
+export const environment = environmentFor(globalThis.location?.hostname);
+const backend = BACKENDS[environment];
+
 export const config = Object.freeze({
-  supabaseUrl: 'https://bzxygscjhvcwahwqgqin.supabase.co',
-  supabaseKey: 'sb_publishable_DrQ5oEUzzdeshkS3tALJQw_vf8yvCFO',
+  environment,
+  supabaseUrl: backend.supabaseUrl,
+  supabaseKey: backend.supabaseKey,
 
   appName: 'Fresh Supply',
 

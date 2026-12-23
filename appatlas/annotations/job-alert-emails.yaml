@@ -1,0 +1,40 @@
+# job-alert-emails.yaml — AppAtlas guide for "Alert emails and the five-minute tick". DRAFT until a person checks it against the app and runs:
+#   node tools/appatlas/cli.js review job-alert-emails --by "Your name"
+feature_id: "job-alert-emails"
+name: "Alert emails and the five-minute tick"
+module: "jobs"
+status: "draft"
+drafted_by: "Claude (AI) on 2026-12-23, from migration 037, the send-notifications function and ADR 0035 — not yet checked by a person, and not yet applied to the live database"
+screens: []
+admin:
+  who_uses_it: "Nobody directly: the database runs it every five minutes. Super admins receive the emails."
+  what_is_this: "Every five minutes the database works out which security alerts have not been emailed yet and queues one short email to each active super admin, then asks the message sender to send them. With \"Send automatically\" on (Settings → Notifications → Message log) the same tick also sends queued customer messages, payment reminders and standing orders."
+  why_it_exists: "An alert that waits on the dashboard is only seen when someone signs in. A failed-sign-in burst or a permission change at 3 a.m. should reach a phone."
+  what_does_it_affect: "The message outbox (one row per email), the list of alerts already emailed, and the last-run status of the background jobs shown on Settings → Security & privacy. It changes no order, price, customer or permission."
+  what_if_i_change_it: "Switching alert emails on or changing which alerts are emailed is done on Settings → Security & privacy and takes effect within five minutes. Switching them off asks for the authenticator code and raises an alert."
+  what_if_wrong: "If no email service is connected, each alert email is marked skipped and the dashboard says \"Alert emails are not going out\" with the reason. Alerts still show on the dashboard and under Audit log → Alerts. Nothing is lost."
+  prerequisites: "Migration 037 applied; version 2 of the send-notifications function deployed; configure_scheduler() run once; an email service connected (docs/deployment.md, section 7)."
+  workflow:
+    - "Settings → Security & privacy → tick \"Email security alerts to super admins\" → Save"
+    - "Press \"Send me a test email\" and check the inbox"
+    - "To check the job exists: Supabase → Integrations → Cron → notifications-tick"
+  common_errors:
+    - symptom: "\"Not sent: no email service is connected yet\""
+      solution: "Connect Brevo or Resend: docs/deployment.md, \"Email for alerts and customer messages\". The key goes only into Supabase → Edge Functions → Secrets."
+    - symptom: "The dashboard says \"A background job is failing\""
+      solution: "The alert carries the server's answer. 401 usually means the function is still version 1 or configure_scheduler() was not run for this project."
+  when_to_call_developer: "If a test email says sent but never arrives after checking spam, or the job fails with an answer that is not about the email service."
+evidence:
+  functions:
+    - "notifications_tick"
+    - "queue_alert_emails"
+    - "claim_alert_emails"
+    - "send_test_alert_email"
+    - "alert_email_status"
+    - "run_scheduled_job"
+    - "check_cron_secret"
+    - "configure_scheduler"
+  tables:
+    - "alert_emails"
+    - "scheduled_jobs"
+    - "notifications"

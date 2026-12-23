@@ -30,8 +30,19 @@ export function toCsv(rows, columns) {
   return [header, ...lines].join('\r\n');
 }
 
-/** Hand a piece of text to the browser as a file to save. */
-export function downloadFile(filename, text, type = 'text/plain;charset=utf-8') {
+const downloadListeners = new Set();
+/**
+ * Be told about every file the app hands to the browser: fn({ name, rows }) where rows is the
+ * number of rows in a CSV, else null. The admin app records exports with it (access-log.js).
+ * Returns a function that stops listening.
+ */
+export function onDownload(fn) {
+  downloadListeners.add(fn);
+  return () => downloadListeners.delete(fn);
+}
+
+/** Hand a piece of text to the browser as a file to save. `rows` is only passed on to onDownload listeners. */
+export function downloadFile(filename, text, type = 'text/plain;charset=utf-8', rows = null) {
   const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -41,12 +52,15 @@ export function downloadFile(filename, text, type = 'text/plain;charset=utf-8') 
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+  for (const fn of downloadListeners) {
+    try { fn({ name: filename, rows }); } catch { /* a listener must never stop a download */ }
+  }
 }
 
 /** Trigger a download of `rows` as `filename` (add .csv yourself). */
 export function downloadCsv(filename, rows, columns) {
   // The BOM makes Excel read ₹ and other non-ASCII characters correctly.
-  downloadFile(filename, '\uFEFF' + toCsv(rows, columns), 'text/csv;charset=utf-8');
+  downloadFile(filename, '\uFEFF' + toCsv(rows, columns), 'text/csv;charset=utf-8', rows.length);
 }
 
 /**

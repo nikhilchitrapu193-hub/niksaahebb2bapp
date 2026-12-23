@@ -70,6 +70,9 @@ export async function renderTrips(container, me) {
             ⚠️ <strong>Loading photo not yet uploaded</strong> — driver must photograph the packed vehicle before starting deliveries.
           </div>` : ''}
 
+        ${!loadingPhotoUrl && trip.pre_departure_photo_removed_at ? html`
+          <p class="small muted" style="margin-bottom:var(--space-3)">The loading photo was removed on ${formatDate(trip.pre_departure_photo_removed_at)}, under the keep-period for delivery photos (Settings → Security &amp; privacy).</p>` : ''}
+
         ${loadingPhotoUrl ? html`
           <div style="margin-bottom:var(--space-4)">
             <p class="label" style="margin-bottom:var(--space-2)">Loading photo (taken at warehouse)</p>

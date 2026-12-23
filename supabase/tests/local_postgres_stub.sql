@@ -72,3 +72,32 @@ grant all on storage.objects, storage.buckets to anon, authenticated, service_ro
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated;
+
+-- ---------- Vault and pg_net stand-ins (migration 037) -----------------------
+-- Real Supabase encrypts Vault secrets and pg_net really makes the call. Here a
+-- secret is a plain row and a "call" is a row in net.http_request_queue, which
+-- is enough to test who may read the secret and what would have been sent.
+create schema if not exists vault;
+create table if not exists vault.secrets (
+  id uuid primary key default gen_random_uuid(), name text unique, description text default '',
+  secret text not null, created_at timestamptz default now(), updated_at timestamptz default now());
+create or replace view vault.decrypted_secrets as
+  select id, name, description, secret, secret as decrypted_secret, created_at, updated_at from vault.secrets;
+create or replace function vault.create_secret(new_secret text, new_name text default null, new_description text default '', new_key_id uuid default null)
+returns uuid language sql as $$ insert into vault.secrets (secret, name, description) values (new_secret, new_name, new_description) returning id $$;
+create or replace function vault.update_secret(secret_id uuid, new_secret text default null, new_name text default null, new_description text default null, new_key_id uuid default null)
+returns void language sql as $$
+  update vault.secrets set secret = coalesce(new_secret, secret), name = coalesce(new_name, name),
+         description = coalesce(new_description, description), updated_at = now() where id = secret_id $$;
+
+create schema if not exists net;
+create table if not exists net.http_request_queue (
+  id bigint generated always as identity primary key, method text not null default 'POST', url text not null,
+  headers jsonb not null, body jsonb, timeout_milliseconds integer not null);
+create table if not exists net._http_response (
+  id bigint, status_code integer, content_type text, headers jsonb, content text, timed_out boolean, error_msg text,
+  created timestamptz not null default now());
+create or replace function net.http_post(url text, body jsonb default '{}'::jsonb, params jsonb default '{}'::jsonb,
+  headers jsonb default '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds integer default 2000)
+returns bigint language sql as $$
+  insert into net.http_request_queue (url, headers, body, timeout_milliseconds) values (url, headers, body, timeout_milliseconds) returning id $$;

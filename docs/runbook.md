@@ -398,6 +398,41 @@ is itself logged with their name.
 
 **What does not raise an alert:** somebody *looking* at something. The log records changes, not views.
 
+## Who looked at what, and who exported (Audit log → Views & exports)
+The change log shows what was *changed*. This tab shows what was *seen*: every admin screen with people's details
+that someone opened, every order, ticket, delivery photo, purchase bill or customer document they opened, and every
+export or print-out with its number of rows. Filter by person or by kind; export it (that export is recorded too).
+
+* The same screen or record opened again within ten minutes counts once.
+* Kept for a year and a little; nobody signed in can add, change or delete a line, a super admin included.
+* Three alerts watch it: eight exports in an hour by one person, an export outside working hours, forty records
+  opened in an hour.
+* **What it cannot see:** someone reading the database with their own tools instead of these screens. They still
+  read only what their role allows. `docs/adr/0034` explains why this stack cannot record that.
+
+## Security alerts by email (Settings → Security & privacy)
+Tick **Email security alerts to super admins** and choose *serious only* or *serious and medium*. A few minutes
+after a new alert appears each active super admin gets one short email: titles and times only, no names or
+amounts, and never a link. Each alert is emailed once; nobody gets more than twelve emails in a day.
+
+* **Send me a test email** queues one to you and sends it straight away. *Sent* means the email service accepted
+  it; check the spam folder the first time.
+* "Not sent: no email service is connected yet" — follow `docs/deployment.md`, "Email for alerts and customer
+  messages". Nothing is lost meanwhile: alerts still show on the dashboard and under Audit log → Alerts.
+* Alert emails that stop arriving raise their own alert, **Alert emails are not going out**, with the reason.
+* Switching them off asks for your authenticator code if you have two-step login, and is itself a serious alert.
+* A super admin who should stop receiving them: deactivate the account or change its role (Team).
+
+## Delivery photos: how long they are kept
+Settings → Security & privacy → **Delivery photos**: the number of days (default 180, between 30 and 1095). A
+proof-of-delivery photo is removed by itself once the order was delivered that long ago, is paid, and has no open
+ticket or reported issue; an unpaid or disputed order keeps its photo until settled, three years at most. A loading
+photo goes the same number of days after its trip closed. The trip screen then says when it was removed, and the
+change log has the line. Nothing else is removed: documents, bills and product photos stay.
+
+It runs at 03:07 India time and only when something is due. If it fails, the dashboard shows **A background job is
+failing — Removing old delivery photos** with the reason, and the photo stays until the next night.
+
 ## Sign-ins, the wait after wrong passwords, and signed-in devices
 * **Five wrong passwords** for one account from one network address make that address wait: one minute,
   then five, then fifteen. Another address — the real owner at home — is not affected, so a stranger
@@ -659,3 +694,41 @@ The dump holds the database: every table, function, policy and row, including lo
 the website files (those are in GitHub), the Edge Functions (also in GitHub, under
 `supabase/functions/`), or anything stored in Supabase Storage — product photos, delivery photos,
 customer documents. Storage is not yet backed up; it is on the list.
+
+## Backup of uploaded files (weekly)
+The nightly backup holds the database. Photos and documents are files, and are backed up separately, every Monday
+at 01:42 India time, by `.github/workflows/files-backup.yml`: every file in every storage bucket is copied out,
+bundled, encrypted with `BACKUP_PASSPHRASE`, kept for 35 days (five copies), then opened again and checked file by
+file. Like the database backup it does nothing while the repository is public.
+
+### Setting it up (once)
+1. Supabase → Project Settings → API keys → **Create new secret key**, name it `files-backup`. Copy it once.
+2. GitHub → the repository → Settings → Secrets and variables → Actions → New repository secret:
+   `SUPABASE_SERVICE_KEY` = that key. (`BACKUP_PASSPHRASE` is already there from the database backup.)
+   The key can read and write every file. It belongs in that one box: never in a chat, an email or the repository.
+3. Actions → **Weekly files backup** → Run workflow. The run's summary says how many files and bytes.
+
+### Restoring uploaded files
+1. Actions → the run you want → Artifacts → download `files-backup-<date>`, unzip it.
+2. Decrypt and unpack (Git Bash, macOS or Linux; it asks for the passphrase):
+   `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in fresh-supply-files-<date>.tar.enc | tar -xf -`
+3. Check the copy, with no network involved: `node scripts/storage-files.js verify files`
+4. Put the files back. Set the two values for this one terminal window only, then name the project you mean:
+   `SUPABASE_URL=https://<ref>.supabase.co SUPABASE_SERVICE_KEY=<secret key> node scripts/storage-files.js restore files --confirm <ref>.supabase.co`
+   Every file returns to the bucket and path it came from, replacing what is there. Without `--confirm` and the
+   exact host, nothing is uploaded.
+5. Close that terminal. If the key was typed anywhere it could be read later, revoke it in Supabase and make a new one.
+
+A photo removed under the keep-period (above) is still in the weekly copies until they expire, five weeks at most.
+That is what a backup is; it is said in `docs/data-protection.md`.
+
+### When the file backup grows
+A free private repository has 500 MB for all stored artifacts, database backups included. The weekly run warns once
+one bundle passes 80 MB. Then either shorten `retention-days` in the workflow, or send the bundle somewhere roomier
+instead (any storage you control; the bundle is encrypted before it leaves the runner). Ask before changing it.
+
+## The staging copy
+A second copy of the app with test data only, for trying a change before it reaches the real one:
+`docs/staging.md`. Its address begins with `staging.`, every page wears an orange strip saying so, and it cannot
+talk to the production database.
+

@@ -35,8 +35,9 @@ jobs:
         id: config
         run: |
           set -euo pipefail
-          url=$(grep -oP "supabaseUrl:\s*'\K[^']+" web/js/core/config.js)
-          key=$(grep -oP "supabaseKey:\s*'\K[^']+" web/js/core/config.js)
+          # config.js lists production first, then the staging copy: take the first of each.
+          url=$(grep -oP "supabaseUrl:\s*'\K[^']+" web/js/core/config.js | head -1)
+          key=$(grep -oP "supabaseKey:\s*'\K[^']+" web/js/core/config.js | head -1)
           [ -n "$url" ] && [ -n "$key" ] || { echo "::error::Could not read supabaseUrl / supabaseKey from web/js/core/config.js"; exit 1; }
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "::add-mask::$key"

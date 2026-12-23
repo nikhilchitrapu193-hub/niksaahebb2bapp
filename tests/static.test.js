@@ -255,3 +255,62 @@ test('placeholder customer quotes on the home page stay hidden', () => {
   }
   assert.ok(!/<strong>\s*\d+\+\s*<\/strong>\s*<span>products listed/.test(home), 'the "products listed" tile must come from the catalogue, not a typed number');
 });
+
+// ---------- Views record, staging, backups (migrations 036-038) ----------
+
+
+test('every admin screen is classified for the views record: it shows people\'s details (opening it is recorded) or it does not', () => {
+  const main = readFileSync(join(WEB, 'js/pages/admin/main.js'), 'utf8');
+  const routes = [...main.matchAll(/^\s*'(#[a-z-]+)':\s*guard\(/gm)].map((m) => m[1]);
+  assert.ok(routes.length >= 30, `found only ${routes.length} routes: has admin/main.js changed shape?`);
+  // Read from the source (this file runs without a browser or a database client to import it with).
+  const source = readFileSync(join(WEB, 'js/core/access-log.js'), 'utf8');
+  const personal = source.match(/export const PERSONAL_SCREENS = Object\.freeze\(\{([\s\S]*?)\}\);/)[1];
+  const other = source.match(/export const OTHER_SCREENS = Object\.freeze\(\[([\s\S]*?)\]\);/)[1];
+  const classified = new Set([...[...personal.matchAll(/'(#[a-z-]+)':/g)].map((m) => m[1]), ...[...other.matchAll(/'(#[a-z-]+)'/g)].map((m) => m[1])]);
+  assert.deepEqual(routes.filter((route) => !classified.has(route)), [],
+    'a new admin screen must be added to PERSONAL_SCREENS or OTHER_SCREENS in web/js/core/access-log.js');
+  assert.deepEqual([...classified].filter((route) => !routes.includes(route)), [], 'access-log.js lists a screen that no longer exists');
+  assert.match(main, /onRoute:[^\n]*noteScreen\(key\)/, 'the router must report every screen change');
+  assert.match(main, /startAccessLog\(\)/);
+});
+
+test('only the admin app switches the views record on', () => {
+  const users = files.filter((f) => f.endsWith('.js') && /startAccessLog\(\)|enableAccessLog\(\)/.test(readFileSync(f, 'utf8')))
+    .map((f) => f.slice(WEB.length + 1).split(sep).join('/')).sort();
+  assert.deepEqual(users, ['js/core/access-log.js', 'js/core/api.js', 'js/pages/admin/main.js']);
+});
+
+test('production is the first backend in config.js, and a staging backend is allowed by the security policy before it is used', async () => {
+  const source = readFileSync(join(WEB, 'js/core/config.js'), 'utf8');
+  const { BACKENDS } = await import('../web/js/core/config.js');
+  const first = source.match(/supabaseUrl:\s*'([^']+)'/)[1];
+  assert.equal(first, BACKENDS.production.supabaseUrl, 'keep-alive.yml and files-backup.yml read the FIRST supabaseUrl in config.js: production must stay first');
+  const headers = readFileSync(join(WEB, '_headers'), 'utf8');
+  for (const [name, backend] of Object.entries(BACKENDS)) {
+    if (!backend.supabaseUrl) continue;
+    assert.match(backend.supabaseKey, /^sb_publishable_|^eyJ/, `${name}: the key in config.js must be the publishable one`);
+    const origin = new URL(backend.supabaseUrl).origin;
+    assert.ok(headers.includes(origin), `${name}: ${origin} is in config.js but not allowed in web/_headers (connect-src and img-src), so that copy of the site could not reach its database`);
+    assert.ok(headers.includes(origin.replace('https://', 'wss://')), `${name}: ${origin.replace('https://', 'wss://')} is missing from connect-src in web/_headers`);
+  }
+  const client = readFileSync(join(WEB, 'js/core/supabase.js'), 'utf8');
+  assert.match(client, /if \(!config\.supabaseUrl \|\| !config\.supabaseKey\)[\s\S]*throw new Error/, 'a staging address with no staging backend must stop, never fall back to production');
+});
+
+test('the workflows that read config.js take the first address, and none of them carries a secret', () => {
+  const dir = join(ROOT, '.github/workflows');
+  for (const name of ['keep-alive.yml', 'files-backup.yml']) {
+    assert.match(readFileSync(join(dir, name), 'utf8'), /supabaseUrl:\\s\*'\\K\[\^'\]\+" web\/js\/core\/config\.js \| head -1/, `${name} must take the first supabaseUrl (production)`);
+  }
+  for (const name of readdirSync(dir)) {
+    const text = readFileSync(join(dir, name), 'utf8');
+    assert.ok(!/sb_secret_[A-Za-z0-9]|eyJhbGciOi|postgres(ql)?:\/\/[^\s'"$]*:[^\s'"$@]+@/.test(text), `${name} contains what looks like a key or a connection string: secrets go in GitHub secrets`);
+  }
+  const staging = readFileSync(join(dir, 'staging.yml'), 'utf8');
+  assert.match(staging, /bash scripts\/apply-migrations\.sh/);
+  assert.match(staging, /branches: \[staging\]/);
+  const runner = readFileSync(join(ROOT, 'scripts/apply-migrations.sh'), 'utf8');
+  assert.match(runner, /web\/js\/core\/config\.js/, 'the runner must read the production reference from config.js, not carry its own copy');
+  assert.equal((runner.match(/REFUSED:/g) ?? []).length >= 4, true, 'the refusals to touch production must stay');
+});

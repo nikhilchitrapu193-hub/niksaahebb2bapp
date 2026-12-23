@@ -14,6 +14,10 @@
 // =============================================================================
 
 import { logClientError } from './api.js';
+import { showEnvironmentBanner } from './environment.js';
+
+// Every page loads this module, so this is also where a staging copy announces itself (environment.js).
+showEnvironmentBanner();
 
 const MAX_PER_PAGE = 5;
 const seen = new Set();

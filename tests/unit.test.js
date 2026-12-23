@@ -781,3 +781,89 @@ test('an older database (before migration 034) still takes and edits orders: the
   await assert.rejects(() => apiModule.placeOrder([], { idempotencyKey: 'key-12345678' }), /Credit limit reached/);
   useFake(createFake());
 });
+
+// ---------- Views & exports, alert emails, staging, the files backup (migrations 036-038) ----------
+const accessLog = await import('../web/js/core/access-log.js');
+const { describeAccess } = await import('../web/js/pages/admin/audit.js');
+const { alertEmailNotes } = await import('../web/js/pages/admin/security.js');
+const { environmentFor, BACKENDS } = await import('../web/js/core/config.js');
+const { environmentBanner } = await import('../web/js/core/environment.js');
+const { safePath } = await import('../scripts/storage-files.js');
+
+test('an export is recorded under its file name without the dates, so the same report on two days is one subject', () => {
+  const { exportSubject } = accessLog;
+  assert.equal(exportSubject('customers.csv'), 'customers');
+  assert.equal(exportSubject('sales-city-2026-12-01-to-2026-12-23.csv'), 'sales-city');
+  assert.equal(exportSubject('pick-list-2026-12-23.csv'), 'pick-list');
+  assert.equal(exportSubject('receivables-trend-8w.csv'), 'receivables-trend-8w');
+  assert.equal(exportSubject('My Data (final).JSON'), 'my-data-final');
+  assert.equal(exportSubject(''), 'file');
+  assert.equal(exportSubject(null), 'file');
+  assert.ok(exportSubject('x'.repeat(200) + '.csv').length <= 60);
+  assert.match(exportSubject("'; drop table x;--.csv"), /^[a-z0-9][a-z0-9:_.-]*$/, 'always something log_access() accepts');
+});
+
+test('no admin screen is in both lists of the views record', () => {
+  const personal = Object.keys(accessLog.PERSONAL_SCREENS);
+  assert.deepEqual(personal.filter((route) => accessLog.OTHER_SCREENS.includes(route)), []);
+  for (const name of Object.values(accessLog.PERSONAL_SCREENS)) assert.match(name, /^[a-z0-9][a-z0-9:_.-]*$/);
+});
+
+test('a line of the views record reads as a sentence', () => {
+  assert.equal(describeAccess({ kind: 'view', subject: 'customers', subject_id: null }), 'Opened the Customers screen');
+  assert.equal(describeAccess({ kind: 'view', subject: 'order', subject_id: 'ORD-1042' }), 'Opened order ORD-1042');
+  assert.equal(describeAccess({ kind: 'view', subject: 'file:delivery-pod', subject_id: 'o1/pod.jpg' }), 'Opened a delivery photo');
+  assert.equal(describeAccess({ kind: 'export', subject: 'customers', row_count: 132 }), 'Exported customers (132 rows)');
+  assert.equal(describeAccess({ kind: 'export', subject: 'orders', row_count: 1 }), 'Exported orders (1 row)');
+  assert.equal(describeAccess({ kind: 'export', subject: 'my-data', row_count: null }), 'Exported my-data');
+  assert.equal(describeAccess({ kind: 'print', subject: 'pick-list', subject_id: null }), 'Printed Pick list');
+  assert.equal(describeAccess({ kind: 'view', subject: 'something-new', subject_id: null }), 'Opened the something-new screen');
+});
+
+test('the alert-email card says the worst thing first, and says how to fix it', () => {
+  const base = { enabled: true, level: 'high', scheduler_ready: true, recipients: ['Asha'], waiting: 0, last: null, jobs: [] };
+  assert.match(alertEmailNotes(base)[0].text, /No alert email has been sent yet/);
+  const skipped = alertEmailNotes({ ...base, last: { status: 'skipped', error: 'EMAIL_PROVIDER is not set (none): message skipped' } });
+  assert.equal(skipped[0].tone, 'warn');
+  assert.match(skipped[0].text, /no email service is connected yet \(EMAIL_PROVIDER is not set/);
+  assert.match(skipped[0].text, /docs\/deployment\.md/);
+  assert.match(alertEmailNotes({ ...base, last: { status: 'failed', error: '401 Invalid API key' } })[0].text, /refused the last alert email: 401 Invalid API key/);
+  const notReady = alertEmailNotes({ ...base, scheduler_ready: false, waiting: 2 });
+  assert.match(notReady[0].text, /automatic sender is not set up/);
+  assert.match(notReady[1].text, /2 alert emails are waiting/);
+  const jobs = alertEmailNotes({ ...base, jobs: [{ job: 'tidy_files', status: 500, error: 'delivery-pod: boom' }, { job: 'alerts', status: 200, error: null }, { job: 'send', status: null }] });
+  assert.equal(jobs.filter((n) => n.tone === 'warn').length, 1, 'a job that answered 200, or has not answered yet, is not a problem');
+  assert.match(jobs[0].text, /Removing old delivery photos failed on its last run: delivery-pod: boom/);
+  const sent = alertEmailNotes({ ...base, last: { status: 'sent', provider: 'brevo', at: '2026-12-23T06:00:00Z' } });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].tone, 'ok');
+  assert.match(sent[0].text, /sent .* through brevo/);
+});
+
+test('the backend is chosen by the address: only an address that starts with "staging." or "staging-" is staging', () => {
+  assert.equal(environmentFor('www.freshsupply.dpdns.org'), 'production');
+  assert.equal(environmentFor('fresh-supply.pages.dev'), 'production');
+  assert.equal(environmentFor('localhost'), 'production');
+  assert.equal(environmentFor(undefined), 'production');
+  assert.equal(environmentFor('staging.fresh-supply.pages.dev'), 'staging');
+  assert.equal(environmentFor('STAGING.freshsupply.dpdns.org'), 'staging');
+  assert.equal(environmentFor('staging-2.fresh-supply.pages.dev'), 'staging');
+  assert.equal(environmentFor('staging.localhost'), 'staging');
+  assert.equal(environmentFor('stagingfood.example'), 'production', 'a name that merely begins with the letters is not staging');
+  assert.equal(environmentFor('not-staging.example'), 'production');
+  assert.match(BACKENDS.production.supabaseUrl, /^https:\/\/[a-z0-9]+\.supabase\.co$/);
+  assert.notEqual(BACKENDS.staging.supabaseUrl, BACKENDS.production.supabaseUrl, 'staging must never be the production project');
+  assert.equal(Boolean(BACKENDS.staging.supabaseUrl), Boolean(BACKENDS.staging.supabaseKey), 'fill in both staging values or neither');
+});
+
+test('a staging copy wears a strip across the top; production wears nothing', () => {
+  assert.equal(environmentBanner('production'), null);
+  const bar = environmentBanner('staging');
+  assert.equal(bar.id, 'env-banner');
+  assert.match(bar.textContent, /^STAGING COPY — test data only/);
+});
+
+test('the files backup refuses a file name that could write outside its folder', () => {
+  for (const good of ['a.jpg', 'orders/123/pod.jpg', 'r-1/fssai.pdf', 'name with spaces.png']) assert.equal(safePath(good), true, good);
+  for (const bad of ['../x', 'a/../../etc/passwd', '/etc/passwd', 'a//b', '', 'a/./b', 'a\\..\\b', null]) assert.equal(safePath(bad), false, String(bad));
+});

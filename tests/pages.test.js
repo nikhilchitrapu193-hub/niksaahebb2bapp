@@ -2859,6 +2859,166 @@ test('admin: Security & privacy lists who is signed in, ends a session, and save
     { consent_notice_enabled: true, consent_version: '1', grievance_name: 'Ravi Kumar', grievance_email: 'grievance@fresh.in', grievance_phone: '' });
 });
 
+const ACCESS = [
+  { id: 4, user_id: 'u-admin', user_name: 'Asha Admin', user_role: 'super_admin', kind: 'export', subject: 'customers', subject_id: null, row_count: 132, ip: '203.0.113.7', created_at: '2026-12-23T05:00:00Z' },
+  { id: 3, user_id: 'u-pick', user_name: 'Pavan Picker', user_role: 'picker', kind: 'view', subject: 'file:delivery-pod', subject_id: 'o-9/pod.jpg', row_count: null, ip: '198.51.100.4', created_at: '2026-12-23T04:00:00Z' },
+  { id: 2, user_id: 'u-pick', user_name: 'Pavan Picker', user_role: 'picker', kind: 'view', subject: 'order', subject_id: 'ORD-1042', row_count: null, ip: '198.51.100.4', created_at: '2026-12-23T03:59:00Z' },
+  { id: 1, user_id: 'u-admin', user_name: 'Asha Admin', user_role: 'super_admin', kind: 'view', subject: 'customers', subject_id: null, row_count: null, ip: '203.0.113.7', created_at: '2026-12-23T03:00:00Z' },
+];
+
+test('admin: opening a screen with people\'s details and exporting from it are reported; the Views & exports tab lists and filters them', async () => {
+  const { document, window, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { access_log: ACCESS },
+    rpc: { ...ADMIN_RPC, security_alerts: () => [], log_access: () => null },
+  });
+  window.URL.createObjectURL = () => 'blob:test';
+  window.URL.revokeObjectURL = () => {};
+  globalThis.URL.createObjectURL = window.URL.createObjectURL; globalThis.URL.revokeObjectURL = window.URL.revokeObjectURL;
+  globalThis.Blob = window.Blob;
+  location.hash = '#audit';
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('[data-tab="access"]'));
+  await waitFor(() => fake.calls.some((c) => c.name === 'log_access'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'log_access').args, { p_kind: 'view', p_subject: 'audit-log', p_subject_id: null, p_rows: null },
+    'the audit log holds names and addresses, so opening it is itself recorded');
+
+  document.querySelector('[data-tab="access"]').click();
+  await waitFor(() => /Exported customers \(132 rows\)/.test(document.body.textContent));
+  const text = () => document.querySelector('.table').textContent;
+  assert.match(text(), /Opened a delivery photo/);
+  assert.match(text(), /o-9\/pod\.jpg/);
+  assert.match(text(), /Opened order ORD-1042/);
+  assert.match(text(), /Opened the Customers screen/);
+  assert.match(text(), /Pavan Picker/);
+  assert.match(document.body.textContent, /leaves no line here/, 'the screen says what it cannot see');
+
+  const kind = document.querySelector('#access-kind');
+  kind.value = 'export';
+  kind.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await waitFor(() => !/Opened order/.test(text()));
+  assert.match(text(), /Exported customers/);
+  assert.equal(document.querySelectorAll('.table tbody tr').length, 1);
+
+  document.querySelector('#export-access').click();
+  await waitFor(() => fake.calls.some((c) => c.name === 'log_access' && c.args.p_kind === 'export'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'log_access' && c.args.p_kind === 'export').args,
+    { p_kind: 'export', p_subject: 'views-and-exports', p_subject_id: null, p_rows: 1 }, 'exporting the record of exports is recorded too, with the number of rows');
+});
+
+test('a private file link is reported only by an app that has switched reporting on: the admin app does, the customer and driver apps never do', async () => {
+  const { fake } = setup({
+    session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,
+    rpc: { log_access: () => null },
+  });
+  const api = await importFresh('web/js/core/api.js');                  // a fresh copy, as every page load gets
+  assert.match(await api.customerDocumentUrl('r-1/fssai.pdf'), /signed\/customer-documents\/r-1\/fssai\.pdf$/);
+  api.logAccess('export', 'orders', null, 5);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(fake.calls.some((c) => c.name === 'log_access'), false, 'off until enableAccessLog() is called');
+
+  api.enableAccessLog();                                                // what admin/main.js does at start-up
+  await api.podPhotoUrl('o-9/pod.jpg');
+  await api.tripPhotoUrl('t-1/load.jpg');
+  await api.billPhotoUrl('b-1/bill.jpg');
+  await api.customerDocumentUrl('r-1/fssai.pdf');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(fake.calls.filter((c) => c.name === 'log_access').map((c) => `${c.args.p_kind} ${c.args.p_subject} ${c.args.p_subject_id}`), [
+    'view file:delivery-pod o-9/pod.jpg', 'view file:trip-photos t-1/load.jpg', 'view file:purchase-bills b-1/bill.jpg', 'view file:customer-documents r-1/fssai.pdf']);
+  const orphan = setup({ session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER });   // no log_access on this database
+  await api.podPhotoUrl('o-9/pod.jpg');                                 // still returns the link; the failed report is swallowed
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(orphan.fake.calls.filter((c) => c.name === 'log_access').length, 1);
+});
+
+const MAIL = { enabled: false, level: 'high', auto_send: false, scheduler_ready: true, recipients: ['Asha Admin', 'Saaheb Thakur'], waiting: 0, last: null, jobs: [] };
+
+test('admin: Security & privacy switches alert emails on, sends a test and says plainly when no email service is connected; sets how long delivery photos are kept', async () => {
+  let mail = { ...MAIL };
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { company_settings: [{ ...COMPANY, work_start_hour: 6, work_end_hour: 23, consent_notice_enabled: false, consent_version: '1', delivery_photo_days: 180 }] },
+    rpc: { ...ADMIN_RPC, active_sessions: () => SESSIONS, log_access: () => null, alert_email_status: () => mail,
+      send_test_alert_email: () => 'n-1',
+      'send-notifications': (body) => {
+        mail = { ...mail, last: { status: 'skipped', error: 'EMAIL_PROVIDER is not set (none): message skipped', provider: 'none', at: '2026-12-23T06:00:00Z' } };
+        return { ok: true, job: body.job, claimed: 1, sent: 0, failed: 0, skipped: 1, email_provider: 'none' };
+      } },
+  });
+  location.hash = '#security';
+  await importFresh('web/js/pages/admin/main.js');
+  const form = await waitFor(() => document.querySelector('#alert-email-form'));
+  assert.match(form.textContent, /goes to Asha Admin and Saaheb Thakur/);
+  assert.match(form.textContent, /never contains a link/);
+  assert.match(form.textContent, /No alert email has been sent yet/);
+
+  form.elements.alert_emails_enabled.checked = true;
+  form.elements.alert_email_level.value = 'medium';
+  submit(document, form);
+  await waitFor(() => fake.calls.some((c) => c.type === 'update' && c.table === 'company_settings'));
+  assert.deepEqual(fake.calls.find((c) => c.type === 'update').payload, { alert_emails_enabled: true, alert_email_level: 'medium' });
+
+  (await waitFor(() => document.querySelector('#test-alert-email'))).click();
+  await waitFor(() => fake.calls.some((c) => c.type === 'function'));
+  assert.equal(fake.calls.filter((c) => c.name === 'send_test_alert_email').length, 1);
+  assert.deepEqual(fake.calls.find((c) => c.type === 'function'), { type: 'function', name: 'send-notifications', body: { limit: 50, dry_run: false, job: 'alerts' } },
+    'the test sends alert emails only: no reminders, no standing orders, no customer messages');
+  await waitFor(() => /no email service is connected yet \(EMAIL_PROVIDER is not set/.test(document.querySelector('#alert-email-form').textContent));
+  assert.ok(document.querySelector('#alert-email-form .banner.warn'), 'an unsent alert email is a warning, not small print');
+
+  const photos = document.querySelector('#photo-form');
+  assert.equal(photos.elements.delivery_photo_days.value, '180');
+  photos.elements.delivery_photo_days.value = '10';
+  submit(document, photos);                                             // under the minimum: refused in the browser
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fake.calls.filter((c) => c.type === 'update').length, 1);
+  photos.elements.delivery_photo_days.value = '90';
+  submit(document, photos);
+  await waitFor(() => fake.calls.filter((c) => c.type === 'update').length === 2);
+  assert.deepEqual(fake.calls.filter((c) => c.type === 'update')[1].payload, { delivery_photo_days: 90 });
+});
+
+test('admin: on a database without the newer updates, the alert-email and photo cards say "not available yet" and the rest of the screen works', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { company_settings: [{ ...COMPANY, work_start_hour: 6, work_end_hour: 23 }] },
+    rpc: { ...ADMIN_RPC, active_sessions: () => SESSIONS },
+  });
+  location.hash = '#security';
+  await importFresh('web/js/pages/admin/main.js');
+  const form = await waitFor(() => document.querySelector('#alert-email-form'));
+  assert.match(form.textContent, /Not available yet: this needs a database update \(migration 037/);
+  assert.equal(form.querySelector('#test-alert-email'), null);
+  assert.match(document.querySelector('#photo-form').textContent, /Not available yet: this needs a database update \(migration 038/);
+  assert.ok(document.querySelector('#sessions table'), 'the list of devices is still there');
+  assert.ok(document.querySelector('#hours-form button[type="submit"]'));
+});
+
+test('admin: "Send automatically" on the message log asks first, then saves the switch; alert emails show under their own name', async () => {
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { company_settings: [{ ...COMPANY, auto_send_messages: false }], notification_settings: [],
+      notifications: [{ id: 'n-1', event: 'security_alert', channel: 'email', to_address: 'a@x.com', subject: 'Fresh Supply: 1 security alert needs a look', body: 'x', status: 'skipped',
+        error: 'EMAIL_PROVIDER is not set (none): message skipped', attempts: 1, created_at: '2026-12-23T06:00:00Z', restaurants: null }] },
+    rpc: { ...ADMIN_RPC, log_access: () => null },
+  });
+  location.hash = '#notifications';
+  document.defaultView.location.hash = '#notifications';   // tabs are same-page anchors: keep jsdom's real hash in step so a tab click fires no hashchange
+  await new Promise((r) => setTimeout(r, 0));
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-tab="log"]'))).click();
+  const box = await waitFor(() => document.querySelector('#auto-send'));
+  assert.equal(box.checked, false);
+  assert.match(document.body.textContent, /Security alert \(to a super admin\)/);
+  box.checked = true;
+  box.dispatchEvent(new (document.defaultView.Event)('change', { bubbles: true }));
+  const yes = await waitFor(() => document.querySelector('[data-yes]'));
+  assert.match(yes.closest('.modal').textContent, /without anyone pressing/);
+  yes.click();
+  await waitFor(() => fake.calls.some((c) => c.type === 'update' && c.table === 'company_settings'));
+  assert.deepEqual(fake.calls.find((c) => c.type === 'update').payload, { auto_send_messages: true });
+});
+
 test('header: "Your account" shows your devices, downloads your data, and sends correction and deletion requests', async () => {
   const { document, window, fake } = setup({
     session: { user: { id: 'u-r', email: 'r@x.com' } }, profile: RESTAURANT_USER,

@@ -12,7 +12,7 @@
 // =============================================================================
 
 import { html, mount, on, $, formatDateTime, reportError, withBusy } from '../../core/ui.js';
-import { listAuditLog, listUsers, listSecurityAlerts, dismissAlert, listSignIns, listClientErrors } from '../../core/api.js';
+import { listAuditLog, listUsers, listSecurityAlerts, dismissAlert, listSignIns, listClientErrors, listAccessLog } from '../../core/api.js';
 import { can } from '../../core/permissions.js';
 import { downloadCsv } from '../../core/csv.js';
 import { alertsList } from './dashboard.js';
@@ -37,7 +37,29 @@ export const TABLE_LABELS = {
   alerts: 'Alerts dismissed', privacy: 'Privacy requests',
 };
 
-const TABS = [['changes', 'Changes'], ['alerts', 'Alerts'], ['signins', 'Sign-ins'], ['errors', 'App errors']];
+const TABS = [['changes', 'Changes'], ['access', 'Views & exports'], ['alerts', 'Alerts'], ['signins', 'Sign-ins'], ['errors', 'App errors']];
+
+/** access_log.subject for a screen → the name on the screen. Unlisted subjects show as they are. */
+const SCREEN_LABELS = {
+  customers: 'Customers', orders: 'Orders', quotes: 'Quotes', issues: 'Order issues', tickets: 'Support tickets', team: 'Team',
+  'audit-log': 'Audit log', 'signed-in-devices': 'Security & privacy', messages: 'Message log', receivables: 'Receivables',
+  receipts: 'Payment receipts', reports: 'Reports', 'pick-list': 'Pick list', trips: 'Trips', 'driver-cash': 'Driver cash',
+  'purchase-orders': 'Purchase orders', 'goods-receipts': 'Goods receipts', 'supplier-rates': 'Supplier rates',
+};
+const FILE_LABELS = {
+  'file:delivery-pod': 'a delivery photo', 'file:trip-photos': 'a loading photo',
+  'file:customer-documents': 'a customer document', 'file:purchase-bills': 'a purchase bill',
+};
+
+/** One line of the views-and-exports record, in words. Pure; exported for tests. */
+export function describeAccess(x) {
+  const rows = x.row_count == null ? '' : ` (${x.row_count} row${x.row_count === 1 ? '' : 's'})`;
+  if (x.kind === 'export') return `Exported ${x.subject}${rows}`;
+  if (x.kind === 'print') return `Printed ${SCREEN_LABELS[x.subject] ?? x.subject}${x.subject_id ? ` ${x.subject_id}` : ''}`;
+  if (FILE_LABELS[x.subject]) return `Opened ${FILE_LABELS[x.subject]}`;
+  if (x.subject_id) return `Opened ${x.subject} ${x.subject_id}`;
+  return `Opened the ${SCREEN_LABELS[x.subject] ?? x.subject} screen`;
+}
 
 /** "price: 32 → 33" lines for an update; a short "created"/"deleted" otherwise. */
 export function describeChanges(entry) {
@@ -59,6 +81,9 @@ export async function renderAudit(container, me) {
   let entries = [];
   let signIns = [];
   let errors = [];
+  let access = [];
+  let accessWho = '';
+  let accessKind = '';
 
   const tabStrip = () => html`<div class="tabs" role="tablist">${TABS.map(([key, label]) =>
     html`<a role="tab" href="#audit" data-tab="${key}" aria-selected="${String(key === tab)}">${label}</a>`)}</div>`;
@@ -66,6 +91,7 @@ export async function renderAudit(container, me) {
   const who = (e) => e.changed_by_name || nameOf[e.changed_by] || (e.changed_by ? e.changed_by.slice(0, 8) : 'system');
 
   async function draw() {
+    if (tab === 'access') return drawAccess();
     if (tab === 'alerts') return drawAlerts();
     if (tab === 'signins') return drawSignIns();
     if (tab === 'errors') return drawErrors();
@@ -98,10 +124,44 @@ export async function renderAudit(container, me) {
   }
 
   /** The three newer tabs read tables and functions from migration 033. Until that is applied, say so plainly. */
-  const notYet = (title) => mount(container, html`
+  const notYet = (title, update = 'migration 033, "security monitoring"') => mount(container, html`
     <div class="page-head"><div><h1>Audit log</h1><p>${title}</p></div></div>
     ${tabStrip()}
-    <div class="card card-pad"><div class="empty"><strong>Not available yet.</strong>This list needs a database update (migration 033, "security monitoring") that has not been applied to the live database. The Changes tab works as before.</div></div>`);
+    <div class="card card-pad"><div class="empty"><strong>Not available yet.</strong>This list needs a database update (${update}) that has not been applied to the live database. The Changes tab works as before.</div></div>`);
+
+  const shownAccess = () => access.filter((x) => (!accessWho || x.user_id === accessWho) && (!accessKind || x.kind === accessKind));
+
+  /** Who opened which screen, record or private file, and who exported or printed what (migration 036). */
+  async function drawAccess() {
+    try { access = await listAccessLog(); } catch { return notYet('Views & exports', 'migration 036, "access log"'); }
+    const people = [...new Map(access.map((x) => [x.user_id, x.user_name || nameOf[x.user_id] || x.user_id.slice(0, 8)])).entries()];
+    const rows = shownAccess();
+    mount(container, html`
+      <div class="page-head"><div><h1>Audit log</h1><p>${rows.length} of the latest ${access.length} screens, records and files opened by staff, and exports and print-outs (kept for a year)</p></div>
+        ${can(me, 'audit', 'export') ? html`<button class="btn" id="export-access">Export CSV</button>` : ''}</div>
+      ${tabStrip()}
+      <div class="toolbar">
+        <select class="select" id="access-who" aria-label="Person" style="max-width:240px"><option value="">Everyone</option>
+          ${people.map(([id, name]) => html`<option value="${id}" ${id === accessWho ? 'selected' : ''}>${name}</option>`)}</select>
+        <select class="select" id="access-kind" aria-label="Kind" style="max-width:200px">
+          ${[['', 'Opened, exported and printed'], ['view', 'Opened'], ['export', 'Exported'], ['print', 'Printed']].map(([value, label]) =>
+            html`<option value="${value}" ${value === accessKind ? 'selected' : ''}>${label}</option>`)}</select>
+      </div>
+      <div class="card"><div class="table-wrap"><table class="table">
+        <thead><tr><th>When</th><th>Who</th><th>What</th><th>Network address</th></tr></thead>
+        <tbody>${rows.length === 0 ? html`<tr><td colspan="4"><div class="empty">Nothing recorded yet. Lines appear as staff use the admin app.</div></td></tr>`
+          : rows.map((x) => html`<tr>
+            <td class="nowrap muted small">${formatDateTime(x.created_at)}</td>
+            <td class="small">${x.user_name || nameOf[x.user_id] || x.user_id.slice(0, 8)}${x.user_role ? html`<div class="tiny muted">${x.user_role.replace(/_/g, ' ')}</div>` : ''}</td>
+            <td class="small">${x.kind === 'view' ? '' : html`<span class="badge ${x.kind === 'export' ? 'pending' : ''}">${x.kind === 'export' ? 'Export' : 'Print'}</span> `}${describeAccess(x)}${
+              FILE_LABELS[x.subject] && x.subject_id ? html`<div class="tiny muted">${x.subject_id}</div>` : ''}</td>
+            <td class="small muted">${x.ip ?? '—'}</td>
+          </tr>`)}
+        </tbody></table></div></div>
+      <p class="small muted" style="margin-top:var(--space-3)">Recorded by the admin app itself as people use it: the same screen or record opened again within ten minutes
+        counts once. Someone who reads the database with their own tools instead of these screens still sees only what their role allows, but leaves no line here.
+        A burst of exports, an export outside working hours, or many records opened in an hour shows under Alerts.</p>`);
+  }
 
   async function drawAlerts() {
     let alerts;
@@ -169,6 +229,13 @@ export async function renderAudit(container, me) {
     { key: 'row_id', label: 'Record' },
     { key: 'action', label: 'Action' },
     { label: 'Changes', value: (e) => describeChanges(e).map((c) => c.old === null ? c.key : `${c.key}: ${c.old} -> ${c.new}`).join('; ') },
+  ]));
+  on(container, 'change', '#access-who', (_e, el) => { accessWho = el.value; draw().catch(reportError); });
+  on(container, 'change', '#access-kind', (_e, el) => { accessKind = el.value; draw().catch(reportError); });
+  on(container, 'click', '#export-access', () => downloadCsv('views-and-exports.csv', shownAccess(), [
+    { key: 'created_at', label: 'When' }, { key: 'user_name', label: 'Who' }, { key: 'user_role', label: 'Role' },
+    { label: 'What', value: (x) => describeAccess(x) }, { key: 'subject_id', label: 'Record or file' },
+    { key: 'row_count', label: 'Rows' }, { key: 'ip', label: 'Network address' },
   ]));
   on(container, 'click', '#export-signins', () => downloadCsv('sign-ins.csv', signIns, [
     { key: 'created_at', label: 'When' }, { key: 'email', label: 'Account' },

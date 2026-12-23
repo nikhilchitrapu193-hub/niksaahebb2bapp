@@ -107,6 +107,17 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
 25. **A screen wires its listeners once per visit.** The router hands each visit a fresh container element. Inside a
     screen, call `on(container, …)` once and redraw through an inner `draw()`; never re-run the screen's own render
     function from a handler (each run would add the listeners again).
+26. **A new admin screen is classified for the views record** (`web/js/core/access-log.js`, ADR 0034): it shows
+    people's details (`PERSONAL_SCREENS`) or it does not (`OTHER_SCREENS`). `npm test` fails on a screen in neither.
+    A private file is opened through the `…Url()` helpers in `api.js`, and an export through `downloadCsv` /
+    `downloadFile`, because that is where views and exports are reported from. One record in a pop-up: `noteRecord()`.
+27. **Nothing is sent or deleted on a timer from outside the database.** `pg_cron` runs `notifications_tick()` and
+    `files_tick()`; they call the `send-notifications` function with a secret only the database knows (ADR 0035).
+    A new timed job is a new `job` of that worker plus a tick, not a new cron service, workflow or secret.
+    A file in Storage is deleted through the Storage API by that worker, never by SQL (ADR 0036).
+28. **The backend is chosen by the address, and staging never reaches production** (`config.js` `BACKENDS`,
+    ADR 0037). Production stays the first entry. `scripts/apply-migrations.sh` is for staging only and refuses
+    production; production migrations are applied through the Supabase connector after review, never `db push`.
 
 ## Where things live
 ```
@@ -148,19 +159,26 @@ runner cannot reach Supabase; page tests use the fake client.
 - **Site**: `https://www.freshsupply.dpdns.org` (Cloudflare Pages, build output `dist`, Pages Function guarding `/appatlas/`)
 
 ### Migrations vs live (snapshot taken 2026-12-23 from the live database — see the Repo vs live page)
-35 files in `supabase/migrations/`. The live migration log has 32 rows:
-* 31 files are recorded in the live log (live version numbers differ from the file names; matched by name).
+38 files in `supabase/migrations/`. The live migration log has 35 rows:
+* 34 files are recorded in the live log (live version numbers differ from the file names; matched by name).
 * `20261030000002_super_admin_reset.sql` was **applied by hand** (no log row); its function was replaced by
   `20261214000002_ops_fixes.sql`, which is logged. To tidy the log: `supabase migration repair --status applied 20261030000002`.
 * The live log has `20261028000001_customer_organisation_v2`: an empty marker row with no SQL, so nothing is missing from the repo.
-* **NOT YET LIVE (23 Dec 2026): `…000002_security_monitoring` (033), `…000003_order_safeguards` (034),
-  `…000004_privacy_tools` (035).** Built and tested locally (382 checks pass on a from-scratch database). The
-  Supabase connector asked for approval to apply them and nobody was there to give it. Until they are applied,
-  `npm run check:security` fails on purpose, and the screens that need them say "not available yet"; ordering
-  works either way (`placeOrder` / `editOrder` retry without the new argument on an older database).
-  **After applying: refresh `appatlas/live-state.json`, run `npm run atlas`, copy `appatlas/out/` into `docs/appatlas/out/`.**
-* Live: 61 tables + 2 views (RLS on every table), 171 functions (every SECURITY DEFINER one with `search_path` set),
-  96 triggers. `tests/fixtures/live-schema.json` describes the schema the repo's migrations produce (live + 033–035).
+* **LIVE since 23 Dec 2026, 11:56 India time: `…000002_security_monitoring` (033), `…000003_order_safeguards` (034),
+  `…000004_privacy_tools` (035)**, applied in one approved run and checked afterwards (every function identical to the
+  tested copy; `security_guard()` reports nothing).
+* **NOT YET LIVE (23 Dec 2026): `…000005_access_log` (036), `…000006_alert_emails` (037), `…000007_photo_retention`
+  (038), and version 2 of the `send-notifications` Edge Function.** Built and tested locally (395 checks pass on a
+  from-scratch database, and again on a copy of the live state after one combined run). The Supabase connector
+  asked for approval to apply them and nobody was there to give it. Until they are applied,
+  `npm run check:security` fails on purpose, and the screens that need them say "not available yet"; the views
+  record is reported by the admin app and quietly ignored by a database that cannot store it yet.
+  **To apply: the combined, comment-stripped SQL is the three files in order, then
+  `select public.configure_scheduler('<project url>', '<publishable key>')`, then deploy the function.
+  After applying: refresh `appatlas/live-state.json`, run `npm run atlas`, copy `appatlas/out/` into `docs/appatlas/out/`.**
+* Live: 67 tables + 2 views (RLS on every table), 191 functions (every SECURITY DEFINER one with `search_path` set),
+  97 triggers, cron jobs `publish-due-prices` and `tidy-housekeeping`. `tests/fixtures/live-schema.json` describes the
+  schema the repo's migrations produce (live + 036–038).
 * Two-step login (031) is live; Nikhil has enrolled, Saaheb has not, so "Require two-step" stays off.
 * The change log (032) is append-only for every role and covers order lines, roles, driver cash, returns and more.
 * Never run `supabase db push` against this project: the version numbers do not match the file names.
@@ -199,9 +217,12 @@ runner cannot reach Supabase; page tests use the fake client.
 | 20261214000005_delivery_code_always.sql | Trigger `orders_ensure_delivery_code`: every order gets a code when it becomes `out_for_delivery`; a driver can finish only through `complete_delivery()` (not `set_order_status`). Applied live 14 Dec 2026 |
 | 20261218000001_two_step_login.sql | Two-step login (ADR 0029): `two_step_ok()`, `require_two_step()`, gates on roles, permissions, holds, reset; `company_settings.require_two_step` / `test_mode`. Applied live 18 Dec 2026 |
 | 20261223000001_audit_completeness.sql | Change log covers 10 more tables, keeps the person's name and role, and cannot be updated, deleted or truncated by any role. Applied live 23 Dec 2026 |
-| 20261223000002_security_monitoring.sql | **Not live.** Sign-in history and the wait after wrong passwords (`login_gate`, `record_login_attempt`), browser error log, `security_alerts()`, `security_guard()`, sessions (`active_sessions`, `end_session`), working hours (ADR 0030) |
-| 20261223000003_order_safeguards.sql | **Not live.** `place_order(…, p_idempotency_key)`, `edit_order(…, p_expected_updated_at)`, `orders.invoice_snapshot` taken on delivery (ADR 0032) |
-| 20261223000004_privacy_tools.sql | **Not live.** `consents`, `consent_status()`, `my_data_export()`, `request_data_action()`, grievance contact in `support_channels()`, nightly `tidy_housekeeping()` (ADR 0033) |
+| 20261223000002_security_monitoring.sql | Applied live 23 Dec 2026. Sign-in history and the wait after wrong passwords (`login_gate`, `record_login_attempt`), browser error log, `security_alerts()`, `security_guard()`, sessions (`active_sessions`, `end_session`), working hours (ADR 0030) |
+| 20261223000003_order_safeguards.sql | Applied live 23 Dec 2026. `place_order(…, p_idempotency_key)`, `edit_order(…, p_expected_updated_at)`, `orders.invoice_snapshot` taken on delivery (ADR 0032) |
+| 20261223000004_privacy_tools.sql | Applied live 23 Dec 2026. `consents`, `consent_status()`, `my_data_export()`, `request_data_action()`, grievance contact in `support_channels()`, nightly `tidy_housekeeping()` (ADR 0033) |
+| 20261223000005_access_log.sql | **Not live.** `access_log` and `log_access()`: which screens, records and files staff open, and what they export or print (ADR 0034). `security_guard()` learns three table names |
+| 20261223000006_alert_emails.sql | **Not live.** Alert emails through the `notifications` outbox (`queue_alert_emails`, `claim_alert_emails`, `send_test_alert_email`, `alert_email_status`); the scheduler (`configure_scheduler`, `run_scheduled_job`, `check_cron_secret`, `notifications_tick`, `scheduled_jobs`, pg_net, Vault); `security_alerts()` now wraps `security_alerts_all()` with six more kinds of alert; `auto_send_messages` (ADR 0035) |
+| 20261223000007_photo_retention.sql | **Not live.** `delivery_photos_due()`, `delivery_photos_removed()`, `files_tick()`, `company_settings.delivery_photo_days`, `orders.pod_photo_removed_at` (ADR 0036) |
 
 ### Key DB function signatures (call these exactly)
 ```sql
@@ -280,8 +301,8 @@ Deploy with `supabase functions deploy razorpay-order` and `supabase functions d
 - Warehouse management page (`warehouse.js`) — deleted in Fleetbase cleanup
 
 ### Critical patterns that are easy to get wrong
-0. **Three migrations are waiting to be applied (033–035).** Check `npm run check:security` before assuming a
-   function from them exists live.
+0. **Three migrations are waiting to be applied (036–038), with version 2 of `send-notifications`.** Check
+   `npm run check:security` before assuming a function from them exists live. 033–035 are live.
 1. `write_audit_log()` is a **trigger**, not a callable function — never call it directly
 2. `has_permission` takes **2 args** (module, action) — no uid arg
 3. SECURITY DEFINER functions must have `SET search_path = ''` to prevent search_path injection
