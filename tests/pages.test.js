@@ -2413,6 +2413,90 @@ test('admin: a super admin changes a login\'s email through user-login; a custom
 // WhatsApp reminder link, the /appatlas/ guard (functions/appatlas/_middleware.js)
 // =============================================================================
 
+// ---- Migration 043: a super admin removes another person's authenticator (lost phone) --------------------------
+const SECOND_SUPER = { id: 'u-s2', role: 'admin', team_role: 'super_admin', full_name: 'Sana Second', email: 's2@x.com', is_active: true, created_at: '2026-10-01T00:00:00Z' };
+
+test('admin: the Team screen offers "Remove two-step" for another person who has it, never for yourself, and asks the database', async () => {
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC,
+      admin_list_users: () => [{ ...ADMIN, email: 'a@x.com' }, SECOND_SUPER, { ...PICKER, email: 'p@x.com', created_at: '2026-10-01T00:00:00Z' }],
+      two_step_users: () => ['u-admin', 'u-s2'],
+      remove_two_step_for: () => ({ name: 'Sana Second', sessions_ended: 2 }) },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const Event = document.defaultView.Event;
+  const other = await waitFor(() => document.querySelector('tr[data-row="u-s2"]'));
+  const own = document.querySelector('tr[data-row="u-admin"]');
+  const picker = document.querySelector('tr[data-row="u-pick"]');
+  assert.ok(own.querySelector('[data-two-step-on]'), 'your own row says two-step login is on');
+  assert.equal(own.querySelector('[data-two-step]'), null, 'and offers no way to remove your own here: that is in Settings, with your own code');
+  assert.ok(other.querySelector('[data-two-step-on]'));
+  assert.equal(picker.querySelector('[data-two-step-on]'), null, 'someone without two-step login shows nothing');
+  assert.equal(picker.querySelector('[data-two-step]'), null);
+
+  other.querySelector('[data-two-step]').click();
+  const form = await waitFor(() => document.querySelector('#two-step-form'));
+  assert.match(form.textContent, /Sana Second/);
+  assert.match(form.textContent, /signed out on every device/);
+  assert.match(form.textContent, /their password alone opens their account/);
+  assert.match(form.textContent, /Set password first/);
+  assert.match(form.textContent, /your own authenticator code/);
+  assert.equal(fake.calls.some((c) => c.name === 'remove_two_step_for'), false, 'opening the dialog removes nothing');
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => fake.calls.some((c) => c.name === 'remove_two_step_for'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'remove_two_step_for').args, { p_user_id: 'u-s2' });
+  await waitFor(() => /Two-step login removed for Sana Second/.test(document.body.textContent));
+  await waitFor(() => document.querySelector('#two-step-form') === null);
+});
+
+test('admin: with a password alone the database refuses to remove someone\'s two-step login, and the dialog says why', async () => {
+  const refusal = "Removing someone else's two-step login needs your own. Set it up under Settings, sign in again and enter the 6-digit code from your authenticator app.";
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [{ ...ADMIN, email: 'a@x.com' }, SECOND_SUPER], two_step_users: () => ['u-s2'],
+      remove_two_step_for: () => { throw { pgError: { code: '42501', message: refusal } }; } },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const Event = document.defaultView.Event;
+  (await waitFor(() => document.querySelector('tr[data-row="u-s2"] [data-two-step]'))).click();
+  const form = await waitFor(() => document.querySelector('#two-step-form'));
+  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => document.querySelector('#two-step-error').textContent !== '');
+  assert.equal(document.querySelector('#two-step-error').textContent, refusal);
+  assert.ok(document.querySelector('#two-step-form'), 'the dialog stays open so the message can be read');
+});
+
+test('admin: on a database one update behind (no two_step_users yet) the Team screen offers no removal and works as before', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [{ ...ADMIN, email: 'a@x.com' }, SECOND_SUPER],
+      two_step_users: () => { throw { pgError: { code: 'PGRST202', message: 'Could not find the function public.two_step_users without parameters in the schema cache' } }; } },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  const other = await waitFor(() => document.querySelector('tr[data-row="u-s2"]'));
+  assert.equal(document.querySelector('[data-two-step]'), null);
+  assert.equal(document.querySelector('[data-two-step-on]'), null);
+  assert.ok(other.querySelector('[data-password]'), 'Set password and the rest of the row are still there');
+});
+
+test('admin: someone who is not a super admin is never told who has two-step login', async () => {
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-cm', email: 'cm@x.com' } }, profile: { id: 'u-cm', role: 'admin', team_role: 'city_manager', full_name: 'Chitra Manager', is_active: true },
+    tables: { role_permissions: [{ team_role: 'city_manager', module: 'team', action: 'view' }] },
+    rpc: { ...ADMIN_RPC, admin_list_users: () => [SECOND_SUPER], two_step_users: () => ['u-s2'] },
+  });
+  location.hash = '#team';
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('tr[data-row="u-s2"]'));
+  assert.equal(fake.calls.some((c) => c.name === 'two_step_users'), false, 'the question is not even asked');
+  assert.equal(document.querySelector('[data-two-step]'), null);
+  assert.equal(document.querySelector('[data-two-step-on]'), null);
+});
+
 test('admin: a super admin sets a password through user-login; adding staff with a password sends no invite email', async () => {
   const { document, location, fake } = setup({
     session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,

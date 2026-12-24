@@ -116,6 +116,18 @@ test('orderPreview: below the minimum the delivery fee applies; with no fee the 
   cart.clearCart();
 });
 
+test('describeChanges: a two-step event tells its own short story, and one removed for someone else names them', () => {
+  const line = (changes, action = 'insert') => describeChanges({ table_name: 'two_step', action, changes })[0].key;
+  assert.equal(line({ event: 'enrolled' }), 'set up two-step login');
+  assert.equal(line({ event: 'removed' }), 'removed their own two-step login');
+  assert.equal(line({ event: 'code_rejected' }), 'entered a wrong two-step code');
+  assert.equal(line({ event: 'removed', by_other: true, for: 'Sana Second', sessions_ended: 2 }, 'delete'),
+    'removed two-step login for Sana Second, and signed them out of 2 devices');
+  assert.equal(line({ event: 'removed', by_other: true, for: 'Sana Second', sessions_ended: 1 }, 'delete'),
+    'removed two-step login for Sana Second, and signed them out of 1 device');
+  assert.equal(line({ event: 'removed', by_other: true, sessions_ended: 0 }, 'delete'), 'removed two-step login for someone else');
+});
+
 test('describeChanges: updates list each changed column with old and new', () => {
   const lines = describeChanges({ action: 'update', changes: { price: { old: 32, new: 33 }, brand: { old: null, new: 'Farm' } } });
   assert.deepEqual(lines, [{ key: 'price', old: '32', new: '33' }, { key: 'brand', old: '—', new: 'Farm' }]);

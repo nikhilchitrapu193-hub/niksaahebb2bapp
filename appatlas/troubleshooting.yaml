@@ -754,3 +754,30 @@ entries:
     features:
       - "admin-security"
     source: "docs/runbook.md#troubleshooting"
+  - id: "lost-authenticator"
+    symptom: "A super admin has lost the phone with their authenticator app and cannot get past the 6-digit code"
+    match:
+      - "lost my phone"
+      - "lost authenticator"
+      - "cannot enter the code"
+      - "new phone"
+    cause: "The code is made on the phone. Without that phone, or the spare that scanned the same QR, the code screen cannot be passed."
+    fix: "Spare phone first. Otherwise the other super admin opens Team → their row → Remove two-step (they must have two-step login themselves and have signed in with their code). If the phone may be in someone else's hands, Set password first. Then the person signs in with the password and sets two-step login up again under Settings. If the helper has no two-step login, or both phones are lost: Supabase dashboard → Authentication → Users → the person → remove the factor."
+    features:
+      - "admin-team"
+      - "page-login"
+      - "infra-supabase-auth"
+    source: "docs/runbook.md#a-lost-authenticator-the-recovery-route"
+  - id: "remove-two-step-refused"
+    symptom: "Remove two-step on the Team screen is refused, or the button is not there"
+    match:
+      - "Removing someone else's two-step login needs your own"
+      - "This session has been ended"
+      - "Several were removed in the last hour"
+      - "has no two-step login set up"
+      - "Remove your own under Settings"
+    cause: "The database allows it only to a super admin who has two-step login, signed in with the code, on a session that has not been ended; never on your own account; five an hour. The button shows only on another person's row and only when that person has two-step login on."
+    fix: "Set up two-step login under Settings, sign out and sign in again with the code, then try again. Your own is removed under Settings → Two-step login. If no row says \"two-step login on\", apply migration 043."
+    features:
+      - "admin-team"
+    source: "docs/runbook.md#a-lost-authenticator-the-recovery-route"

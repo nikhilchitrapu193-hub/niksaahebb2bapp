@@ -137,6 +137,11 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
     screen that needs a new column or function says "needs a database update (migration NNN)" when it is missing
     and breaks nothing else, and `tests/pages.test.js` has that case. `company_settings.site_hosts`,
     `web/robots.txt` and `web/sitemap.xml` name the same host; a test fails when they differ.
+34. **Another person's two-step login is removed only through `remove_two_step_for()`** (ADR 0042), by a super
+    admin whose own session entered the code, who still has an authenticator, and whose session has not been
+    ended. Do not loosen it to `require_two_step()` (that passes for an account with none), do not add a second
+    route (recovery codes, an Edge Function with the admin key, an exception for the owner), and delete from
+    `auth.mfa_factors` nowhere else.
 
 ## Where things live
 ```

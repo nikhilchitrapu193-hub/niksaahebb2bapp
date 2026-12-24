@@ -45,3 +45,4 @@ Short notes on *why* we chose something. Add a new numbered file for each signif
 | [0039](0039-deleting-old-records.md) | Old records are deleted by a super admin through one tool, with floors the database enforces; never orders, money or the change log |
 | [0040](0040-copies-of-the-app.md) | Copies of the app: crawler rules, an ownership notice, a record of addresses and tripwires; what cannot be prevented |
 | [0041](0041-daily-summary-email.md) | A daily summary email, so that silence means something |
+| [0042](0042-removing-someone-elses-two-step-login.md) | One super admin can remove another person's two-step login, signed in with their own code; never recovery codes |

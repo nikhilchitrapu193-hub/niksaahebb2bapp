@@ -11,7 +11,7 @@ npm test
 | Static | `tests/static.test.js` | No broken script/CSS/import paths; no secret keys shipped; each app shell (`admin`, `restaurant`, `delivery` `index.html`) loads `vendor/supabase.js` before its module, loads `components.css` and has `#app-header` + `#view` (page tests build their own DOM, so only this catches a broken shell) |
 | Schema contract | `tests/schema.test.js` | Every `.from()` table, selected column, embed (needs a foreign key), filter / order column, write payload key and `.rpc()` name + argument names in `web/js` exists in the live database, per the snapshot `tests/fixtures/live-schema.json`. The fake backend accepts any name, so this is the only test that catches "Could not find the table / relationship …" before the browser does |
 | AppAtlas | `tests/appatlas.test.js` | The knowledge engine: YAML subset, SQL / web / test scanners, graph reach, migration status (applied / by hand / not applied / live only), every route has a valid annotation, every rpc api.js calls is defined in a migration, a new migration makes the right reviewed features stale (and only those), the site renders every view with data escaped, and the build is deterministic |
-| Database security | `supabase/tests/security_test.sql` | 412 role / RLS / inventory / state-machine / permission / scope / audit / pricing / catalogue / procurement / fulfilment / orders+ / launch / payments / notifications & support / reports / customer organisation checks (run in the SQL editor; it rolls back and leaves no data) |
+| Database security | `supabase/tests/security_test.sql` | 416 role / RLS / inventory / state-machine / permission / scope / audit / pricing / catalogue / procurement / fulfilment / orders+ / launch / payments / notifications & support / reports / customer organisation checks (run in the SQL editor; it rolls back and leaves no data) |
 
 The fake backend lives in `tests/helpers/fake-supabase.js`. These tests do **not** replace trying the
 real app in a browser.
@@ -90,6 +90,23 @@ stored key is write-only, removing it needs the code and raises an alert, and no
 database says what the table is for. T89 a–d: the daily summary goes once a day from the chosen hour to each super
 admin with counts and titles only, says "All quiet" on a quiet day and not when a job is failing, and the website
 pages hold real line breaks with one ownership section in Terms.
+
+## Removing someone else's two-step login (migration 043)
+T90 a–d: refused for anyone but a super admin; for a super admin with a password alone, with no authenticator of
+their own (also on a token issued before it went), on an ended session or somebody else's; on yourself; and when
+there is nothing to remove, and a refusal changes nothing. A super admin who entered their own code removes every
+factor of the person and every session of theirs, touches nobody else, and leaves one change-log line naming both.
+The alert is serious and names both; removing your own keeps its own alert. Five an hour.
+
+`tests/pages.test.js`: the Team screen shows **Remove two-step** only to a super admin, only on another person's
+row and only when that person has it; the dialog removes nothing until confirmed; a refusal is shown in the
+dialog; **a database one update behind** shows no button and the rest of the row works; someone who is not a super
+admin is never asked or told. `tests/unit.test.js`: the change log's wording for two-step events.
+
+Two tests were made steady on 25 December 2026. T83c failed when run between 11 pm and 6 am India time (the
+exports it creates also counted as "outside working hours"); it now sets the hours it needs. T84b failed about
+one run in three (which five orders it picked varied, and one could already have a photo change on record); it
+now counts before and after. Neither was a fault in the app.
 
 `tests/pages.test.js`: the driver's Call / WhatsApp buttons (shown only when out for delivery, number fetched at the
 tap, refusal shown, **and the case of a database one update behind**), the Orders pop-up's *Show delivery code*

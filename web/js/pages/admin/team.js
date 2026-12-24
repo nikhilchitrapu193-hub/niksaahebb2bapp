@@ -10,7 +10,8 @@
 // =============================================================================
 
 import { html, mount, on, $, formatDate, reportError, toast, withBusy, openModal } from '../../core/ui.js';
-import { listUsers, setTeamMember, inviteStaff, listTeamRoles, listCities, listWarehouses, changeUserEmail, setUserPassword } from '../../core/api.js';
+import { listUsers, setTeamMember, inviteStaff, listTeamRoles, listCities, listWarehouses, changeUserEmail, setUserPassword,
+         listTwoStepUsers, removeTwoStepFor } from '../../core/api.js';
 import { can } from '../../core/permissions.js';
 
 const ROLES = ['admin', 'restaurant', 'delivery'];
@@ -18,7 +19,10 @@ const ROLES = ['admin', 'restaurant', 'delivery'];
 export async function renderTeam(container, me) {
   const editable = can(me, 'team', 'edit');
   const superAdmin = me.profile.team_role === 'super_admin';
-  const [users, teamRoles, cities, warehouses] = await Promise.all([listUsers(), listTeamRoles(), listCities(), listWarehouses()]);
+  // Who has two-step login is for super admins only; anything short of a list (an older database, a refusal) shows nothing.
+  const [users, teamRoles, cities, warehouses, twoStep] = await Promise.all([listUsers(), listTeamRoles(), listCities(), listWarehouses(),
+    superAdmin ? listTwoStepUsers().catch(() => null) : null]);
+  const hasTwoStep = (id) => Array.isArray(twoStep) && twoStep.includes(id);
   const staffRoles = teamRoles.filter((r) => r.code !== 'driver');
   /** A driver or a customer has no admin team role; say so rather than showing the first option. */
   const outsideLabel = (code) => (code === 'driver' ? 'Driver — delivery app' : code ? code : 'No admin role');
@@ -56,8 +60,9 @@ export async function renderTeam(container, me) {
         const locked = self || !editable;
         const isStaff = u.role !== 'restaurant';
         return html`<tr data-row="${u.id}">
-          <td><strong>${u.full_name || u.email}</strong><div class="muted small">${u.email}${u.restaurant_name ? ` · ${u.restaurant_name}` : ''}</div>
-            ${superAdmin ? html`<div class="row" style="margin-top:var(--space-1)"><button class="btn small" data-email="${u.email}">Change email</button><button class="btn small" data-password="${u.email}">Set password</button></div>` : ''}</td>
+          <td><strong>${u.full_name || u.email}</strong><div class="muted small">${u.email}${u.restaurant_name ? ` · ${u.restaurant_name}` : ''}${hasTwoStep(u.id) ? html` · <span data-two-step-on>two-step login on</span>` : ''}</div>
+            ${superAdmin ? html`<div class="row" style="margin-top:var(--space-1)"><button class="btn small" data-email="${u.email}">Change email</button><button class="btn small" data-password="${u.email}">Set password</button>${
+              !self && hasTwoStep(u.id) ? html`<button class="btn small" data-two-step="${u.full_name || u.email}">Remove two-step</button>` : ''}</div>` : ''}</td>
           <td><select class="select small" data-role ${locked ? 'disabled' : ''} aria-label="App">
             ${ROLES.map((r) => html`<option value="${r}" ${r === u.role ? 'selected' : ''}>${r}</option>`)}</select></td>
           <td><select class="select small" data-team-role ${locked || u.role !== 'admin' ? 'disabled' : ''} aria-label="Team role">
@@ -139,6 +144,38 @@ export async function renderTeam(container, me) {
         await withBusy($('button[type="submit"]', form), () => setUserPassword(userId, form.elements.password.value));
         close();
         toast('Password set. They can sign in with it now.', 'success');
+      } catch (err) { error.textContent = err.message; }
+    });
+  });
+
+  // Super admin: the way back in for someone who has lost the phone with their authenticator app (migration 043).
+  // The database asks for the helper's own authenticator code; with a password alone it refuses, and says why.
+  on(container, 'click', '[data-two-step]', (_e, button) => {
+    const userId = button.closest('tr').dataset.row;
+    const name = button.dataset.twoStep;
+    const { el, close } = openModal(html`
+      <form id="two-step-form" novalidate>
+        <p>Do this only when <strong>${name}</strong> has lost the phone with their authenticator app and has asked you
+          in person, or on a call that you made. A message asking for it is what a thief would send.</p>
+        <ul class="small">
+          <li>Their authenticator is removed and they are signed out on every device.</li>
+          <li>Until they set two-step login up again (Settings → Two-step login), their password alone opens their account.
+            If the phone may be in someone else’s hands, close this and use <strong>Set password</strong> first: a phone often has the password saved.</li>
+          <li>It is recorded with your name and raises a serious alert.</li>
+        </ul>
+        <p class="muted small">You must be signed in with your own authenticator code.</p>
+        <p class="form-error" id="two-step-error" role="alert"></p>
+        <div class="row" style="justify-content:flex-end"><button class="btn danger" type="submit">Remove two-step login for ${name}</button></div>
+      </form>`, { title: 'Remove someone else’s two-step login' });
+    on(el, 'submit', '#two-step-form', async (event, form) => {
+      event.preventDefault();
+      const error = $('#two-step-error', el);
+      error.textContent = '';
+      try {
+        const done = await withBusy($('button[type="submit"]', form), () => removeTwoStepFor(userId));
+        close();
+        toast(`Two-step login removed for ${done?.name ?? name}. They sign in with their password and set it up again.`, 'success');
+        renderTeam(container, me);
       } catch (err) { error.textContent = err.message; }
     });
   });
