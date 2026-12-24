@@ -18,14 +18,16 @@ customer, your staff, your drivers. That is what this is about.
 | Business name, address, pin code, map pin, GSTIN, FSSAI no. | Customer businesses (a sole proprietor's are personal data) | `restaurants`, `outlets` | The customer; staff in that city |
 | FSSAI and GST certificates (PDF or photo) | Customers | Storage bucket `customer-documents` (private) | The customer; staff, through links that expire |
 | Orders, invoices, payments, statements | Customers | `orders`, `order_items`, `payments`, … | The customer; staff by permission |
-| Delivery address, contact phone on each order | Customers | `orders` | The customer; staff; the driver for that delivery |
+| Delivery address, contact phone on each order | Customers | `orders` | The customer; staff; the driver for that delivery, who gets the number one order at a time while it is out for delivery, each time recorded (migration 039) |
 | Proof-of-delivery photo, loading photo | May show people or premises | Buckets `delivery-pod`, `trip-photos` (private) | Staff; the driver who took it |
 | Support tickets and messages | Customers, staff | `support_tickets`, `ticket_messages` | The customer; support staff |
 | Sign-in attempts: email, time, network address, which app | Everyone who signs in | `login_attempts` | Staff with Audit permission |
 | Signed-in devices: browser, network address | Everyone signed in | Supabase Auth (`auth.sessions`) | The person; super admins |
 | Browser fault reports: message, page, browser, network address | Whoever was using the page | `client_errors` | Staff with Audit permission |
 | Which screens, records and files staff opened, and what they exported or printed; with the network address | Staff of the admin app | `access_log` (migration 036) | Staff with Audit permission |
-| Security alert emails: titles and times only, no names or amounts | Super admins | `notifications`, and the email service's own logs | Staff with Settings permission |
+| Each delivery code looked up by office staff, and each customer number opened by a driver, with the order number | Staff, drivers | `access_log` (migration 039) | Staff with Audit permission |
+| The web addresses the app was opened from; for an address that is not the business's, also the visitor's network address | Whoever opened it | `site_addresses` (migration 041) | Staff with Audit permission |
+| Security alert emails and the daily summary: titles, times and counts only, no names or amounts | Super admins | `notifications`, and the email service's own logs | Staff with Settings permission |
 | Who changed what, with their name and role at the time | Staff, customers | `audit_log` (cannot be edited or deleted) | Staff with Audit permission |
 | Notice accepted / offers yes-or-no, with time and address | Everyone | `consents` | The person; staff with Audit permission |
 | Messages queued to customers (phone, email, text) | Customers | `notifications` | Staff with Notifications permission |
@@ -61,12 +63,21 @@ passwords (Supabase stores only a one-way hash), delivery codes in the change lo
 | Browser fault reports | 400 days | The same |
 | The record of views and exports | 400 days | The access log that rule 6(1)(c) of the DPDP Rules asks for; kept a year under rules 6(1)(e) and 8(3) |
 | Which alerts were emailed | 400 days | A log |
+| Addresses the app was opened from | 400 days after last seen | A log |
+| An order on a driver's screen | Until 24 hours after delivery | The driver's job is done (migration 039) |
 | Delivery and loading photos | **180 days after delivery by default** (Settings → Security & privacy; 30 to 1095), once the order is paid and nothing about it is in dispute; three years at most whatever its state | Their purpose is settling "was it delivered". Migration 038, `docs/adr/0036` |
 | Encrypted copies of uploaded files | 35 days each (five weekly copies) | A removed photo therefore survives in a backup for at most five weeks |
 | Encrypted backups | 30 days each | A rolling month to restore from |
 
-**Never deleted by the software:** orders, invoices, payments, credit and debit notes, the change log,
+**Never deleted by the software by itself:** orders, invoices, payments, credit and debit notes, the change log,
 consent records, support tickets, customer documents, purchase bills, product photos, queued messages.
+
+**Deleted only when a super admin decides** (Settings → Security & privacy → *Delete old records*, migration 040,
+`docs/adr/0039`): closed support tickets, messages already sent, the documents of customers who stopped ordering,
+and log lines. The tool refuses anything younger than **one year**, which is the floor in the last paragraph of
+this section, and cannot touch orders, money or the change log at all. It needs two-step login, counts before it
+deletes, and leaves one line in the change log each time. A ticket's subject line is no longer copied into the
+change log, so deleting a ticket removes the customer's words everywhere but the backups.
 
 **A proposal for the rest — each line is a decision for you, with advice:**
 
@@ -76,9 +87,9 @@ consent records, support tickets, customer documents, purchase bills, product ph
 | Orders and their lines | Same as invoices | They are the invoice's working papers |
 | Change log | Indefinitely | It is small. It is also personal data (names). Lawyer: is "indefinitely" defensible? |
 | Delivery and loading photos | **Built (migration 038): 180 days by default, your choice of 30 to 1095** | Is 180 days right for your disputes? A lawyer may prefer the full limitation period for unpaid orders; the software already keeps an unpaid or disputed order's photo up to three years |
-| Customer documents (FSSAI, GST certificates) | While the account is open, plus 1 year | Lawyer / CA |
-| Support tickets | 3 years | Limitation period for a contract claim — lawyer |
-| Queued and sent messages | 1 year | They are logs of processing |
+| Customer documents (FSSAI, GST certificates) | While the account is open, plus 1 year. *The delete tool can do this by hand today* | Lawyer / CA |
+| Support tickets | 3 years. *The delete tool allows from 1 year; wait for the answer before using it at less than 3* | Limitation period for a contract claim — lawyer |
+| Queued and sent messages | 1 year. *The delete tool can do this by hand today* | They are logs of processing |
 | An account that asks to be deleted | Name, phone, email erased; invoices kept with the business name | Lawyer: what must survive for tax, and how to word the reply |
 
 The DPDP Rules' one-year floor for "personal data, associated traffic data and logs" (rule 8(3)) means
@@ -101,7 +112,8 @@ From the **👤 button** in the header of all three apps:
 More than three requests a day from one person are refused, so the form cannot be used to flood you.
 
 **Not built:** a button that erases an account. Erasing correctly means knowing which invoices must
-survive; that is a judgement, and a wrong automatic deletion cannot be undone.
+survive; that is a judgement, and a wrong automatic deletion cannot be undone. The delete tool (section 2)
+removes old tickets, messages, documents and logs across all customers by age; it does not erase a person.
 
 ---
 
@@ -109,7 +121,9 @@ survive; that is a judgement, and a wrong automatic deletion cannot be undone.
 
 A "breach" is not only a hacker. It is also: a laptop with a signed-in admin session stolen; a staff
 member exporting the customer list and leaving; the backup passphrase and a backup file both exposed;
-an email with customers' details sent to the wrong person.
+an email with customers' details sent to the wrong person; an email from canarytokens.org saying a tripwire
+key was tried (somebody holds a copy of the database or a backup and is testing the keys in it); the alert
+*The app was opened from an address that is not yours* for an address nobody here recognises.
 
 **Who decides:** Nikhil. If unreachable: Saaheb. (Change these names when the people change.)
 

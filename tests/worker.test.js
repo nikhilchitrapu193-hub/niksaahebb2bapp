@@ -139,6 +139,16 @@ test('worker: the tidy job deletes exactly the files the database lists, then te
   assert.deepEqual(admin.calls.filter((c) => c[0] === 'remove'), []);
 });
 
+test('worker: files the delete tool queues (customer documents, migration 040) travel the same road, with no change to the worker', { skip }, async () => {
+  const due = [{ bucket: 'customer-documents', path: 'r-9/fssai.pdf' }, { bucket: 'customer-documents', path: 'r-9/gst.pdf' }, { bucket: 'delivery-pod', path: 'o1/pod.jpg' }];
+  const result = await call({ ...fromDatabase, body: { job: 'tidy_files' },
+    rpc: { ...fromDatabase.rpc, delivery_photos_due: { data: due, error: null }, delivery_photos_removed: ({ p_paths }) => ({ data: p_paths.length, error: null }) } });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.calls.filter((c) => c[0] === 'remove'), [['remove', 'customer-documents', ['r-9/fssai.pdf', 'r-9/gst.pdf']], ['remove', 'delivery-pod', ['o1/pod.jpg']]]);
+  assert.deepEqual(result.calls.filter((c) => c[1] === 'delivery_photos_removed').map((c) => c[2].p_bucket), ['customer-documents', 'delivery-pod']);
+  assert.deepEqual({ due: result.body.due, deleted: result.body.deleted, cleared: result.body.cleared }, { due: 3, deleted: 3, cleared: 3 });
+});
+
 test('worker: when Storage refuses a delete, the path is NOT cleared in the database, and the run reports failure', { skip }, async () => {
   const result = await call({ ...fromDatabase, body: { job: 'tidy_files' },
     remove: (bucket) => (bucket === 'delivery-pod' ? { data: null, error: { message: 'storage is down' } } : undefined),

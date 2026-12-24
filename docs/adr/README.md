@@ -41,3 +41,7 @@ Short notes on *why* we chose something. Add a new numbered file for each signif
 | [0035](0035-alert-emails-and-the-database-scheduler.md) | Alert emails through the existing outbox; the database is the scheduler; no person handles its secret |
 | [0036](0036-delivery-photo-retention.md) | Delivery photos are removed when their job is done; the database decides, the worker deletes |
 | [0037](0037-files-backup-and-staging.md) | A backup of uploaded files, and a staging copy that cannot reach production |
+| [0038](0038-delivery-code-lookups-and-driver-calls.md) | A delivery code is looked up and recorded, not listed; a driver asks for the customer's number at the tap |
+| [0039](0039-deleting-old-records.md) | Old records are deleted by a super admin through one tool, with floors the database enforces; never orders, money or the change log |
+| [0040](0040-copies-of-the-app.md) | Copies of the app: crawler rules, an ownership notice, a record of addresses and tripwires; what cannot be prevented |
+| [0041](0041-daily-summary-email.md) | A daily summary email, so that silence means something |

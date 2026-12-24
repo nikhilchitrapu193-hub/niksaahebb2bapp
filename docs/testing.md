@@ -11,7 +11,7 @@ npm test
 | Static | `tests/static.test.js` | No broken script/CSS/import paths; no secret keys shipped; each app shell (`admin`, `restaurant`, `delivery` `index.html`) loads `vendor/supabase.js` before its module, loads `components.css` and has `#app-header` + `#view` (page tests build their own DOM, so only this catches a broken shell) |
 | Schema contract | `tests/schema.test.js` | Every `.from()` table, selected column, embed (needs a foreign key), filter / order column, write payload key and `.rpc()` name + argument names in `web/js` exists in the live database, per the snapshot `tests/fixtures/live-schema.json`. The fake backend accepts any name, so this is the only test that catches "Could not find the table / relationship …" before the browser does |
 | AppAtlas | `tests/appatlas.test.js` | The knowledge engine: YAML subset, SQL / web / test scanners, graph reach, migration status (applied / by hand / not applied / live only), every route has a valid annotation, every rpc api.js calls is defined in a migration, a new migration makes the right reviewed features stale (and only those), the site renders every view with data escaped, and the build is deterministic |
-| Database security | `supabase/tests/security_test.sql` | 293 role / RLS / inventory / state-machine / permission / scope / audit / pricing / catalogue / procurement / fulfilment / orders+ / launch / payments / notifications & support / reports / customer organisation checks (run in the SQL editor; it rolls back and leaves no data) |
+| Database security | `supabase/tests/security_test.sql` | 412 role / RLS / inventory / state-machine / permission / scope / audit / pricing / catalogue / procurement / fulfilment / orders+ / launch / payments / notifications & support / reports / customer organisation checks (run in the SQL editor; it rolls back and leaves no data) |
 
 The fake backend lives in `tests/helpers/fake-supabase.js`. These tests do **not** replace trying the
 real app in a browser.
@@ -75,3 +75,33 @@ staff then confirm; the owner's rejection cancels it and returns stock; another 
 staff list them. `tests/pages.test.js` covers the cart outlet picker (+ slot, `p_outlet_id`, Approvals badge), the
 Approvals tab, the outlet manager's limits, Team invite + outlet save, the admin filter and held notice, the login
 sector preselect and the landing tiles.
+
+## Look-ups, the delete tool, copies of the app, the daily summary (migrations 039–042)
+T85 a–d: a delivery code reaches office staff only through the recorded look-up, only while the order is out, and
+another city's staff, the driver and a customer of another account get nothing; the assigned driver gets the number
+only while the order is out, each tap leaves a line; a driver sees an order until 24 hours after delivery; five
+codes or fifteen numbers in an hour raise alerts. T86 a–d: the delete tool counts first, for a super admin only,
+refuses anything younger than a year and anything that is not one of its four kinds, deletes nothing with a
+password alone or with a count that does not match, removes exactly the old closed ticket and old sent message,
+hands documents of an idle customer to the file worker and never a file uploaded again, and leaves one change-log
+line with no copy of what went. T87 a–c: the app writes down each address it is opened from, alerts on a
+stranger's, cannot be flooded, and the owner's list takes well-formed names and the authenticator code. T88 a–b: a
+stored key is write-only, removing it needs the code and raises an alert, and no function body or comment in the
+database says what the table is for. T89 a–d: the daily summary goes once a day from the chosen hour to each super
+admin with counts and titles only, says "All quiet" on a quiet day and not when a job is failing, and the website
+pages hold real line breaks with one ownership section in Terms.
+
+`tests/pages.test.js`: the driver's Call / WhatsApp buttons (shown only when out for delivery, number fetched at the
+tap, refusal shown, **and the case of a database one update behind**), the Orders pop-up's *Show delivery code*
+(same four cases), the Security screen's summary controls, the three new cards and their "not available yet" state.
+`tests/unit.test.js`: `parseHosts`, `hostIsOurs`, `latestAllowed`, `retentionSentence`, `rightsLine`, the crawler-list
+tool, `renderBody` with a page saved with `\n` as text. `tests/static.test.js`: robots.txt, the sitemap and the
+address list name the same host; no placeholder address is left; the licence files agree; the screen's keep-period
+equals the database's; the driver page never names `contact_phone` and the data layer names it once (the
+fallback); nothing stored in the database names the tripwire table. The launch checklist's placeholder scan
+(`npm run check:launch` looks for `example.com`, dummy phone numbers and filler text in the shipped site) now runs
+in every build too: a hint that used `example.com` as its example had gone out unnoticed. `tests/worker.test.js`: customer documents
+travel the photo-removal road with no change to the worker.
+
+**One update behind.** Pages and database are released separately, so every new screen is tested against a
+database that does not have its migration yet: it must say so and break nothing.

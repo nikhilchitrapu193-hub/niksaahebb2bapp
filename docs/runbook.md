@@ -173,6 +173,20 @@ The driver sees the orders on their trip. **Start delivery** (if not already dis
 delivery**: snap a photo, enter the customer's delivery code, note anything refused at the door (it goes back to
 stock and the bill drops), and mark delivered. A COD order shows the cash to collect.
 
+**Call** and **WhatsApp** appear once the order is *Out for delivery*, not before. The customer's number is not on
+the screen: the driver taps, the app fetches the number for that one order and dials. Each tap is recorded (Audit
+log → Views & exports). A driver can open 60 numbers an hour; fifteen within an hour raises an alert. A delivered
+order leaves the driver's screen 24 hours after delivery.
+
+## When a customer cannot find their delivery code (Orders)
+The customer sees the code in their app: My orders → the order. If they cannot find it, open the order under
+**Orders** while it is *Out for delivery* and press **Show delivery code**. Read it out to the customer only, never
+to the driver. The list itself shows no codes. Each look-up is recorded with your name and the order number, and
+five within an hour by one person raises a serious alert. Needs Orders: View for that city or warehouse.
+
+"Not recorded: the database is one update behind" under the code means the pages were released before migration
+039 was applied to the database. The code is right; apply the migration so that look-ups are recorded.
+
 ## Delivery slots (Settings → Delivery slots)
 Set a **cut-off hour** (when a slot stops taking orders) and an optional **capacity** per city and slot. No row =
 always open and uncapped. Express closes at the cut-off the same day; scheduled slots close a next-day order at
@@ -353,6 +367,7 @@ To restore on a plain Postgres 16: run `supabase/tests/local_postgres_stub.sql`,
 Customers upload their FSSAI licence and GST certificate under Account → Documents (the pending banner asks them to).
 On Customers each row shows *FSSAI ✓ / GST ✓* with a view link (a short-lived private link) and an *upload* link for
 staff who received the document on WhatsApp. Approve once the FSSAI document (or number) is on file.
+Documents stay until a super admin removes old ones with the delete tool ("Deleting old records" below).
 
 ## Website pages and search listing (Settings → Website)
 * **Pages**: About, Terms, Privacy and Refund policy are seeded; edit them or add pages (slug = the address,
@@ -360,6 +375,11 @@ staff who received the document on WhatsApp. Approve once the FSSAI document (or
   the page in the footer of every public page; unpublished pages are hidden from the site.
 * **SEO**: the home page title and description shown by Google. `robots.txt` keeps the apps out of search; add a
   `<url>` to `sitemap.xml` when you publish a new page and submit the sitemap once in Google Search Console.
+* **Terms → "Ownership and copying"** was added by migration 041 as a starting text. Have the lawyer read it, then
+  edit it here like any other page.
+* A page that shows as one solid block, with `\n` printed in the text, was saved with the two characters `\n`
+  instead of line breaks. The first nine pages were seeded that way; the site now reads them correctly and
+  migration 041 repairs the stored text. When typing a page, press Enter twice between paragraphs.
 
 ## Who changed what, and what needs a look
 Admin → **Audit log** has four tabs.
@@ -395,8 +415,14 @@ is itself logged with their name.
 | Someone asked for their data to be deleted / corrected | A privacy request (👤 → Your data) | Answer it — see `docs/data-protection.md` |
 | A safeguard is missing: *name* | The database has checked itself and a rule is not in place: a table without row security, a function a visitor can call, a change log that could be rewritten | Treat as urgent. It names what and why. Fix by migration |
 | The app reported errors | Faults in people's browsers in the last day | Open Audit log → App errors |
+| Many delivery codes were looked up | Five or more by one person within an hour | Ask why. One or two a day for customers who cannot find theirs is normal |
+| A driver opened many customer numbers | Fifteen or more Call / WhatsApp taps by one driver within an hour | Ask why; a trip rarely has that many stops in an hour |
+| Old records were deleted | A super admin used the delete tool (every use raises this) | Confirm it was meant. The change log has who, what kind and how many |
+| The app was opened from an address that is not yours | A browser loaded the app's pages from a web address not on your list and talked to your database | If the address is yours (a new domain), add it under Settings → Security & privacy. If not, see "Copies of your app" below |
+| A stored key was removed | A tripwire was removed under Settings → Security & privacy | Confirm it was meant; put a new one in |
 
-**What does not raise an alert:** somebody *looking* at something. The log records changes, not views.
+**Looking alone** raises an alert only in the patterns above and under "Who looked at what": many exports, an
+export at night, many records or delivery codes opened in an hour.
 
 ## Who looked at what, and who exported (Audit log → Views & exports)
 The change log shows what was *changed*. This tab shows what was *seen*: every admin screen with people's details
@@ -407,6 +433,9 @@ export or print-out with its number of rows. Filter by person or by kind; export
 * Kept for a year and a little; nobody signed in can add, change or delete a line, a super admin included.
 * Three alerts watch it: eight exports in an hour by one person, an export outside working hours, forty records
   opened in an hour.
+* Since migration 039 it also holds every **delivery code looked up** by office staff and every **customer number
+  opened by a driver** (Call or WhatsApp), each with the order number. These are written by the database itself
+  at the moment it hands the code or number over, so they cannot be skipped.
 * **What it cannot see:** someone reading the database with their own tools instead of these screens. They still
   read only what their role allows. `docs/adr/0034` explains why this stack cannot record that.
 
@@ -423,6 +452,85 @@ amounts, and never a link. Each alert is emailed once; nobody gets more than twe
 * Switching them off asks for your authenticator code if you have two-step login, and is itself a serious alert.
 * A super admin who should stop receiving them: deactivate the account or change its role (Team).
 
+## The daily summary email (Settings → Security & privacy)
+Alert emails arrive only when something happens. Tick **Also send a daily summary** and pick the hour
+(8 in the morning by default, India time) to also get one email every day. Its subject line tells you the state
+without opening it:
+
+* "…daily summary for 24 Dec, **all quiet**": no new alert in the last 24 hours and the background jobs ran.
+* "…**3 new alerts**": their titles and times are inside.
+* "…**a background job is failing**": sending or tidying has stopped; the Security screen has the reason.
+
+Below that: alerts still open, then counts for the last 24 hours (sign-ins, orders, exports, delivery codes looked
+up, customer numbers opened by drivers, uses of the delete tool, app faults, foreign addresses, messages waiting).
+Counts and titles only: no names, no amounts, no link. To see who and what, sign in and open Audit log.
+
+* **Read today's summary** shows it on the screen. **Send the summary to me now** emails it to you (five times an
+  hour at most). Both are for super admins.
+* A day with no summary email by mid-morning is itself the warning. Check Settings → Security & privacy.
+* Switching it off asks for your authenticator code if you have two-step login.
+* No email service connected yet? The summary is written and marked *skipped*; nothing reaches your inbox until
+  one is connected (`docs/deployment.md`).
+
+## Deleting old records (Settings → Security & privacy → Delete old records)
+For super admins, and only with two-step login: the button asks the database, and the database refuses a session
+that has not entered the authenticator code. Nothing here runs by itself.
+
+| What | Goes |
+|---|---|
+| Closed support tickets | resolved or closed tickets with no activity since the date, and their messages |
+| Sent messages | SMS and emails already sent, failed or skipped |
+| Documents of idle customers | FSSAI and GST files of customers with no order since the date |
+| Old log lines | sign-ins, app errors, views and exports |
+
+**Nothing younger than one year can be deleted**, whatever the kind. The screen offers the latest date allowed.
+
+1. Choose the kind and a date. Press **Count**. The screen says how many records are older.
+2. Read the number. Press **Delete all N for good**, and confirm. If the number changed in between, it asks you
+   to count again.
+3. The change log gets one line (who, kind, date, how many), an alert is raised, and the daily summary counts it.
+
+* **It cannot delete** orders, invoices, payments, stock, prices, customers or the change log. There is no option.
+* **It cannot be undone** from the app. The nightly database backup keeps deleted rows for 30 days and the weekly
+  files backup keeps files for 35 days (`Backups` below); after that they are gone.
+* Document files are removed by the nightly file job (or at once if the worker is reachable). A customer who
+  uploads the document again keeps the new file.
+* The one-year floor follows the privacy rules' minimum for records and logs. It is not legal advice: how long the
+  business *must* keep each kind is the lawyer's and the accountant's answer (`docs/data-protection.md`).
+
+## Copies of your app (Settings → Security & privacy)
+Nobody can be stopped from saving the public pages of a website. What you can know is whether a copy is being
+used against your database. `docs/adr/0040` has the reasoning and the limits.
+
+**Addresses the app is opened from.** The card lists every web address a browser loaded the app from, with first
+and last time and a count. Yours are marked. A stranger's raises the alert *The app was opened from an address
+that is not yours*.
+* If the address is yours (a new domain, a new Cloudflare preview name): add it to **Your addresses**, one per
+  line, without `https://`, then **Save addresses**. `*.example.com` covers every sub-address. Saving asks for
+  the authenticator code.
+* If it is not yours: somebody is serving a copy of your pages that talks to your database, most likely to
+  collect passwords. Do not sign in on it. Tell customers the real address. Report the page to its host (the
+  address shows who that is) and to Cloudflare or Google Safe Browsing as phishing. Then change the passwords of
+  anyone who may have signed in there; Audit log → Sign-ins shows attempts and their network addresses.
+* A copy that uses its own database never contacts yours and cannot be seen here.
+
+**Tripwires.** A tripwire is a fake key that does nothing except email you when somebody tries to use it.
+1. Open canarytokens.org (free). Create a token, for example *AWS keys*; give your email and a note such as
+   "Fresh Supply database". It gives you a key.
+2. Settings → Security & privacy → **Tripwires** → give it a name and paste the key → **Store tripwire**. Name it
+   as you would a real key ("AWS backup key"). Do not put "tripwire", "decoy" or "fake" in the name: the name is
+   stored next to the key, and a thief would read it.
+3. If that email ever arrives, somebody has a copy of your database or a backup of it and is trying its keys:
+   change every real password and key (`docs/runbook.md`, "When someone leaves" lists them), and find out which
+   copy leaked.
+
+The key is never shown again, to anyone. Removing one asks for the authenticator code and raises an alert.
+**Never store a real key here.** Real keys live in Supabase Edge Function secrets.
+
+**AI crawlers.** `robots.txt` turns away 214 named AI crawlers and assistants. New ones appear every few weeks:
+run `npm run robots:update` now and then, check the summary it prints, and push. It is a request, not a lock;
+blocking at the door is a Cloudflare setting once the domain's DNS is there (`docs/deployment.md`).
+
 ## Delivery photos: how long they are kept
 Settings → Security & privacy → **Delivery photos**: the number of days (default 180, between 30 and 1095). A
 proof-of-delivery photo is removed by itself once the order was delivered that long ago, is paid, and has no open
@@ -431,7 +539,7 @@ photo goes the same number of days after its trip closed. The trip screen then s
 change log has the line. Nothing else is removed: documents, bills and product photos stay.
 
 It runs at 03:07 India time and only when something is due. If it fails, the dashboard shows **A background job is
-failing — Removing old delivery photos** with the reason, and the photo stays until the next night.
+failing — Removing old photos and documents** with the reason, and the photo stays until the next night.
 
 ## Sign-ins, the wait after wrong passwords, and signed-in devices
 * **Five wrong passwords** for one account from one network address make that address wait: one minute,
@@ -492,7 +600,7 @@ and the first 72 hours of a breach: `docs/data-protection.md`.
 | "You do not have permission to publish prices" | The team role lacks `pricing:approve`; tick it under Settings → Roles & permissions. |
 | "Packed … is more than 10 % away from the ordered …" | The weighed quantity is outside the product's tolerance: raise it under Products → Edit, or split the difference with the customer. |
 | Customer says the cart price differs from the catalogue | Both come from `my_price_list()`; reload the page — a price list changed while they were browsing. |
-| Driver's screen asks for a delivery code and the customer does not have it | Every order gets a 4-digit code the moment it goes *Out for delivery*, however it got there (trip dispatch, the status button, or the driver starting it; migration 030). The customer sees it in their app: My orders → the order (card and detail). It is also sent by SMS once an SMS provider is set (Settings → Notifications). Staff with Orders: View see it on the order too and can read it out to the customer on the phone. The driver's app never receives the code (migration 029): the driver types what the customer says. The driver cannot finish a delivery without the code. If the customer is not comfortable with the app, staff with Orders: View (super admins always) see the code on the Orders list and inside the order, and read it out to the customer. |
+| Driver's screen asks for a delivery code and the customer does not have it | Every order gets a 4-digit code the moment it goes *Out for delivery*, however it got there (trip dispatch, the status button, or the driver starting it; migration 030). The customer sees it in their app: My orders → the order (card and detail). It is also sent by SMS once an SMS provider is set (Settings → Notifications). The driver's app never receives the code (migration 029): the driver types what the customer says, and cannot finish a delivery without it. If the customer cannot find it, staff with Orders: View open the order and press **Show delivery code** (recorded with their name, migration 039), then read it out to the customer, never to the driver. |
 | A picker or dispatcher sees no drivers in the dropdown, or no dropdown | The role lacks **Fulfilment → Assign drivers** (Settings → Roles). The list no longer depends on the Team screen. |
 | "Choose a team role" when turning a customer login into staff | On Team, pick *admin* in the App column, then a team role in the next column, then Save. |
 | An invited person never gets the email, or typed the wrong address | Team → **Change email** (super admin) sets a working address without any email; then Customers → Access (customers) or a fresh invite. Gmail rejecting everything from the sending domain is a domain-reputation problem: see deployment.md, section 2. |
@@ -540,6 +648,13 @@ and the first 72 hours of a breach: `docs/data-protection.md`.
 | "This file is named as a picture but its contents are something else" | The file is not really a JPG/PNG/WebP/PDF — often a HEIC photo renamed by hand. Export it as JPG and upload that. |
 | A screen is blank or half-drawn after a deploy | Audit log → App errors. *Blocked by security policy* means the page needs something `web/_headers` does not allow. |
 | Audit log → Alerts / Sign-ins / App errors say "Not available yet" | Migration 033 has not been applied to the live database. |
+| The driver sees no Call or WhatsApp button | The order is not *Out for delivery* yet. Start the delivery (or dispatch the trip) first. |
+| "Too many numbers opened in the last hour. Call the office." | A driver opened 60 customer numbers in an hour. The office can read the number from the order. |
+| "Deleting old records needs two-step login" | The delete tool works only in a session that entered the authenticator code. Set two-step up (Settings → Company), sign out, sign in with the code. |
+| "Choose … or earlier: these records are kept for at least 365 days" | Nothing younger than a year can be deleted. Pick the date shown or an earlier one. |
+| "The number has changed since you counted" | Records crossed the date, or were added, between Count and Delete. Count again. |
+| Security screen: "…needs a database update (migration 041 / 042) that has not been applied yet" | The pages are newer than the database. Apply the migrations; nothing else is affected meanwhile. |
+| A website page shows as one block with `\n` in it | See "Website pages" above. |
 | The Knowledge Base opens blank | The viewer's script no longer matches the fingerprint in `web/_headers`: `npm run atlas`, copy `appatlas/out/index.html` and `knowledge-graph.json` into `docs/appatlas/out/`, push. |
 
 ---

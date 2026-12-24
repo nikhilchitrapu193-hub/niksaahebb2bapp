@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Replace YOUR-DOMAIN with the site's address. Add a <url> when you publish a new page under Settings → Website. -->
+<!-- The public pages, for search engines. Add a <url> when you publish a new page under Settings → Website.
+     Only pages robots.txt allows belong here; the login pages and the apps do not.
+     If the site moves to another address, change it here and on the last line of robots.txt (a test checks they agree). -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://YOUR-DOMAIN/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
-  <url><loc>https://YOUR-DOMAIN/page.html?slug=about</loc><changefreq>monthly</changefreq></url>
-  <url><loc>https://YOUR-DOMAIN/page.html?slug=terms</loc><changefreq>yearly</changefreq></url>
-  <url><loc>https://YOUR-DOMAIN/page.html?slug=privacy</loc><changefreq>yearly</changefreq></url>
-  <url><loc>https://YOUR-DOMAIN/page.html?slug=refund-policy</loc><changefreq>yearly</changefreq></url>
-  <url><loc>https://YOUR-DOMAIN/restaurant/login.html</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://www.freshsupply.dpdns.org/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://www.freshsupply.dpdns.org/page.html?slug=about</loc><changefreq>monthly</changefreq></url>
+  <url><loc>https://www.freshsupply.dpdns.org/page.html?slug=terms</loc><changefreq>yearly</changefreq></url>
+  <url><loc>https://www.freshsupply.dpdns.org/page.html?slug=privacy</loc><changefreq>yearly</changefreq></url>
+  <url><loc>https://www.freshsupply.dpdns.org/page.html?slug=refund-policy</loc><changefreq>yearly</changefreq></url>
 </urlset>

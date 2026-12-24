@@ -67,6 +67,10 @@
         "rls": true,
         "rows": 0
       },
+      "access_log": {
+        "rls": true,
+        "rows": 0
+      },
       "categories": {
         "rls": true,
         "rows": 8
@@ -104,6 +108,10 @@
         "rows": 0
       },
       "trip_orders": {
+        "rls": true,
+        "rows": 0
+      },
+      "alert_emails": {
         "rls": true,
         "rows": 0
       },
@@ -156,6 +164,14 @@
         "rows": 0
       },
       "login_attempts": {
+        "rls": true,
+        "rows": 0
+      },
+      "scheduled_jobs": {
+        "rls": true,
+        "rows": 0
+      },
+      "site_addresses": {
         "rls": true,
         "rows": 0
       },
@@ -248,6 +264,10 @@
         "rows": 0
       },
       "payment_allocations": {
+        "rls": true,
+        "rows": 0
+      },
+      "service_credentials": {
         "rls": true,
         "rows": 0
       },
@@ -497,6 +517,15 @@
           ]
         }
       ],
+      "access_log": [
+        {
+          "cmd": "SELECT",
+          "name": "access_log_select",
+          "roles": [
+            "authenticated"
+          ]
+        }
+      ],
       "categories": [
         {
           "cmd": "ALL",
@@ -624,6 +653,15 @@
         {
           "cmd": "SELECT",
           "name": "trip_orders_select",
+          "roles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "alert_emails": [
+        {
+          "cmd": "SELECT",
+          "name": "alert_emails_select",
           "roles": [
             "authenticated"
           ]
@@ -783,6 +821,24 @@
         {
           "cmd": "SELECT",
           "name": "login_attempts_select",
+          "roles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "scheduled_jobs": [
+        {
+          "cmd": "SELECT",
+          "name": "scheduled_jobs_select",
+          "roles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "site_addresses": [
+        {
+          "cmd": "SELECT",
+          "name": "site_addresses_select",
           "roles": [
             "authenticated"
           ]
@@ -1615,6 +1671,18 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "files_tick": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "log_access": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "login_gate": {
         "trigger": false,
         "overloads": 1,
@@ -1753,6 +1821,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "host_is_ours": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "list_drivers": {
         "trigger": false,
         "overloads": 1,
@@ -1855,6 +1929,12 @@
         "search_path_set": true,
         "security_definer": false
       },
+      "pod_photo_due": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "publish_price": {
         "trigger": false,
         "overloads": 1,
@@ -1884,6 +1964,12 @@
         "overloads": 1,
         "search_path_set": true,
         "security_definer": true
+      },
+      "site_hosts_ok": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": false
       },
       "consent_status": {
         "trigger": false,
@@ -1963,6 +2049,12 @@
         "search_path_set": true,
         "security_definer": false
       },
+      "trip_photo_due": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "active_sessions": {
         "trigger": false,
         "overloads": 1,
@@ -2000,6 +2092,24 @@
         "security_definer": false
       },
       "reset_test_data": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "retention_check": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "retention_count": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "scheduler_ready": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2059,6 +2169,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "delivery_contact": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "delivery_fee_for": {
         "trigger": false,
         "overloads": 1,
@@ -2107,6 +2223,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "retention_delete": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "set_order_status": {
         "trigger": false,
         "overloads": 1,
@@ -2126,6 +2248,12 @@
         "security_definer": true
       },
       "support_channels": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "check_cron_secret": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2167,7 +2295,25 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "note_site_address": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "receivables_trend": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "retention_preview": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "run_scheduled_job": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2215,7 +2361,19 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "alert_email_status": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "allocated_to_order": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "claim_alert_emails": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2239,6 +2397,18 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "daily_summary_text": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "notifications_tick": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "place_order_legacy": {
         "trigger": false,
         "overloads": 1,
@@ -2251,11 +2421,23 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "queue_alert_emails": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "queue_notification": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
         "security_definer": true
+      },
+      "retention_min_days": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": false
       },
       "retry_notification": {
         "trigger": false,
@@ -2299,6 +2481,18 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "configure_scheduler": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "delivery_photos_due": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "driver_cash_summary": {
         "trigger": false,
         "overloads": 1,
@@ -2335,6 +2529,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "queue_daily_summary": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "rebuild_order_lines": {
         "trigger": false,
         "overloads": 1,
@@ -2353,6 +2553,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "resolve_job_answers": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "run_standing_orders": {
         "trigger": false,
         "overloads": 1,
@@ -2360,6 +2566,12 @@
         "security_definer": true
       },
       "save_standing_order": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "security_alerts_all": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2419,6 +2631,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "reveal_delivery_code": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "update_my_restaurant": {
         "trigger": false,
         "overloads": 1,
@@ -2468,6 +2686,12 @@
         "security_definer": true
       },
       "customer_credit_limit": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "daily_summary_preview": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2539,6 +2763,12 @@
         "search_path_set": true,
         "security_definer": false
       },
+      "send_test_alert_email": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "set_customer_document": {
         "trigger": false,
         "overloads": 1,
@@ -2593,6 +2823,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "send_daily_summary_now": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "admin_list_users_legacy": {
         "trigger": false,
         "overloads": 1,
@@ -2617,6 +2853,12 @@
         "search_path_set": true,
         "security_definer": true
       },
+      "delivery_photos_removed": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
       "orders_before_delivered": {
         "trigger": true,
         "overloads": 1,
@@ -2630,6 +2872,18 @@
         "security_definer": true
       },
       "queue_payment_reminders": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "save_service_credential": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "service_credential_list": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2678,6 +2932,12 @@
         "security_definer": true
       },
       "price_list_for_restaurant": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "remove_service_credential": {
         "trigger": false,
         "overloads": 1,
         "search_path_set": true,
@@ -2732,7 +2992,7 @@
         "security_definer": true
       }
     },
-    "generated": "2026-12-23",
+    "generated": "2026-12-24",
     "migrations": [
       {
         "name": "core_schema",
@@ -2871,8 +3131,36 @@
         "version": "20261223000003"
       },
       {
+        "name": "access_log",
+        "version": "20261223000005"
+      },
+      {
+        "name": "alert_emails",
+        "version": "20261223000006"
+      },
+      {
         "name": "privacy_tools",
         "version": "20261223062618"
+      },
+      {
+        "name": "photo_retention",
+        "version": "20261223111449"
+      },
+      {
+        "name": "delivery_code_and_contact_log",
+        "version": "20261224000001"
+      },
+      {
+        "name": "retention_tool",
+        "version": "20261224000002"
+      },
+      {
+        "name": "site_addresses_and_stored_keys",
+        "version": "20261224000003"
+      },
+      {
+        "name": "daily_summary_and_alerts",
+        "version": "20261224181416"
       }
     ],
     "team_roles": [
@@ -3498,7 +3786,7 @@
     },
     {
       "slug": "send-notifications",
-      "version": 1,
+      "version": 2,
       "verify_jwt": true
     },
     {
@@ -3512,5 +3800,5 @@
       "verify_jwt": true
     }
   ],
-  "edge_functions_checked": "2026-12-18"
+  "edge_functions_checked": "2026-12-24"
 }

@@ -252,16 +252,71 @@ test('admin: orders list opens detail and advances status via set_order_status',
     { p_order_id: 'o1', p_new: 'confirmed', p_note: null });
 });
 
-test('delivery: shows only active assignments with map and call links', async () => {
+test('delivery: shows only active assignments with a map link; before the order is out for delivery there is no Call button and no number on the page', async () => {
   const { document } = setup({
     session: { user: { id: 'u-d', email: 'd@x.com' } },
     profile: DRIVER,
-    tables: { orders: [{ ...ORDER, status: 'packed', assigned_to: 'u-d' }] },
+    tables: { orders: [{ ...ORDER, status: 'packed', assigned_to: 'u-d', contact_phone: '9876501234' }] },
   });
   await importFresh('web/js/pages/delivery/main.js');
   await waitFor(() => document.querySelector('[data-start]'));
   assert.match(document.querySelector('a[href^="https://www.google.com/maps"]').href, /12%20MG%20Road/);
-  assert.equal(document.querySelector('a[href="tel:999"]') !== null, true);
+  assert.equal(document.querySelector('[data-contact]'), null, 'a packed order has not left yet: no Call, no WhatsApp');
+  assert.equal(document.querySelector('a[href^="tel:"]'), null);
+  assert.equal(document.body.innerHTML.includes('9876501234'), false, 'the number is not on the page');
+});
+
+test('delivery: Call and WhatsApp ask the database for the number at the tap (delivery_contact), which is where each tap is recorded', async () => {
+  const out = { ...ORDER, id: 'od7', order_number: 'ORD-2007', status: 'out_for_delivery', assigned_to: 'u-d', contact_phone: '9876501234' };
+  const { document, fake } = setup({
+    session: { user: { id: 'u-d', email: 'd@x.com' } }, profile: DRIVER, tables: { orders: [out] },
+    rpc: { delivery_contact: () => ({ phone: '9876501234', order_number: 'ORD-2007' }) },
+  });
+  await importFresh('web/js/pages/delivery/main.js');
+  const call = await waitFor(() => document.querySelector('button[data-contact="call"]'));
+  assert.ok(document.querySelector('button[data-contact="whatsapp"]'));
+  assert.equal(document.body.innerHTML.includes('9876501234'), false, 'not on the page until the driver asks');
+  call.click();
+  const link = await waitFor(() => document.querySelector('a[data-contact="call"]'));
+  assert.match(link.getAttribute('href'), /^tel:\+?\d*9876501234$/);
+  assert.match(link.textContent, /Call 9876501234/);
+  assert.deepEqual(fake.calls.filter((c) => c.name === 'delivery_contact').map((c) => c.args), [{ p_order_id: 'od7', p_channel: 'call' }]);
+  link.click();                                                          // now an ordinary link: following it asks nothing more
+  document.querySelector('button[data-contact="whatsapp"]').click();
+  const wa = await waitFor(() => document.querySelector('a[data-contact="whatsapp"]'));
+  assert.match(wa.getAttribute('href'), /^https:\/\/wa\.me\/\d*9876501234\?text=.*ORD-2007/);
+  assert.deepEqual(fake.calls.filter((c) => c.name === 'delivery_contact').map((c) => c.args.p_channel), ['call', 'whatsapp']);
+});
+
+test('delivery: when the database refuses the number, or there is none, the driver is told and no link appears', async () => {
+  const out = { ...ORDER, id: 'od8', order_number: 'ORD-2008', status: 'out_for_delivery', assigned_to: 'u-d' };
+  let answer = () => ({ phone: null, order_number: 'ORD-2008' });
+  const { document } = setup({
+    session: { user: { id: 'u-d', email: 'd@x.com' } }, profile: DRIVER, tables: { orders: [out] },
+    rpc: { delivery_contact: () => answer() },
+  });
+  await importFresh('web/js/pages/delivery/main.js');
+  (await waitFor(() => document.querySelector('button[data-contact="call"]'))).click();
+  await waitFor(() => /no phone number for this customer/i.test(document.body.textContent));
+  answer = () => { throw { pgError: { code: 'P0001', message: 'Too many numbers opened in the last hour. Call the office.' } }; };
+  document.querySelector('button[data-contact="call"]').click();
+  await waitFor(() => /Too many numbers opened in the last hour/.test(document.body.textContent));
+  assert.equal(document.querySelector('a[data-contact]'), null);
+});
+
+test('delivery: on a database one update behind (no delivery_contact yet) Call still works from the order row, as it did before', async () => {
+  const out = { ...ORDER, id: 'od9', order_number: 'ORD-2009', status: 'out_for_delivery', assigned_to: 'u-d', contact_phone: '9876501234' };
+  const { document, fake } = setup({
+    session: { user: { id: 'u-d', email: 'd@x.com' } }, profile: DRIVER, tables: { orders: [out] },
+    rpc: { delivery_contact: () => { throw { pgError: { code: 'PGRST202', message: 'Could not find the function public.delivery_contact(p_channel, p_order_id) in the schema cache' } }; } },
+  });
+  await importFresh('web/js/pages/delivery/main.js');
+  const call = await waitFor(() => document.querySelector('button[data-contact="call"]'));
+  assert.equal(document.body.innerHTML.includes('9876501234'), false, 'still not on the page until the driver asks');
+  call.click();
+  const link = await waitFor(() => document.querySelector('a[data-contact="call"]'));
+  assert.match(link.getAttribute('href'), /^tel:\+?\d*9876501234$/);
+  assert.equal(fake.calls.filter((c) => c.name === 'delivery_contact').length, 1, 'the database was asked first');
 });
 
 test('admin: a delivered credit order offers "Record payment", pre-ticked to that invoice (record_payment)', async () => {
@@ -1921,7 +1976,8 @@ test('restaurant: Account → "Use my location" stores the pin (update_my_locati
   await importFresh('web/js/pages/delivery/main.js');
   await waitFor(() => d.document.querySelector('[data-start]'));
   assert.equal(d.document.querySelector('a[href^="https://www.google.com/maps"]').href, 'https://www.google.com/maps?q=17.686812,83.218512');
-  assert.match(d.document.querySelector('a[href^="https://wa.me/"]').href, /ORD-/);
+  assert.equal(d.document.querySelector('a[href^="https://wa.me/"]'), null, 'no WhatsApp link, and no number, before the order is out (migration 039)');
+  assert.equal(d.document.body.innerHTML.includes('9900011111'), false);
 });
 
 // ---------- Reports & dashboard (migration 019) ------------------------------
@@ -2456,28 +2512,74 @@ test('appatlas guard: /appatlas/ is served only to a session with knowledge_base
   } finally { globalThis.fetch = origFetch; }
 });
 
-test('admin: order staff see the delivery code of an order that is out for delivery (to read out to the customer)', async () => {
-  const out = { ...ORDER, status: 'out_for_delivery', order_delivery_codes: [{ code: '7310' }] };
-  const { document, location } = setup({
+test('admin: order staff see a delivery code only when they ask for it, through the recorded look-up (reveal_delivery_code)', async () => {
+  const out = { ...ORDER, status: 'out_for_delivery' };
+  const { document, location, fake } = setup({
     session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
-    tables: { orders: [out], order_status_history: [] }, rpc: ADMIN_RPC,
+    tables: { orders: [out, { ...ORDER, id: 'o2', order_number: 'ORD-1002' }], order_status_history: [] },
+    rpc: { ...ADMIN_RPC, log_access: () => null, reveal_delivery_code: () => '7310' },
   });
   location.hash = '#orders';
   await importFresh('web/js/pages/admin/main.js');
   (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  const show = await waitFor(() => document.querySelector('[data-show-code]'));
+  assert.equal(document.querySelector('[data-delivery-code]'), null, 'opening the order shows no code');
+  assert.equal(fake.calls.some((c) => c.name === 'reveal_delivery_code'), false, '…and asks for none');
+  assert.match(document.querySelector('[data-code-box]').textContent, /Each look-up is recorded with your name/);
+  show.click();
   assert.equal((await waitFor(() => document.querySelector('[data-delivery-code]'))).textContent, '7310');
+  assert.match(document.querySelector('[data-code-box]').textContent, /never to the driver.*This look-up was recorded/s);
+  assert.deepEqual(fake.calls.filter((c) => c.name === 'reveal_delivery_code').map((c) => c.args), [{ p_order_id: 'o1' }]);
 });
 
-test('admin: the Orders list shows the delivery code of an order that is out for delivery', async () => {
+test('admin: the Orders list prints no delivery codes, and an order that is not out for delivery offers no look-up', async () => {
+  // Even if a code came back with the rows (an older database), the list must not show it.
   const { document, location } = setup({
     session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
-    tables: { orders: [{ ...ORDER, status: 'out_for_delivery', order_delivery_codes: { code: '5566' } }, { ...ORDER, id: 'o2', order_number: 'ORD-1002' }], order_status_history: [] }, rpc: ADMIN_RPC,
+    tables: { orders: [{ ...ORDER, status: 'out_for_delivery', order_delivery_codes: { code: '5566' } }, { ...ORDER, id: 'o2', order_number: 'ORD-1002' }], order_status_history: [] },
+    rpc: { ...ADMIN_RPC, log_access: () => null },
   });
   location.hash = '#orders';
   await importFresh('web/js/pages/admin/main.js');
   const row = await waitFor(() => document.querySelector('[data-order="o1"]'));
-  assert.match(row.querySelector('[data-list-code]').textContent, /Code 5566/);
-  assert.equal(document.querySelector('[data-order="o2"] [data-list-code]'), null);
+  assert.equal(row.textContent.includes('5566'), false);
+  assert.equal(document.querySelector('[data-list-code]'), null);
+  document.querySelector('[data-order="o2"]').click();
+  await waitFor(() => document.querySelector('.timeline, .kv'));
+  assert.equal(document.querySelector('[data-show-code]'), null, 'a placed order has no code to look up');
+});
+
+test('admin: when the database refuses a look-up it says why, in its own words, not just "no permission"', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { orders: [{ ...ORDER, status: 'out_for_delivery' }], order_status_history: [] },
+    rpc: { ...ADMIN_RPC, log_access: () => null,
+      reveal_delivery_code: () => { throw { pgError: { code: '42501', message: 'Sign in again and enter the 6-digit code from your authenticator app before you look up a code.' } }; } },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  (await waitFor(() => document.querySelector('[data-show-code]'))).click();
+  await waitFor(() => /enter the 6-digit code from your authenticator app/.test(document.body.textContent));
+  assert.equal(document.querySelector('[data-delivery-code]'), null);
+});
+
+test('admin: on a database one update behind (no reveal_delivery_code yet) the button still shows the code and says it was not recorded', async () => {
+  const missing = () => { throw { pgError: { code: 'PGRST202', message: 'Could not find the function public.reveal_delivery_code(p_order_id) in the schema cache' } }; };
+  const { document, location } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { orders: [{ ...ORDER, status: 'out_for_delivery', order_delivery_codes: { code: '5566' } },
+                       { ...ORDER, id: 'o3', order_number: 'ORD-1003', status: 'out_for_delivery' }], order_status_history: [] },
+    rpc: { ...ADMIN_RPC, log_access: () => null, reveal_delivery_code: missing },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  assert.equal(document.body.textContent.includes('5566'), false, 'opening the order still shows no code');
+  (await waitFor(() => document.querySelector('[data-show-code]'))).click();
+  assert.equal((await waitFor(() => document.querySelector('[data-delivery-code]'))).textContent, '5566');
+  assert.match(document.querySelector('[data-code-box]').textContent, /Not recorded: the database is one update behind \(migration 039\)/);
+  assert.equal(/This look-up was recorded/.test(document.querySelector('[data-code-box]').textContent), false);
 });
 
 test('delivery: the driver cannot submit a delivery without a 4-digit code', async () => {
@@ -2990,6 +3092,10 @@ test('admin: on a database without the newer updates, the alert-email and photo 
   assert.match(form.textContent, /Not available yet: this needs a database update \(migration 037/);
   assert.equal(form.querySelector('#test-alert-email'), null);
   assert.match(document.querySelector('#photo-form').textContent, /Not available yet: this needs a database update \(migration 038/);
+  assert.match((await waitFor(() => document.querySelector('#addresses-card .banner'))).textContent, /Not available yet: this needs a database update \(migration 041/);
+  assert.match(document.querySelector('#tripwires-card').textContent, /Not available yet: this needs a database update \(migration 041/);
+  assert.match(document.querySelector('#retention-card').textContent, /Not available yet: this needs a database update \(migration 040/);
+  assert.equal(document.querySelector('#retention-form'), null);
   assert.ok(document.querySelector('#sessions table'), 'the list of devices is still there');
   assert.ok(document.querySelector('#hours-form button[type="submit"]'));
 });
@@ -3009,7 +3115,7 @@ test('admin: "Send automatically" on the message log asks first, then saves the 
   (await waitFor(() => document.querySelector('[data-tab="log"]'))).click();
   const box = await waitFor(() => document.querySelector('#auto-send'));
   assert.equal(box.checked, false);
-  assert.match(document.body.textContent, /Security alert \(to a super admin\)/);
+  assert.match(document.body.textContent, /Security alert or daily summary \(to a super admin\)/);
   box.checked = true;
   box.dispatchEvent(new (document.defaultView.Event)('change', { bubbles: true }));
   const yes = await waitFor(() => document.querySelector('[data-yes]'));
@@ -3177,4 +3283,173 @@ test('admin: before the database update is applied, the newer audit tabs say so 
   assert.match(document.body.textContent, /migration 033/);
   document.querySelector('[data-tab="changes"]').click();
   await waitFor(() => document.querySelector('#table-filter'));
+});
+
+// ---------- Migrations 040-042 on the Security & privacy screen ----------
+
+const SETTINGS_042 = { ...COMPANY, work_start_hour: 6, work_end_hour: 23, consent_notice_enabled: false, consent_version: '1', delivery_photo_days: 180,
+  site_hosts: ['www.freshsupply.dpdns.org', '*.fresh-supply.pages.dev', 'localhost'] };
+const MAIL_042 = { ...MAIL, summary_enabled: false, summary_hour: 8, summary_last: null };
+const SECURITY_RPC = { ...ADMIN_RPC, active_sessions: () => SESSIONS, log_access: () => null, alert_email_status: () => MAIL_042, service_credential_list: () => [] };
+
+test('admin: the daily summary is switched on with its hour, can be read without sending anything, and one copy can be sent on request', async () => {
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { company_settings: [{ ...SETTINGS_042 }], site_addresses: [] },
+    rpc: { ...SECURITY_RPC,
+      daily_summary_preview: () => ({ subject: 'Fresh Supply: daily summary for 24 Dec, all quiet', quiet: true, new_alerts: 0,
+        body: 'Daily summary for Thu 24 Dec 2026, covering the last 24 hours.\n\nAll quiet: no new security alerts.\n\nActivity\n- Sign-ins: 2 successful, 0 failed' }),
+      send_daily_summary_now: () => 'n-2',
+      'send-notifications': (body) => ({ ok: true, job: body.job, claimed: 1, sent: 1, failed: 0, skipped: 0 }) },
+  });
+  location.hash = '#security';
+  await importFresh('web/js/pages/admin/main.js');
+  const form = await waitFor(() => document.querySelector('#alert-email-form'));
+  assert.equal(form.elements.daily_summary_enabled.checked, false);
+  assert.equal(form.elements.daily_summary_hour.value, '8');
+  assert.match(form.textContent, /A day with no email at all means something is wrong/);
+  form.elements.daily_summary_enabled.checked = true;
+  form.elements.daily_summary_hour.value = '7';
+  submit(document, form);
+  await waitFor(() => fake.calls.some((c) => c.type === 'update' && c.table === 'company_settings'));
+  assert.deepEqual(fake.calls.find((c) => c.type === 'update').payload,
+    { alert_emails_enabled: false, alert_email_level: 'high', daily_summary_enabled: true, daily_summary_hour: 7 });
+
+  (await waitFor(() => document.querySelector('#read-summary'))).click();
+  const body = await waitFor(() => document.querySelector('[data-summary-body]'));
+  assert.match(body.textContent, /All quiet: no new security alerts\.\n\nActivity\n- Sign-ins: 2 successful/);
+  assert.match(body.closest('.overlay, .modal, dialog, body').textContent, /daily summary for 24 Dec, all quiet/);
+  assert.equal(fake.calls.some((c) => c.name === 'send_daily_summary_now' || c.type === 'function'), false, 'reading it sends nothing');
+
+  document.querySelector('#send-summary').click();
+  await waitFor(() => fake.calls.some((c) => c.type === 'function'));
+  assert.equal(fake.calls.filter((c) => c.name === 'send_daily_summary_now').length, 1);
+  assert.deepEqual(fake.calls.find((c) => c.type === 'function'), { type: 'function', name: 'send-notifications', body: { limit: 50, dry_run: false, job: 'alerts' } });
+  await waitFor(() => /The summary sent\. Check your inbox/.test(document.body.textContent));
+});
+
+test('admin: Copies of your app lists every address the app was opened from, flags a stranger, and saves your own list as tidy names', async () => {
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { company_settings: [{ ...SETTINGS_042 }], site_addresses: [
+      { origin: 'https://www.freshsupply.dpdns.org', host: 'www.freshsupply.dpdns.org', first_seen: '2026-12-24T05:00:00Z', last_seen: '2026-12-24T06:00:00Z', hits: 1, last_ip: null },
+      { origin: 'https://abc123.fresh-supply.pages.dev', host: 'abc123.fresh-supply.pages.dev', first_seen: '2026-12-24T05:00:00Z', last_seen: '2026-12-24T05:30:00Z', hits: 1, last_ip: null },
+      { origin: 'https://fresh-supply.evil.example', host: 'fresh-supply.evil.example', first_seen: '2026-12-24T05:10:00Z', last_seen: '2026-12-24T06:10:00Z', hits: 7, last_ip: '203.0.113.66' }] },
+    rpc: SECURITY_RPC,
+  });
+  location.hash = '#security';
+  await importFresh('web/js/pages/admin/main.js');
+  const warning = await waitFor(() => document.querySelector('#addresses-card [data-strangers]'));
+  assert.match(warning.textContent, /Opened from 1 address that is not yours/);
+  const rows = [...document.querySelectorAll('#addresses-card tbody tr')].map((tr) => tr.textContent.replace(/\s+/g, ' ').trim());
+  assert.equal(rows.length, 3);
+  assert.match(rows.find((r) => r.includes('evil.example')), /Not on your list .* 7 203\.0\.113\.66$/);
+  assert.match(rows.find((r) => r.includes('abc123')), /Yours/, 'a preview address is covered by *.fresh-supply.pages.dev');
+  const form = document.querySelector('#hosts-form');
+  assert.equal(form.elements.site_hosts.value, 'www.freshsupply.dpdns.org\n*.fresh-supply.pages.dev\nlocalhost');
+  form.elements.site_hosts.value = 'not an address!';
+  submit(document, form);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fake.calls.some((c) => c.type === 'update'), false, 'nonsense is stopped in the browser (the database would refuse it too)');
+  form.elements.site_hosts.value = 'https://www.freshsupply.dpdns.org/\n*.fresh-supply.pages.dev';
+  submit(document, form);
+  await waitFor(() => fake.calls.some((c) => c.type === 'update' && c.table === 'company_settings'));
+  assert.deepEqual(fake.calls.find((c) => c.type === 'update').payload, { site_hosts: ['www.freshsupply.dpdns.org', '*.fresh-supply.pages.dev'] });
+});
+
+test('admin: a tripwire is stored under a name, is never shown again, and is removed only after a confirmation', async () => {
+  let wires = [];
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { company_settings: [{ ...SETTINGS_042 }], site_addresses: [] },
+    rpc: { ...SECURITY_RPC, service_credential_list: () => wires,
+      save_service_credential: (a) => { wires = [{ id: 5, name: a.p_name, added_by: 'Asha Admin', added_at: '2026-12-24T05:00:00Z' }]; return 5; },
+      remove_service_credential: () => { wires = []; return null; } },
+  });
+  location.hash = '#security';
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('#tripwires-card [data-no-tripwires]'));
+  const form = document.querySelector('#tripwire-form');
+  form.elements.name.value = 'Backup key';
+  form.elements.credential.value = 'abc';
+  submit(document, form);                                               // too short to be a key: stopped here
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fake.calls.some((c) => c.name === 'save_service_credential'), false);
+  form.elements.credential.value = '  AKIAEXAMPLEDECOY0001 wJalrEXAMPLEnotARealKey  ';
+  submit(document, form);
+  const remove = await waitFor(() => document.querySelector('[data-remove-tripwire="5"]'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'save_service_credential').args, { p_name: 'Backup key', p_credential: 'AKIAEXAMPLEDECOY0001 wJalrEXAMPLEnotARealKey' });
+  assert.match(document.querySelector('#tripwires-card tbody').textContent, /Backup key.*Asha Admin/s);
+  assert.equal(document.querySelector('#tripwires-card').innerHTML.includes('AKIAEXAMPLE'), false, 'what was pasted is not on the page any more');
+  remove.click();
+  const yes = await waitFor(() => document.querySelector('[data-yes]'));
+  assert.equal(fake.calls.some((c) => c.name === 'remove_service_credential'), false, 'nothing is removed before the confirmation');
+  yes.click();
+  await waitFor(() => document.querySelector('#tripwires-card [data-no-tripwires]'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'remove_service_credential').args, { p_id: 5 });
+});
+
+test('admin: the delete tool counts first, wants the word DELETE, then deletes exactly what was counted; changing the kind starts again', async () => {
+  const { latestAllowed } = await import('../web/js/pages/admin/security-tools.js');
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { company_settings: [{ ...SETTINGS_042 }], site_addresses: [],
+      audit_log: [{ id: 1, table_name: 'retention', changed_at: '2026-12-20T05:00:00Z', changed_by_name: 'Asha Admin', changes: { event: 'purged', kind: 'messages', before: '2026-06-27', count: 40 } },
+                  { id: 2, table_name: 'orders', changed_at: '2026-12-20T05:00:00Z', changed_by_name: 'Asha Admin', changes: {} }] },
+    rpc: { ...SECURITY_RPC,
+      retention_preview: (a) => ({ kind: a.p_kind, before: a.p_before, records: 3, ticket_messages: 12, min_days: 90 }),
+      retention_delete: (a) => ({ kind: a.p_kind, before: a.p_before, deleted: 3 }) },
+  });
+  location.hash = '#security';
+  await importFresh('web/js/pages/admin/main.js');
+  const form = await waitFor(() => document.querySelector('#retention-form'));
+  const card = document.querySelector('#retention-card');
+  assert.match(card.textContent, /Orders, invoices, payments, stock and the change log cannot be deleted here/);
+  assert.match(card.querySelector('[data-retention-runs]').textContent, /Asha Admin · 40 × sent messages, from before 27 Jun 2026/);
+  assert.equal(card.querySelectorAll('[data-retention-runs] li').length, 1, 'only deletions are listed, not other changes');
+  const latest = latestAllowed('tickets');
+  assert.equal(form.elements.before.max, latest);
+  assert.equal(form.elements.before.value, latest);
+  assert.equal(document.querySelector('#retention-confirm'), null, 'nothing can be deleted before it is counted');
+
+  submit(document, form);
+  const count = await waitFor(() => document.querySelector('[data-retention-count]'));
+  assert.match(count.textContent, /^3 closed support tickets, with 12 messages, quiet since before /);
+  assert.deepEqual(fake.calls.find((c) => c.name === 'retention_preview').args, { p_kind: 'tickets', p_before: latest });
+  const confirm = document.querySelector('#retention-confirm');
+  confirm.elements.word.value = 'delete';
+  submit(document, confirm);                                            // lower case: not the word
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fake.calls.some((c) => c.name === 'retention_delete'), false);
+  confirm.elements.word.value = 'DELETE';
+  submit(document, confirm);
+  await waitFor(() => fake.calls.some((c) => c.name === 'retention_delete'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'retention_delete').args, { p_kind: 'tickets', p_before: latest, p_expected: 3 });
+  await waitFor(() => document.querySelector('#retention-form') && !document.querySelector('#retention-confirm'));
+
+  const again = document.querySelector('#retention-form');
+  submit(document, again);
+  await waitFor(() => document.querySelector('#retention-confirm'));
+  again.elements.kind.value = 'logs';
+  again.elements.kind.dispatchEvent(new document.defaultView.Event('change', { bubbles: true }));
+  assert.equal(document.querySelector('#retention-confirm'), null, 'a count for tickets is not a count for logs');
+  assert.equal(again.elements.before.max, latestAllowed('logs'));
+  assert.match(again.querySelector('[data-date-hint]').textContent, /kept for at least 365 days/);
+});
+
+test('admin: someone who is not a super admin sees the addresses but neither tripwires nor the delete tool', async () => {
+  const { document, location } = setup({
+    session: { user: { id: 'u-pick', email: 'p@x.com' } }, profile: PICKER,
+    tables: { company_settings: [{ ...SETTINGS_042 }], site_addresses: [],
+      role_permissions: [...PICKER_PERMISSIONS, { team_role: 'picker', module: 'settings', action: 'view' }] },
+    rpc: SECURITY_RPC,
+  });
+  location.hash = '#security';
+  await importFresh('web/js/pages/admin/main.js');
+  await waitFor(() => document.querySelector('#hosts-form'));
+  assert.equal(document.querySelector('#hosts-form textarea').disabled, true, 'view only: the list cannot be edited');
+  assert.equal(document.querySelector('#hosts-form button[type="submit"]'), null);
+  assert.equal(document.querySelector('#tripwires-card'), null);
+  assert.equal(document.querySelector('#retention-card'), null);
+  assert.equal(document.querySelector('#read-summary'), null);
 });

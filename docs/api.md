@@ -259,6 +259,33 @@ The previous functions are `place_order_v8_legacy` and `edit_order_v1_legacy`, c
 `security_alerts(p_days)` is unchanged for callers; its body is `security_alerts_all()`, which adds `exports:`, `exporthours:`,
 `views:`, `alertsoff:`, `alertmail:` and `job:` alerts.
 
+## Look-ups, the delete tool, addresses, stored keys, the daily summary (migrations 039–042)
+
+| Call | Database | Who | Notes |
+|---|---|---|---|
+| `revealDeliveryCode(order)` → `{ code, recorded }` | `reveal_delivery_code(p_order_id)` → text | `orders:view`, in scope | Only while the order is out for delivery. Every call writes `access_log` (subject `delivery-code`, the order number). The table `order_delivery_codes` now answers the customer only. `recorded: false` = the function does not exist yet (database before 039) and the code came from the order row |
+| `deliveryContact(order, channel)` → `{ phone, order_number, recorded }` | `delivery_contact(p_order_id, p_channel)` → jsonb | the assigned driver | `channel` call / whatsapp. Only while out for delivery; 60 an hour; each call writes `access_log` (subject `contact-call` / `contact-whatsapp`). Same fallback as above |
+| — | policy `orders_select` | — | A driver reads an assigned order until 24 hours after it was delivered or cancelled |
+| `retentionPreview(kind, before)` | `retention_preview(p_kind, p_before)` → `{ records, …, kind, before, min_days }` | super admin | `kind` tickets / messages / documents / logs. `before` is a date; refused if younger than `min_days` (365 for every kind) |
+| `retentionDelete(kind, before, expected)` | `retention_delete(p_kind, p_before, p_expected)` → `{ kind, before, deleted }` | super admin **in a two-step session** | `expected` must equal the count just previewed. Ten an hour. One change-log line (`table_name` `retention`, `event` `purged`) |
+| `listRetentionRuns()` | table `audit_log`, `table_name = 'retention'` | `audit:view` | Past uses of the tool |
+| `noteSiteAddress()` | `note_site_address()` | anyone, signed in or not | Once per browser tab. Writes the page's own address (the `Origin` header) to `site_addresses`. Never throws. Also called inside `record_login_attempt` and `log_client_error` |
+| `listSiteAddresses()` | table `site_addresses` | `audit:view` | `origin, host, first_seen, last_seen, hits, last_ip` |
+| `saveCompanySettings({ site_hosts })` | column `site_hosts text[]`, checked by `site_hosts_ok()` | `settings:edit`; the authenticator code where the person has one | Lower-case host names; `*.example.com` allowed; 1 to 20 entries |
+| `listTripwires()` | `service_credential_list()` → `[{ id, name, added_by, added_at }]` | super admin | Never returns the stored value. Table `service_credentials` has row security and **no policy**: nobody signed in reads it |
+| `saveTripwire(name, key)` | `save_service_credential(p_name, p_credential)` → id | super admin | Ten at most. Decoy keys only (`docs/adr/0040`). Nothing stored in the database says so, on purpose |
+| `removeTripwire(id)` | `remove_service_credential(p_id)` | super admin **in a two-step session** | Raises the alert `storedkey:` |
+| `dailySummaryPreview()` | `daily_summary_preview()` → `{ subject, body, new_alerts, quiet }` | super admin | What today's email would say |
+| `queueDailySummaryNow()` | `send_daily_summary_now()` → notification id | super admin | To the caller only; five an hour |
+| `saveCompanySettings({ daily_summary_enabled, daily_summary_hour })` | columns of `company_settings` (hour 0–23, India time) | `settings:edit` | Switching it off needs the authenticator code where the person has one |
+| `alertEmailStatus()` | `alert_email_status()` | `settings:view` | Now also `summary_enabled`, `summary_hour`, `summary_last` |
+| — | `queue_daily_summary()` inside `notifications_tick()`; `daily_summary_text()` | pg_cron | Once a day (ledger key `summary:YYYY-MM-DD` in `alert_emails`) |
+| — | `delivery_photos_due(n)`, `delivery_photos_removed(bucket, paths)` | service key (the worker) | Now also bucket `customer-documents`: the files `retention_delete('documents', …)` queued in `restaurants.docs_removal_paths` |
+
+`security_alerts_all()` adds `codeviews:`, `calls:`, `purge:`, `foreign:<origin>` and `storedkey:`. `write_audit_log()`
+no longer copies a support ticket's `subject`. `tidy_housekeeping()` also trims `site_addresses` at 400 days.
+`friendlyMessage()` in `api.js` now shows the database's own sentence for a `42501` refusal that carries one.
+
 ## Edge Functions
 
 | Function | Who | Body | Does |

@@ -8,7 +8,7 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "admin#roles"
 admin:
-  what_is_this: "The permission matrix: for each team role, which modules it may view, edit, approve or export, plus two single ticks: Fulfilment → Assign drivers and Knowledge Base → View. Super admin may do everything and cannot be edited."
+  what_is_this: "The permission matrix: for each team role, which modules it may view, edit, approve or export, plus two single ticks: Fulfilment → Assign drivers and Knowledge Base → View. Super admin may do everything and cannot be edited. What three ticks now also carry (migrations 039 to 041): Orders → View lets a person look up the delivery code of an order that is out for delivery, each time recorded with their name; Audit → View shows those look-ups and the addresses the app was opened from; Settings → Edit can change the daily summary and the list of your own addresses. Deleting old records and tripwires are for super admins only and cannot be granted."
   why_it_exists: "Each person should see and do only what their job needs; the database enforces the same ticks."
   what_if_i_change_it: "A change takes effect the next time the affected person loads the app."
   what_if_wrong: "Removing a tick can lock a whole team out of a screen they need; adding one can let a picker approve payments."

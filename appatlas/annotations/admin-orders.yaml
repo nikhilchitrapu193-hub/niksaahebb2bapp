@@ -18,6 +18,11 @@ admin:
     - "Open an order and check the lines"
     - "Confirm it; after packing, type packed weights for loose items and save"
     - "Assign a driver or add it to a trip"
-    - "Once it is out for delivery the 4-digit delivery code shows under the status and inside the order: read it out to a customer who cannot find it in their app, never to the driver"
+    - "If a customer cannot find their 4-digit delivery code: open the order while it is out for delivery and press Show delivery code. Read it out to the customer, never to the driver. The list shows no codes, and each look-up is recorded with your name (Audit log → Views & exports); five within an hour raises an alert"
     - "After delivery, record payment if the customer paid you directly"
+  common_errors:
+    - symptom: "Under the code it says \"Not recorded: the database is one update behind (migration 039)\""
+      solution: "The pages were released before the database update. The code shown is right. Apply migration 039 so that look-ups are recorded."
+    - symptom: "\"… a delivery code is only needed while an order is out for delivery\""
+      solution: "The order has not left yet, or is already delivered. There is nothing to read out."
   when_to_call_developer: "If an order a customer placed does not appear here after a few minutes, or a status button gives an error not described in this guide."

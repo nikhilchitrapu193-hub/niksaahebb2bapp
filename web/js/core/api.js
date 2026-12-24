@@ -22,7 +22,13 @@ function unwrap({ data, error }) {
 function friendlyMessage(error) {
   if (error.code === '23505') return 'That value already exists. Please use a different one.';
   if (error.code === '23503') return 'This item is still in use by other records.';
-  if (error.code === '42501') return 'You do not have permission to do that.';
+  // 42501 is "not allowed". When one of our own database functions refuses, it says why and what to do next
+  // ("Sign in again and enter the 6-digit code…"), so pass that on. PostgreSQL's own wording names tables and
+  // policies, which helps nobody, so that becomes one plain sentence.
+  if (error.code === '42501') {
+    const text = String(error.message ?? '');
+    return !text || /^(permission denied|new row violates|must be (the )?owner)/i.test(text) ? 'You do not have permission to do that.' : text;
+  }
   return error.message;
 }
 
@@ -918,8 +924,10 @@ export async function writeOffExpired(warehouseId) {
   return unwrap(await supabase.rpc('write_off_expired', { p_warehouse_id: warehouseId }));
 }
 
+// No customer phone number here: no trip screen shows one, and the driver app loads its trips with this list. A
+// driver gets a number one order at a time, through deliveryContact() below, where the tap is recorded (migration 039).
 const TRIP_SELECT = '*, vehicles(registration, label), driver:profiles!trips_driver_id_fkey(full_name), '
-  + 'trip_orders(stop_seq, orders(id, order_number, status, restaurant_name, delivery_address, contact_phone, total_amount, payment_method, payment_status, delivery_slot))';
+  + 'trip_orders(stop_seq, orders(id, order_number, status, restaurant_name, delivery_address, total_amount, payment_method, payment_status, delivery_slot))';
 
 /** filters: { status, warehouseId, driverId, date, limit } */
 export async function listTrips({ status, warehouseId, driverId, date, limit = 100 } = {}) {
@@ -1727,3 +1735,95 @@ export async function queueTestAlertEmail() {
   return unwrap(await supabase.rpc('send_test_alert_email'));
 }
 
+
+// ---------- Code look-ups, driver calls, the delete tool, addresses, tripwires, the daily summary (migrations 039-042) ----------
+
+/** True when the database answers "there is no such function": it has not had the migration that adds it. */
+function missingFunction(error) {
+  return error?.code === 'PGRST202' || /could not find the function/i.test(error?.message ?? '');
+}
+
+/**
+ * The 4-digit delivery code of an order that is out for delivery, for office staff to read out to a customer who
+ * cannot find it. Every call is recorded with who asked and for which order (Audit log → Views & exports), so
+ * call it only when someone presses the button. Needs orders:view in scope. Returns { code, recorded }.
+ *
+ * So that nobody is stuck while the database is one update behind the pages: a database from before migration 039
+ * has no look-up function, but still sends the code with the order row, so that is used (and is not recorded).
+ */
+export async function revealDeliveryCode(order) {
+  const { data, error } = await supabase.rpc('reveal_delivery_code', { p_order_id: order.id });
+  if (error && missingFunction(error)) return { code: deliveryCode(order), recorded: false };
+  return { code: unwrap({ data, error }), recorded: true };
+}
+
+/**
+ * Driver app: the customer's number for one of the driver's own deliveries, while it is out for delivery.
+ * channel: 'call' | 'whatsapp'. Each call is recorded. Returns { phone, order_number, recorded } (phone null if none).
+ * On a database from before migration 039 the number comes from the order row, as it always did, unrecorded.
+ */
+export async function deliveryContact(order, channel = 'call') {
+  const { data, error } = await supabase.rpc('delivery_contact', { p_order_id: order.id, p_channel: channel });
+  if (error && missingFunction(error)) return { phone: order.contact_phone ?? null, order_number: order.order_number, recorded: false };
+  return { ...unwrap({ data, error }), recorded: true };
+}
+
+/**
+ * Tell the database which address this page was opened from (it reads the browser's own Origin header; nothing is
+ * sent). Once per browser tab. Never throws and never waits: it must not be in anybody's way.
+ */
+export function noteSiteAddress() {
+  try {
+    if (globalThis.sessionStorage?.getItem('fs-address-noted')) return;
+    globalThis.sessionStorage?.setItem('fs-address-noted', '1');
+  } catch { /* storage switched off: note it on every page instead */ }
+  try {
+    Promise.resolve(supabase.rpc('note_site_address')).catch(() => { /* never in the way */ });
+  } catch { /* never in the way */ }
+}
+
+/** Every address the app has been opened from: [{ origin, host, first_seen, last_seen, hits, last_ip }]. Needs audit:view. */
+export async function listSiteAddresses() {
+  return unwrap(await supabase.from('site_addresses').select('*').order('last_seen', { ascending: false }).limit(200));
+}
+
+/** kind: 'tickets' | 'messages' | 'documents' | 'logs'; before: 'YYYY-MM-DD'. Super admin. Returns { records, …, min_days }. Deletes nothing. */
+export async function retentionPreview(kind, before) {
+  return unwrap(await supabase.rpc('retention_preview', { p_kind: kind, p_before: before }));
+}
+
+/** Deletes what retentionPreview counted, if the count still matches. Super admin with the authenticator code. Returns { deleted }. */
+export async function retentionDelete(kind, before, expected) {
+  return unwrap(await supabase.rpc('retention_delete', { p_kind: kind, p_before: before, p_expected: expected }));
+}
+
+/** The last uses of the delete tool, from the change log: [{ changed_at, changed_by_name, changes: { kind, before, count } }]. Needs audit:view. */
+export async function listRetentionRuns({ limit = 10 } = {}) {
+  return unwrap(await supabase.from('audit_log').select('id, changed_at, changed_by_name, changes')
+    .eq('table_name', 'retention').order('changed_at', { ascending: false }).limit(limit));
+}
+
+/** Tripwires: [{ id, name, added_by, added_at }]. What was pasted is never returned. Super admin. */
+export async function listTripwires() {
+  return unwrap(await supabase.rpc('service_credential_list')) ?? [];
+}
+
+/** Store a decoy key (made on canarytokens.org) under a name you will recognise in its alert email. Super admin. */
+export async function saveTripwire(name, credential) {
+  return unwrap(await supabase.rpc('save_service_credential', { p_name: name, p_credential: credential }));
+}
+
+/** Super admin with the authenticator code. Raises an alert. */
+export async function removeTripwire(id) {
+  unwrap(await supabase.rpc('remove_service_credential', { p_id: id }));
+}
+
+/** What today's daily summary email says, without sending it: { subject, body, new_alerts, quiet }. Super admin. */
+export async function dailySummaryPreview() {
+  return unwrap(await supabase.rpc('daily_summary_preview'));
+}
+
+/** Queue one copy of the daily summary to the super admin who asks. Returns the id of the queued message. */
+export async function queueDailySummaryNow() {
+  return unwrap(await supabase.rpc('send_daily_summary_now'));
+}
