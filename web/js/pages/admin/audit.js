@@ -79,6 +79,16 @@ export function describeChanges(entry) {
   if (entry.table_name === 'service_credentials') {
     return [{ key: `${entry.action === 'insert' ? 'stored' : 'removed'}: ${entry.changes?.name ?? 'a tripwire'}`, old: null, new: null }];
   }
+  if (entry.table_name === 'two_step' && entry.changes?.event) {
+    const c = entry.changes;
+    // Removed for someone else (migration 043) reads differently from removing your own: it names whose it was.
+    if (c.event === 'removed' && c.by_other) {
+      const out = c.sessions_ended ? `, and signed them out of ${c.sessions_ended} device${c.sessions_ended === 1 ? '' : 's'}` : '';
+      return [{ key: `removed two-step login for ${c.for ?? 'someone else'}${out}`, old: null, new: null }];
+    }
+    const own = { enrolled: 'set up two-step login', removed: 'removed their own two-step login', code_rejected: 'entered a wrong two-step code' };
+    return [{ key: own[c.event] ?? c.event, old: null, new: null }];
+  }
   if (entry.action !== 'update') return [{ key: entry.action === 'insert' ? 'created' : 'deleted', old: null, new: null }];
   return Object.entries(entry.changes).map(([key, v]) => ({ key, old: show(v.old), new: show(v.new) }));
 }

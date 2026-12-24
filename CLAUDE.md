@@ -137,6 +137,11 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
     screen that needs a new column or function says "needs a database update (migration NNN)" when it is missing
     and breaks nothing else, and `tests/pages.test.js` has that case. `company_settings.site_hosts`,
     `web/robots.txt` and `web/sitemap.xml` name the same host; a test fails when they differ.
+34. **Another person's two-step login is removed only through `remove_two_step_for()`** (ADR 0042), by a super
+    admin whose own session entered the code, who still has an authenticator, and whose session has not been
+    ended. Do not loosen it to `require_two_step()` (that passes for an account with none), do not add a second
+    route (recovery codes, an Edge Function with the admin key, an exception for the owner), and delete from
+    `auth.mfa_factors` nowhere else.
 
 ## Where things live
 ```
@@ -170,7 +175,7 @@ runner cannot reach Supabase; page tests use the fake client.
 
 ---
 
-## Current build state (updated 2026-12-24)
+## Current build state (updated 2026-12-25)
 
 ### Repository
 - **GitHub**: `nikhilchitrapu193-hub/niksaahebb2bapp` (`preview` deploys to Cloudflare Pages; `main` is kept equal by merge)
@@ -178,7 +183,12 @@ runner cannot reach Supabase; page tests use the fake client.
 - **Site**: `https://www.freshsupply.dpdns.org` (Cloudflare Pages, build output `dist`, Pages Function guarding `/appatlas/`)
 
 ### Migrations vs live (snapshot taken 2026-12-24 from the live database — see the Repo vs live page)
-42 files in `supabase/migrations/`. The live migration log has 42 rows:
+43 files in `supabase/migrations/`. The live migration log has 42 rows:
+* **043 (`20261225000001_two_step_recovery`) is NOT live yet** (written and tested 25 Dec 2026; the apply was not
+  approved in that session). Until it is, the Team screen shows no **Remove two-step** button and nothing else
+  changes (rule 33). To apply: the comment-stripped file in one `apply_migration` call, then compare the function
+  fingerprint with a from-scratch build (expected `3962d35f9aa91b125ebdf6888e484382`, 227 functions), then refresh
+  `appatlas/live-state.json` and this section.
 * **039 to 042 went live on 24 Dec 2026 in one approved run**, recorded in the live log as
   `20261224000001 delivery_code_and_contact_log`, `20261224000002 retention_tool`,
   `20261224000003 site_addresses_and_stored_keys` and `20261224181416 daily_summary_and_alerts` (the last row holds
@@ -250,6 +260,7 @@ runner cannot reach Supabase; page tests use the fake client.
 | 20261224000002_retention_tool.sql | Applied live 24 Dec 2026. `retention_preview()`, `retention_delete()` (super admin, two-step, nothing younger than 365 days), `restaurants.docs_removal_paths`; the file worker also removes queued customer documents; ticket subjects no longer copied into the change log (ADR 0039) |
 | 20261224000003_site_addresses_and_stored_keys.sql | Applied live 24 Dec 2026. `company_settings.site_hosts`, `site_addresses`, `note_site_address()`; `service_credentials` and its three functions; `security_guard()` learns the new names; repairs the nine website pages saved with `\n` as text and adds "Ownership and copying" to Terms (ADR 0040) |
 | 20261224000004_daily_summary_and_alerts.sql | Applied live 24 Dec 2026. `daily_summary_enabled` / `daily_summary_hour`, `queue_daily_summary()`, `daily_summary_preview()`, `send_daily_summary_now()`; five new alerts in `security_alerts_all()` (ADR 0041) |
+| 20261225000001_two_step_recovery.sql | **NOT live yet.** `two_step_users()`, `remove_two_step_for()` (a super admin removes another person's authenticator; needs the helper's own two-step session, a factor of their own and a live session; five an hour); the removal alert in `security_alerts_all()` names both people (ADR 0042) |
 
 ### Key DB function signatures (call these exactly)
 ```sql
@@ -296,6 +307,8 @@ reveal_delivery_code(p_order_id uuid)  → text    (orders:view in scope; only w
 delivery_contact(p_order_id uuid, p_channel text)  → jsonb {phone, order_number}   (the assigned driver; recorded; 60 an hour)
 retention_preview(p_kind text, p_before date)  → jsonb       (super admin; kind: tickets / messages / documents / logs)
 retention_delete(p_kind text, p_before date, p_expected bigint)  → jsonb   (super admin in a two-step session)
+two_step_users()  → jsonb [user_id, …]   (super admin; migration 043)
+remove_two_step_for(p_user_id uuid)  → jsonb {name, sessions_ended}   (super admin in a two-step session, never on yourself; migration 043)
 note_site_address()                              (anon + authenticated; never raises)
 save_service_credential(p_name text, p_credential text)  → bigint
 service_credential_list()  → jsonb               (names and dates only)
@@ -340,8 +353,9 @@ Deploy with `supabase functions deploy razorpay-order` and `supabase functions d
 - Warehouse management page (`warehouse.js`) — deleted in Fleetbase cleanup
 
 ### Critical patterns that are easy to get wrong
-0. **All 42 migrations are live** (24 Dec 2026), with version 2 of `send-notifications`. A migration added after
-   that is not live until it is applied and `appatlas/live-state.json` is refreshed: `npm run check:security` says so.
+0. **Migrations 001 to 042 are live** (24 Dec 2026), with version 2 of `send-notifications`. **043 is in the
+   repository and not live** (25 Dec 2026). A migration is not live until it is applied and
+   `appatlas/live-state.json` is refreshed: `npm run check:security` says so.
 1. `write_audit_log()` is a **trigger**, not a callable function — never call it directly
 2. `has_permission` takes **2 args** (module, action) — no uid arg
 3. SECURITY DEFINER functions must have `SET search_path = ''` to prevent search_path injection

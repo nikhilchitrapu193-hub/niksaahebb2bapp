@@ -565,6 +565,25 @@ export async function setUserPassword(userId, password) {
   return userLogin({ action: 'set_password', user_id: userId, password });
 }
 
+/**
+ * Whose account has two-step login set up: an array of user ids, for the Team screen. Super admin only.
+ * Returns null on a database without migration 043, so the screen offers nothing instead of guessing.
+ */
+export async function listTwoStepUsers() {
+  const { data, error } = await supabase.rpc('two_step_users');
+  if (error && missingFunction(error)) return null;
+  return unwrap({ data, error }) ?? [];
+}
+
+/**
+ * Remove ANOTHER person's authenticator, for someone who has lost the phone it is on (migration 043, ADR 0042).
+ * Super admin only, and only in a session that entered its own authenticator code: the database refuses a
+ * password alone. The person is signed out everywhere. Returns { name, sessions_ended }.
+ */
+export async function removeTwoStepFor(userId) {
+  return unwrap(await supabase.rpc('remove_two_step_for', { p_user_id: userId }));
+}
+
 /** Role, team role, scope and active flag in one call (Team screen). */
 export async function setTeamMember(userId, { role, isActive, teamRole, cityId, warehouseId }) {
   unwrap(await supabase.rpc('admin_set_team_member', {

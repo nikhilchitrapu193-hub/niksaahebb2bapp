@@ -51,7 +51,7 @@ web/
 supabase/
   migrations/                   the database, in order (schema → security → functions → inventory → foundation → pricing → catalogue → procurement → fulfilment → orders +)
   seed.sql                      sample categories and products
-  tests/security_test.sql       role/permission regression test (412 checks)
+  tests/security_test.sql       role/permission regression test (416 checks)
   tests/local_postgres_stub.sql run the same test on a plain local Postgres
 scripts/dev-server.js           zero-dependency local server
 tests/                          Node tests (unit + page smoke tests + static checks)

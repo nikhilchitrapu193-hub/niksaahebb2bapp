@@ -9,7 +9,7 @@
    "region": "ap-south-1"
   },
   "discovery": {
-   "files": 411,
+   "files": 414,
    "languages": [
     [
      "js",
@@ -17,7 +17,7 @@
     ],
     [
      "md",
-     117
+     119
     ],
     [
      "yaml",
@@ -25,7 +25,7 @@
     ],
     [
      "sql",
-     51
+     52
     ],
     [
      "html",
@@ -801,7 +801,7 @@
     "function:in_my_scope": "694957ad195a2d4e",
     "function:is_super_admin": "097aa0f273a19323",
     "function:security_alerts": "84e2a1d6bdd389fb",
-    "function:security_alerts_all": "020350951d2a54e5",
+    "function:security_alerts_all": "df300d5ba7850cc2",
     "function:security_guard": "1ef947fe11c5038a",
     "function:write_audit_event": "e1578c0ad3916e65",
     "table:access_log": "4b8385792c3a36ea",
@@ -5120,10 +5120,10 @@
      "admin#team"
     ],
     "admin": {
-     "what_is_this": "Everyone with an account: their app (admin or delivery), team role, city and warehouse scope and whether they are active. New staff are added from here: with a password (they can sign in at once, no email) or by an email invite. A super admin can also change anyone's email address or set their password.",
+     "what_is_this": "Everyone with an account: their app (admin or delivery), team role, city and warehouse scope and whether they are active. New staff are added from here: with a password (they can sign in at once, no email) or by an email invite. A super admin can also change anyone's email address or set their password, sees who has two-step login on, and can remove another person's two-step login when that person has lost the phone with their authenticator app (migration 043).",
      "why_it_exists": "Staff never sign up themselves; the owner decides who gets in and what they see.",
-     "what_if_i_change_it": "Changing a team role changes what that person may do the next time they load the app. Unticking Active removes all access immediately. Scope limits which rows they see.",
-     "what_if_wrong": "Giving a broad role or no scope to a new person lets them see and change other cities. A wrong email sends the invite to someone else. A driver or a customer shows their real role (\"Driver — delivery app\", \"No admin role\") and the box is closed; moving someone into the admin app clears it so a team role must be chosen.",
+     "what_if_i_change_it": "Changing a team role changes what that person may do the next time they load the app. Unticking Active removes all access immediately. Scope limits which rows they see. Remove two-step deletes that person's authenticator and signs them out on every device; until they set it up again their password alone opens their account. It is written to the change log with both names and raises a serious alert.",
+     "what_if_wrong": "Giving a broad role or no scope to a new person lets them see and change other cities. A wrong email sends the invite to someone else. A driver or a customer shows their real role (\"Driver — delivery app\", \"No admin role\") and the box is closed; moving someone into the admin app clears it so a team role must be chosen. Removing someone's two-step login because a message asked for it is how an account is stolen: do it only when asked in person or on a call you made, and if the phone may be in someone else's hands use Set password first.",
      "prerequisites": "Team view to see; inviting needs the invite-staff Edge Function (deployed) and the site address in Supabase Authentication → Redirect URLs.",
      "workflow": [
       "Add a team member: email, name, app, team role. Type a password to skip the email and tell them the password yourself; leave it empty to send an invite link",
@@ -5132,9 +5132,28 @@
       "Untick Active to remove someone",
       "Forgot password or the email never came: Set password on their row (super admin) and tell them the new one",
       "Wrong address: Change email on their row (super admin)",
+      "Lost the phone with their authenticator app: Remove two-step on their row (a super admin who signed in with their own code), then they sign in with their password and set it up again under Settings",
       "A customer login that should be staff: choose admin under App, pick a team role, Save"
      ],
-     "when_to_call_developer": "If Set password or Change email gives an error you cannot act on, or an invite link opens the wrong page. A missing invite email is not a reason to call: add the person with a password instead."
+     "when_to_call_developer": "If Set password or Change email gives an error you cannot act on, or an invite link opens the wrong page. A missing invite email is not a reason to call: add the person with a password instead. If both super admins have lost their phones, the way back is the Supabase dashboard (Authentication → Users → the person → remove the factor).",
+     "common_errors": [
+      {
+       "symptom": "There is no Remove two-step button on someone's row",
+       "solution": "It shows only to a super admin, only on another person's row, and only when that person has two-step login on (their row says so). Your own is removed under Settings → Two-step login. If no row says \"two-step login on\", the database is one update behind (migration 043)."
+      },
+      {
+       "symptom": "\"Removing someone else's two-step login needs your own\"",
+       "solution": "You signed in with a password alone, or you have no two-step login yourself. Set it up under Settings → Two-step login, sign out, sign in again with the 6-digit code, then try again. Without it, the only route is the Supabase dashboard."
+      },
+      {
+       "symptom": "\"This session has been ended. Sign in again\"",
+       "solution": "Someone pressed End session on this device, or you signed out elsewhere. Sign in again with the code."
+      },
+      {
+       "symptom": "\"Several were removed in the last hour\"",
+       "solution": "Five an hour is the limit. Wait, and ask why so many were needed."
+      }
+     ]
     },
     "file": "appatlas/annotations/admin-team.yaml"
    },
@@ -5158,14 +5177,18 @@
     "inviteStaff",
     "listCities",
     "listTeamRoles",
+    "listTwoStepUsers",
     "listUsers",
     "listWarehouses",
+    "removeTwoStepFor",
     "setTeamMember",
     "setUserPassword"
    ],
    "rpcs": [
     "admin_list_users",
-    "admin_set_team_member"
+    "admin_set_team_member",
+    "remove_two_step_for",
+    "two_step_users"
    ],
    "directTables": {
     "cities": [
@@ -5191,16 +5214,22 @@
      "has_permission",
      "has_two_step_factor",
      "is_super_admin",
+     "rate_limit_ok",
+     "remove_two_step_for",
+     "request_ip",
      "require_two_step",
      "set_updated_at",
      "two_step_ok",
      "two_step_required",
+     "two_step_users",
      "two_step_verified",
+     "write_audit_event",
      "write_audit_log"
     ],
     "reads": [
      "company_settings",
      "profiles",
+     "rate_limit_hits",
      "restaurants",
      "role_permissions",
      "team_roles",
@@ -5208,7 +5237,8 @@
     ],
     "writes": [
      "audit_log",
-     "profiles"
+     "profiles",
+     "rate_limit_hits"
     ],
     "permissions": [
      "team:edit",
@@ -5223,6 +5253,46 @@
      {
       "text": "Sign in again and enter the 6-digit code from your authenticator app before you ….",
       "fn": "require_two_step"
+     },
+     {
+      "text": "Only a super admin can see who has two-step login",
+      "fn": "two_step_users"
+     },
+     {
+      "text": "Choose a person",
+      "fn": "remove_two_step_for"
+     },
+     {
+      "text": "Only a super admin can remove someone's two-step login",
+      "fn": "remove_two_step_for"
+     },
+     {
+      "text": "Person not found",
+      "fn": "remove_two_step_for"
+     },
+     {
+      "text": "Removing someone else's two-step login needs your own. Set it up under Settings, sign in again and enter the 6-digit code from your authenticator app.",
+      "fn": "remove_two_step_for"
+     },
+     {
+      "text": "Several were removed in the last hour. Wait a while before the next one.",
+      "fn": "remove_two_step_for"
+     },
+     {
+      "text": "This is for someone else's account. Remove your own under Settings, Two-step login.",
+      "fn": "remove_two_step_for"
+     },
+     {
+      "text": "This session has been ended. Sign in again with the 6-digit code from your authenticator app.",
+      "fn": "remove_two_step_for"
+     },
+     {
+      "text": "… has no two-step login set up",
+      "fn": "remove_two_step_for"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
      },
      {
       "text": "Choose a team role",
@@ -5253,10 +5323,6 @@
       "fn": "admin_set_team_member"
      },
      {
-      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
-      "fn": "block_audit_log_write"
-     },
-     {
       "text": "You do not have permission to see the team",
       "fn": "admin_list_users"
      }
@@ -5264,7 +5330,8 @@
    },
    "tablesWritten": [
     "audit_log",
-    "profiles"
+    "profiles",
+    "rate_limit_hits"
    ],
    "tablesRead": [
     "cities",
@@ -5275,6 +5342,7 @@
     "warehouses"
    ],
    "coreTables": [
+    "audit_log",
     "cities",
     "company_settings",
     "profiles",
@@ -5295,15 +5363,29 @@
     "20261027000002_reports_dashboard.sql",
     "20261028000001_customer_organisation.sql",
     "20261218000001_two_step_login.sql",
+    "20261223000001_audit_completeness.sql",
     "20261223000002_security_monitoring.sql",
     "20261223000004_privacy_tools.sql",
     "20261223000006_alert_emails.sql",
     "20261223000007_photo_retention.sql",
     "20261224000002_retention_tool.sql",
     "20261224000003_site_addresses_and_stored_keys.sql",
-    "20261224000004_daily_summary_and_alerts.sql"
+    "20261224000004_daily_summary_and_alerts.sql",
+    "20261225000001_two_step_recovery.sql"
    ],
    "policies": {
+    "audit_log": [
+     {
+      "kind": "policy",
+      "name": "audit_log_select",
+      "table": "audit_log",
+      "cmd": "select",
+      "to": "authenticated",
+      "using": "(select public.has_permission('audit', 'view'))",
+      "check": "",
+      "migration": "20261015000001_foundation_cities_sectors_roles.sql"
+     }
+    ],
     "cities": [
      {
       "kind": "policy",
@@ -5450,16 +5532,23 @@
     ]
    },
    "live": {
-    "missingFunctions": [],
+    "missingFunctions": [
+     "remove_two_step_for",
+     "two_step_users"
+    ],
     "missingTables": [],
     "missingEdge": [],
-    "ready": true
+    "ready": false
    },
    "pageTests": [
     "admin: team page sends an invite through the invite-staff function",
     "admin: a picker sees only the Orders menu and gets ",
     "admin: team invite sends the team role; saving a row calls admin_set_team_member",
     "admin: a super admin changes a login\\'s email through user-login; a customer turned into staff is saved with a team role",
+    "admin: the Team screen offers ",
+    "admin: with a password alone the database refuses to remove someone\\'s two-step login, and the dialog says why",
+    "admin: on a database one update behind (no two_step_users yet) the Team screen offers no removal and works as before",
+    "admin: someone who is not a super admin is never told who has two-step login",
     "admin: a super admin sets a password through user-login; adding staff with a password sends no invite email",
     "admin: a driver is not shown as ",
     "admin: promoting a driver to the admin app does not hand them super admin"
@@ -5488,14 +5577,28 @@
     {
      "id": "T25c",
      "text": "picker cannot list the team (team:view)"
+    },
+    {
+     "id": "T90a",
+     "text": "removing someone else's authenticator is refused for anyone but a super admin; for a super admin with a password alone, with no authenticator of their own (even on a token from before it went) or on an ended session; on yourself; and when there is nothing to remove. A refusal changes nothing"
+    },
+    {
+     "id": "T90b",
+     "text": "a super admin who entered their own code removes another person's authenticator: every factor of theirs goes, they are signed out everywhere, nobody else is touched, and one line in the change log names both people"
+    },
+    {
+     "id": "T90d",
+     "text": "five removals an hour and no more; a visitor with no login can call neither function"
     }
    ],
    "tested": true,
    "commits": [
+    "d5eb6ef",
     "1cefbbe",
     "3565a7b",
     "7fbd910",
     "a7b6e08",
+    "26b2bd2",
     "a9da2e2",
     "23ac415",
     "6316e6b",
@@ -5507,7 +5610,8 @@
     "56d6fa3"
    ],
    "adrs": [
-    "0027"
+    "0027",
+    "0042"
    ],
    "docs": [
     "docs/modules/foundation.md",
@@ -5520,17 +5624,21 @@
     "no-access",
     "choose-team-role",
     "invite-email-missing",
-    "login-without-email"
+    "login-without-email",
+    "lost-authenticator",
+    "remove-two-step-refused"
    ],
    "evidence": {
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/admin/team.js": "f43bfd7c5cc480b5",
+    "web/js/pages/admin/team.js": "65f24cb2b6acb370",
     "api.js#changeUserEmail": "6ce551e9f978a91f",
     "api.js#inviteStaff": "35a1560b9f2d6d1a",
     "api.js#listCities": "2881937e4bd44aa2",
     "api.js#listTeamRoles": "02fa5c3107f5f4ee",
+    "api.js#listTwoStepUsers": "28f70ae462353cab",
     "api.js#listUsers": "ad853bdc2f30a46d",
     "api.js#listWarehouses": "943eaef5709e760d",
+    "api.js#removeTwoStepFor": "9c08536ea648c5f9",
     "api.js#setTeamMember": "d6f206a2f7b0fd70",
     "api.js#setUserPassword": "883ff2d7932d4695",
     "function:admin_list_users": "077532adf93d0b4b",
@@ -5540,12 +5648,18 @@
     "function:has_permission": "70055d2d5a303c31",
     "function:has_two_step_factor": "48c99284eac4dad8",
     "function:is_super_admin": "097aa0f273a19323",
+    "function:rate_limit_ok": "99410bd4f340775b",
+    "function:remove_two_step_for": "3c90901e55fd2c04",
+    "function:request_ip": "0c85f1b36bf85275",
     "function:require_two_step": "66bb2db44b4fc28b",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:two_step_ok": "a206c0069e4441dc",
     "function:two_step_required": "b1391f2d16a30b46",
+    "function:two_step_users": "a84005964c6a0e8f",
     "function:two_step_verified": "149ac685a7f97a74",
+    "function:write_audit_event": "e1578c0ad3916e65",
     "function:write_audit_log": "32bf356043aaffab",
+    "table:audit_log": "29dc795724580e5d",
     "table:cities": "3ee19a36f64aa204",
     "table:company_settings": "fc0a73cde917016b",
     "table:profiles": "73072533e06cc1bc",
@@ -5562,7 +5676,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "Everyone with an account: their app (admin or delivery), team role, city and warehouse scope and whether they are active. New staff are added from here: with a password (they can sign in at once, no email) or by an email invite. A super admin can also change anyone's email address or set their password.",
+       "value": "Everyone with an account: their app (admin or delivery), team role, city and warehouse scope and whether they are active. New staff are added from here: with a password (they can sign in at once, no email) or by an email invite. A super admin can also change anyone's email address or set their password, sees who has two-step login on, and can remove another person's two-step login when that person has lost the phone with their authenticator app (migration 043).",
        "source": "draft"
       }
      ],
@@ -5592,7 +5706,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: profiles (One row per user). Every change is recorded in the audit log (Settings → Audit log). Runs on the server: invite-staff (Edge Function).",
+       "value": "Changes: profiles (One row per user) and rate limit hits. Every change is recorded in the audit log (Settings → Audit log). Runs on the server: invite-staff (Edge Function).",
        "source": "graph"
       }
      ],
@@ -5602,7 +5716,7 @@
      "q": "What happens if I change it?",
      "parts": [
       {
-       "value": "Changing a team role changes what that person may do the next time they load the app. Unticking Active removes all access immediately. Scope limits which rows they see.",
+       "value": "Changing a team role changes what that person may do the next time they load the app. Unticking Active removes all access immediately. Scope limits which rows they see. Remove two-step deletes that person's authenticator and signs them out on every device; until they set it up again their password alone opens their account. It is written to the change log with both names and raises a serious alert.",
        "source": "draft"
       }
      ],
@@ -5612,7 +5726,7 @@
      "q": "What happens if it is set up wrong?",
      "parts": [
       {
-       "value": "Giving a broad role or no scope to a new person lets them see and change other cities. A wrong email sends the invite to someone else. A driver or a customer shows their real role (\"Driver — delivery app\", \"No admin role\") and the box is closed; moving someone into the admin app clears it so a team role must be chosen.",
+       "value": "Giving a broad role or no scope to a new person lets them see and change other cities. A wrong email sends the invite to someone else. A driver or a customer shows their real role (\"Driver — delivery app\", \"No admin role\") and the box is closed; moving someone into the admin app clears it so a team role must be chosen. Removing someone's two-step login because a message asked for it is how an account is stolen: do it only when asked in person or on a call you made, and if the phone may be in someone else's hands use Set password first.",
        "source": "draft"
       }
      ],
@@ -5639,6 +5753,7 @@
         "Untick Active to remove someone",
         "Forgot password or the email never came: Set password on their row (super admin) and tell them the new one",
         "Wrong address: Change email on their row (super admin)",
+        "Lost the phone with their authenticator app: Remove two-step on their row (a super admin who signed in with their own code), then they sign in with their password and set it up again under Settings",
         "A customer login that should be staff: choose admin under App, pick a team role, Save"
        ],
        "source": "draft"
@@ -5649,6 +5764,27 @@
     "common_errors": {
      "q": "What do the common errors mean?",
      "parts": [
+      {
+       "value": [
+        {
+         "symptom": "There is no Remove two-step button on someone's row",
+         "solution": "It shows only to a super admin, only on another person's row, and only when that person has two-step login on (their row says so). Your own is removed under Settings → Two-step login. If no row says \"two-step login on\", the database is one update behind (migration 043)."
+        },
+        {
+         "symptom": "\"Removing someone else's two-step login needs your own\"",
+         "solution": "You signed in with a password alone, or you have no two-step login yourself. Set it up under Settings → Two-step login, sign out, sign in again with the 6-digit code, then try again. Without it, the only route is the Supabase dashboard."
+        },
+        {
+         "symptom": "\"This session has been ended. Sign in again\"",
+         "solution": "Someone pressed End session on this device, or you signed out elsewhere. Sign in again with the code."
+        },
+        {
+         "symptom": "\"Several were removed in the last hour\"",
+         "solution": "Five an hour is the limit. Wait, and ask why so many were needed."
+        }
+       ],
+       "source": "draft"
+      },
       {
        "value": [
         {
@@ -5678,6 +5814,14 @@
         {
          "symptom": "Someone cannot sign in and the email never arrives",
          "solution": "Auth emails are rate-limited or filtered as spam. Super admin: Team, Set password on their row and tell them the password; or add new staff with a password so no email is needed."
+        },
+        {
+         "symptom": "A super admin has lost the phone with their authenticator app and cannot get past the 6-digit code",
+         "solution": "The code is made on the phone. Without that phone, or the spare that scanned the same QR, the code screen cannot be passed. Spare phone first. Otherwise the other super admin opens Team → their row → Remove two-step (they must have two-step login themselves and have signed in with their code). If the phone may be in someone else's hands, Set password first. Then the person signs in with the password and sets two-step login up again under Settings. If the helper has no two-step login, or both phones are lost: Supabase dashboard → Authentication → Users → the person → remove the factor."
+        },
+        {
+         "symptom": "Remove two-step on the Team screen is refused, or the button is not there",
+         "solution": "The database allows it only to a super admin who has two-step login, signed in with the code, on a session that has not been ended; never on your own account; five an hour. The button shows only on another person's row and only when that person has two-step login on. Set up two-step login under Settings, sign out and sign in again with the code, then try again. Your own is removed under Settings → Two-step login. If no row says \"two-step login on\", apply migration 043."
         }
        ],
        "source": "troubleshooting"
@@ -5691,6 +5835,46 @@
         {
          "symptom": "Sign in again and enter the 6-digit code from your authenticator app before you ….",
          "solution": "Message from the database (require_two_step). It names what to fix."
+        },
+        {
+         "symptom": "Only a super admin can see who has two-step login",
+         "solution": "Message from the database (two_step_users). It names what to fix."
+        },
+        {
+         "symptom": "Choose a person",
+         "solution": "Message from the database (remove_two_step_for). It names what to fix."
+        },
+        {
+         "symptom": "Only a super admin can remove someone's two-step login",
+         "solution": "Message from the database (remove_two_step_for). It names what to fix."
+        },
+        {
+         "symptom": "Person not found",
+         "solution": "Message from the database (remove_two_step_for). It names what to fix."
+        },
+        {
+         "symptom": "Removing someone else's two-step login needs your own. Set it up under Settings, sign in again and enter the 6-digit code from your authenticator app.",
+         "solution": "Message from the database (remove_two_step_for). It names what to fix."
+        },
+        {
+         "symptom": "Several were removed in the last hour. Wait a while before the next one.",
+         "solution": "Message from the database (remove_two_step_for). It names what to fix."
+        },
+        {
+         "symptom": "This is for someone else's account. Remove your own under Settings, Two-step login.",
+         "solution": "Message from the database (remove_two_step_for). It names what to fix."
+        },
+        {
+         "symptom": "This session has been ended. Sign in again with the 6-digit code from your authenticator app.",
+         "solution": "Message from the database (remove_two_step_for). It names what to fix."
+        },
+        {
+         "symptom": "… has no two-step login set up",
+         "solution": "Message from the database (remove_two_step_for). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Choose a team role",
@@ -5721,10 +5905,6 @@
          "solution": "Message from the database (admin_set_team_member). It names what to fix."
         },
         {
-         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
-         "solution": "Message from the database (block_audit_log_write). It names what to fix."
-        },
-        {
          "symptom": "You do not have permission to see the team",
          "solution": "Message from the database (admin_list_users). It names what to fix."
         }
@@ -5738,7 +5918,7 @@
      "q": "When should I call a developer?",
      "parts": [
       {
-       "value": "If Set password or Change email gives an error you cannot act on, or an invite link opens the wrong page. A missing invite email is not a reason to call: add the person with a password instead.",
+       "value": "If Set password or Change email gives an error you cannot act on, or an invite link opens the wrong page. A missing invite email is not a reason to call: add the person with a password instead. If both super admins have lost their phones, the way back is the Supabase dashboard (Authentication → Users → the person → remove the factor).",
        "source": "draft"
       }
      ],
@@ -5764,7 +5944,7 @@
      "what_is_this": "The company details printed on every invoice (name, address, phone, email, GSTIN, FSSAI, invoice note) and the tabs leading to every other settings screen. Also the Two-step login panel, where an authenticator app is set up by scanning a QR code, and the test-mode switch that the Reset test data button depends on (migration 031). The Security & privacy tab (signed-in devices, working hours for alerts, alert emails and the daily summary, the addresses the app is opened from, tripwires, deleting old records, the privacy notice) is its own screen.",
      "why_it_exists": "Invoices are legal documents; they must carry the correct GSTIN and address.",
      "what_if_i_change_it": "New invoices and statements show the new details at once. An order that has already been delivered keeps the details as they stood at delivery (migration 034), so changing the address or GSTIN does not rewrite an invoice that has gone out — except that a detail left blank at the time is filled from today's settings. Setting up two-step login means every later sign-in on that account asks for a 6-digit code. Turning test mode off disables Reset test data in the database itself, not just on screen.",
-     "what_if_wrong": "A wrong GSTIN or address makes invoices invalid for the customer's tax claim. If the guarded actions (holds, roles, setting a password) say to enter a code, sign out and sign in again with the authenticator code.",
+     "what_if_wrong": "A wrong GSTIN or address makes invoices invalid for the customer's tax claim. If the guarded actions (holds, roles, setting a password) say to enter a code, sign out and sign in again with the authenticator code. If the phone with the authenticator app is lost and there is no spare: the other super admin removes it from Team → Remove two-step, provided they have two-step login themselves (migration 043); otherwise it is removed in the Supabase dashboard.",
      "prerequisites": "Settings edit permission to save.",
      "workflow": [
       "Open Settings",
@@ -6523,6 +6703,10 @@
      "text": "with test mode off the reset is disabled, so it cannot wipe real data"
     },
     {
+     "id": "T90c",
+     "text": "the alert for it is serious and names whose two-step login was removed and by whom; removing your own keeps its own alert"
+    },
+    {
      "id": "T69d",
      "text": "reset_test_data finishes: orders and stock cleared, audit log kept"
     }
@@ -6692,7 +6876,7 @@
      "q": "What happens if it is set up wrong?",
      "parts": [
       {
-       "value": "A wrong GSTIN or address makes invoices invalid for the customer's tax claim. If the guarded actions (holds, roles, setting a password) say to enter a code, sign out and sign in again with the authenticator code.",
+       "value": "A wrong GSTIN or address makes invoices invalid for the customer's tax claim. If the guarded actions (holds, roles, setting a password) say to enter a code, sign out and sign in again with the authenticator code. If the phone with the authenticator app is lost and there is no spare: the other super admin removes it from Team → Remove two-step, provided they have two-step login themselves (migration 043); otherwise it is removed in the Supabase dashboard.",
        "source": "draft"
       }
      ],
@@ -8910,6 +9094,7 @@
    ],
    "tested": true,
    "commits": [
+    "6926a64",
     "1cefbbe",
     "3565a7b",
     "7fbd910",
@@ -8934,7 +9119,8 @@
    "adrs": [
     "0030",
     "0034",
-    "0040"
+    "0040",
+    "0042"
    ],
    "docs": [
     "docs/modules/catalogue.md",
@@ -9057,7 +9243,7 @@
     "function:save_service_credential": "3ec939d5b7454136",
     "function:scheduler_ready": "99317c366c35a06d",
     "function:security_alerts": "84e2a1d6bdd389fb",
-    "function:security_alerts_all": "020350951d2a54e5",
+    "function:security_alerts_all": "df300d5ba7850cc2",
     "function:security_guard": "1ef947fe11c5038a",
     "function:send_daily_summary_now": "f407f7e04b9f40f3",
     "function:send_test_alert_email": "216bbd595f2bf5b0",
@@ -10417,7 +10603,7 @@
      "admin#audit"
     ],
     "admin": {
-     "what_is_this": "Five tabs. Views & exports (since migration 036): which admin screens with people's details each member of staff opened, which orders, tickets, photos, bills and documents, and every export or print-out with its number of rows — recorded by the app as people use it, so someone reading the database with their own tools leaves no line there. Since migration 039 it also holds every delivery code looked up by office staff and every customer number opened by a driver, written by the database itself at the moment it hands them over. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, any safeguard the database finds missing, and since migration 042: many delivery codes looked up, a driver opening many customer numbers, every use of the delete tool, the app being opened from an address that is not yours, and a stored key being removed. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory.",
+     "what_is_this": "Five tabs. Views & exports (since migration 036): which admin screens with people's details each member of staff opened, which orders, tickets, photos, bills and documents, and every export or print-out with its number of rows — recorded by the app as people use it, so someone reading the database with their own tools leaves no line there. Since migration 039 it also holds every delivery code looked up by office staff and every customer number opened by a driver, written by the database itself at the moment it hands them over. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, any safeguard the database finds missing, and since migration 042: many delivery codes looked up, a driver opening many customer numbers, every use of the delete tool, the app being opened from an address that is not yours, and a stored key being removed; since migration 043: a super admin removing someone else's two-step login, with both names. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory.",
      "why_it_exists": "To answer \"who changed this price?\" or \"who approved this customer?\" without guessing.",
      "what_if_i_change_it": "Nothing can be changed here; the log is written automatically by the database.",
      "what_if_wrong": "It cannot be set up wrongly. If an entry looks missing, check whether the table keeps its own ledger instead (stock, prices, order status). Sign-ins shows only attempts made through this app's pages: someone using the database service directly does not appear there. Views are recorded on their own tab, Views & exports, not among the changes.",
@@ -10922,6 +11108,7 @@
    ],
    "tested": true,
    "commits": [
+    "d5eb6ef",
     "1cefbbe",
     "3565a7b",
     "7fbd910",
@@ -10960,7 +11147,7 @@
    "evidence": {
     "web/js/core/csv.js": "09c607c379672c1d",
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/admin/audit.js": "71adc1ebceeb4be6",
+    "web/js/pages/admin/audit.js": "875bbb5adf800526",
     "web/js/pages/admin/dashboard.js": "73f75b6dcbeee79c",
     "api.js#dismissAlert": "2c4457a35948fbf7",
     "api.js#listAccessLog": "6c3715bb13f890a8",
@@ -10976,7 +11163,7 @@
     "function:host_is_ours": "c70b670adac20994",
     "function:is_super_admin": "097aa0f273a19323",
     "function:security_alerts": "84e2a1d6bdd389fb",
-    "function:security_alerts_all": "020350951d2a54e5",
+    "function:security_alerts_all": "df300d5ba7850cc2",
     "function:security_guard": "1ef947fe11c5038a",
     "function:write_audit_event": "e1578c0ad3916e65",
     "table:access_log": "4b8385792c3a36ea",
@@ -11003,7 +11190,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "Five tabs. Views & exports (since migration 036): which admin screens with people's details each member of staff opened, which orders, tickets, photos, bills and documents, and every export or print-out with its number of rows — recorded by the app as people use it, so someone reading the database with their own tools leaves no line there. Since migration 039 it also holds every delivery code looked up by office staff and every customer number opened by a driver, written by the database itself at the moment it hands them over. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, any safeguard the database finds missing, and since migration 042: many delivery codes looked up, a driver opening many customer numbers, every use of the delete tool, the app being opened from an address that is not yours, and a stored key being removed. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory.",
+       "value": "Five tabs. Views & exports (since migration 036): which admin screens with people's details each member of staff opened, which orders, tickets, photos, bills and documents, and every export or print-out with its number of rows — recorded by the app as people use it, so someone reading the database with their own tools leaves no line there. Since migration 039 it also holds every delivery code looked up by office staff and every customer number opened by a driver, written by the database itself at the moment it hands them over. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, any safeguard the database finds missing, and since migration 042: many delivery codes looked up, a driver opening many customer numbers, every use of the delete tool, the app being opened from an address that is not yours, and a stored key being removed; since migration 043: a super admin removing someone else's two-step login, with both names. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory.",
        "source": "draft"
       }
      ],
@@ -31846,8 +32033,8 @@
     "0034",
     "0028",
     "0038",
-    "0001",
-    "0002"
+    "0042",
+    "0001"
    ],
    "docs": [
     "docs/modules/catalogue.md",
@@ -33612,7 +33799,8 @@
     "0007",
     "0011",
     "0014",
-    "0015"
+    "0015",
+    "0042"
    ],
    "docs": [
     "docs/modules/catalogue.md",
@@ -34036,7 +34224,7 @@
      "what_is_this": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed. An account with two-step login set up is asked for the 6-digit code from its authenticator app after the password, and is not signed in until the code is accepted (migration 031). Five wrong passwords for one account from one network address make that address wait (1, 5, then 15 minutes); every attempt made here is recorded for Audit log → Sign-ins (migration 033), and since migration 041 each attempt also notes the web address of the page it came from, so that a copy of these pages on somebody else's address raises an alert. The admin login also explains when the admin app has signed itself out after 30 idle minutes.",
      "why_it_exists": "Each kind of user has its own door, so a customer never lands in the admin app.",
      "what_if_i_change_it": "Nothing to configure here.",
-     "what_if_wrong": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access. A code that keeps being refused is usually a phone clock that is not set automatically; a lost authenticator is cleared from the Supabase dashboard (docs/runbook.md).",
+     "what_if_wrong": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access. A code that keeps being refused is usually a phone clock that is not set automatically; a lost authenticator is cleared by the other super admin from Team → Remove two-step (if they have two-step login themselves, migration 043), or else from the Supabase dashboard (docs/runbook.md).",
      "prerequisites": "An account. Staff accounts come only from invitations.",
      "workflow": [
       "Open the sign-in page for your role",
@@ -34258,6 +34446,10 @@
     {
      "id": "T19",
      "text": "claim_first_admin refused: an admin already exists"
+    },
+    {
+     "id": "T90c",
+     "text": "the alert for it is serious and names whose two-step login was removed and by whom; removing your own keeps its own alert"
     }
    ],
    "tested": true,
@@ -34287,7 +34479,8 @@
     "email-not-confirmed",
     "bounced-to-login",
     "too-many-wrong-passwords",
-    "signed-out-idle"
+    "signed-out-idle",
+    "lost-authenticator"
    ],
    "evidence": {
     "web/js/core/geo.js": "f6243a54180c1640",
@@ -34367,7 +34560,7 @@
      "q": "What happens if it is set up wrong?",
      "parts": [
       {
-       "value": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access. A code that keeps being refused is usually a phone clock that is not set automatically; a lost authenticator is cleared from the Supabase dashboard (docs/runbook.md).",
+       "value": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access. A code that keeps being refused is usually a phone clock that is not set automatically; a lost authenticator is cleared by the other super admin from Team → Remove two-step (if they have two-step login themselves, migration 043), or else from the Supabase dashboard (docs/runbook.md).",
        "source": "draft"
       }
      ],
@@ -34426,6 +34619,10 @@
         {
          "symptom": "\"You were signed out after 30 minutes without activity\"",
          "solution": "The admin app signs itself out when nobody has touched it for 30 minutes. Sign in again. To change the time, edit adminIdleMinutes in web/js/core/config.js (0 switches it off)."
+        },
+        {
+         "symptom": "A super admin has lost the phone with their authenticator app and cannot get past the 6-digit code",
+         "solution": "The code is made on the phone. Without that phone, or the spare that scanned the same QR, the code screen cannot be passed. Spare phone first. Otherwise the other super admin opens Team → their row → Remove two-step (they must have two-step login themselves and have signed in with their code). If the phone may be in someone else's hands, Set password first. Then the person signs in with the password and sets two-step login up again under Settings. If the helper has no two-step login, or both phones are lost: Supabase dashboard → Authentication → Users → the person → remove the factor."
         }
        ],
        "source": "troubleshooting"
@@ -36687,7 +36884,7 @@
     "admin": {
      "who_uses_it": "Every person who signs in; the owner or a developer manages its settings in the Supabase dashboard.",
      "what_does_it_affect": "Every sign-in. If it stops, nobody can sign in, but no data is lost.",
-     "what_is_this": "The login system. Every user — staff, customer, driver — has an account here. Email and password; customers confirm their email once; staff come only by invitation. Supabase's own session table is what the Signed-in devices lists read, and what the alert \"a password was accepted but the code was never entered\" is worked out from. The wait after wrong passwords is asked by this app's login pages; it is not a lock inside Supabase, whose own rate limits apply to anyone calling it directly. A session that entered the authenticator code is the only kind that can delete old records or remove a tripwire (migrations 040 and 041): an account without two-step login cannot do either.",
+     "what_is_this": "The login system. Every user — staff, customer, driver — has an account here. Email and password; customers confirm their email once; staff come only by invitation. Supabase's own session table is what the Signed-in devices lists read, and what the alert \"a password was accepted but the code was never entered\" is worked out from. The wait after wrong passwords is asked by this app's login pages; it is not a lock inside Supabase, whose own rate limits apply to anyone calling it directly. Removing another person's authenticator from the Team screen (migration 043) deletes their factor and their sessions here, the same effect as the dashboard's remove-factor button. A session that entered the authenticator code is the only kind that can delete old records, remove a tripwire or remove someone else's two-step login (migrations 040, 041 and 043): an account without two-step login cannot do either.",
      "why_it_exists": "Who you are decides what the database shows you; every security rule starts from the signed-in user.",
      "what_if_i_change_it": "Email settings (SMTP, confirm email, redirect URLs) are in Supabase → Authentication. Turning confirmation off makes approval the only gate.",
      "what_if_wrong": "Wrong redirect URLs send invite and reset links to the wrong page. The built-in mailer sends only a few emails an hour.",
@@ -36769,7 +36966,8 @@
     "mailer-rate-limited",
     "reset-link-wrong-place",
     "invite-email-missing",
-    "login-without-email"
+    "login-without-email",
+    "lost-authenticator"
    ],
    "evidence": {},
    "stale": [],
@@ -36779,7 +36977,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "The login system. Every user — staff, customer, driver — has an account here. Email and password; customers confirm their email once; staff come only by invitation. Supabase's own session table is what the Signed-in devices lists read, and what the alert \"a password was accepted but the code was never entered\" is worked out from. The wait after wrong passwords is asked by this app's login pages; it is not a lock inside Supabase, whose own rate limits apply to anyone calling it directly. A session that entered the authenticator code is the only kind that can delete old records or remove a tripwire (migrations 040 and 041): an account without two-step login cannot do either.",
+       "value": "The login system. Every user — staff, customer, driver — has an account here. Email and password; customers confirm their email once; staff come only by invitation. Supabase's own session table is what the Signed-in devices lists read, and what the alert \"a password was accepted but the code was never entered\" is worked out from. The wait after wrong passwords is asked by this app's login pages; it is not a lock inside Supabase, whose own rate limits apply to anyone calling it directly. Removing another person's authenticator from the Team screen (migration 043) deletes their factor and their sessions here, the same effect as the dashboard's remove-factor button. A session that entered the authenticator code is the only kind that can delete old records, remove a tripwire or remove someone else's two-step login (migrations 040, 041 and 043): an account without two-step login cannot do either.",
        "source": "draft"
       }
      ],
@@ -36883,6 +37081,10 @@
         {
          "symptom": "Someone cannot sign in and the email never arrives",
          "solution": "Auth emails are rate-limited or filtered as spam. Super admin: Team, Set password on their row and tell them the password; or add new staff with a password so no email is needed."
+        },
+        {
+         "symptom": "A super admin has lost the phone with their authenticator app and cannot get past the 6-digit code",
+         "solution": "The code is made on the phone. Without that phone, or the spare that scanned the same QR, the code screen cannot be passed. Spare phone first. Otherwise the other super admin opens Team → their row → Remove two-step (they must have two-step login themselves and have signed in with their code). If the phone may be in someone else's hands, Set password first. Then the person signs in with the password and sets two-step login up again under Settings. If the helper has no two-step login, or both phones are lost: Supabase dashboard → Authentication → Users → the person → remove the factor."
         }
        ],
        "source": "troubleshooting"
@@ -38125,7 +38327,7 @@
     "function:resolve_job_answers": "12115bf3e86b1b46",
     "function:run_scheduled_job": "0dbc3633608a69b9",
     "function:scheduler_ready": "99317c366c35a06d",
-    "function:security_alerts_all": "020350951d2a54e5",
+    "function:security_alerts_all": "df300d5ba7850cc2",
     "function:security_guard": "1ef947fe11c5038a",
     "function:send_daily_summary_now": "f407f7e04b9f40f3",
     "function:send_test_alert_email": "216bbd595f2bf5b0",
@@ -41315,7 +41517,7 @@
     "function:run_scheduled_job": "0dbc3633608a69b9",
     "function:run_standing_orders": "da6a8c3ccc2c9607",
     "function:scheduler_ready": "99317c366c35a06d",
-    "function:security_alerts_all": "020350951d2a54e5",
+    "function:security_alerts_all": "df300d5ba7850cc2",
     "function:security_guard": "1ef947fe11c5038a",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:slot_open": "d7192dafabecd145",
@@ -42124,6 +42326,7 @@
     "admin-orders",
     "admin-receipts",
     "admin-security",
+    "admin-team",
     "admin-tickets",
     "admin-trips",
     "delivery-app",
@@ -42727,6 +42930,7 @@
     "admin-audit",
     "admin-dashboard",
     "admin-security",
+    "admin-team",
     "delivery-app",
     "restaurant-cart"
    ],
@@ -43207,6 +43411,7 @@
     "admin-orders",
     "admin-receipts",
     "admin-security",
+    "admin-team",
     "admin-tickets",
     "admin-trips",
     "delivery-app",
@@ -43255,6 +43460,7 @@
     "admin-orders",
     "admin-receipts",
     "admin-security",
+    "admin-team",
     "admin-tickets",
     "admin-trips",
     "delivery-app",
@@ -43512,6 +43718,12 @@
     "admin-team",
     "page-login",
     "restaurant-account"
+   ],
+   "remove_two_step_for": [
+    "admin-team"
+   ],
+   "two_step_users": [
+    "admin-team"
    ],
    "credit_notes_apply": [
     "admin-issues",
@@ -44570,10 +44782,16 @@
     "admin-roles",
     "admin-team"
    ],
+   "listTwoStepUsers": [
+    "admin-team"
+   ],
    "listUsers": [
     "admin-audit",
     "admin-team",
     "admin-tickets"
+   ],
+   "removeTwoStepFor": [
+    "admin-team"
    ],
    "setTeamMember": [
     "admin-team"
@@ -45437,8 +45655,10 @@
     "inviteStaff",
     "listCities",
     "listTeamRoles",
+    "listTwoStepUsers",
     "listUsers",
     "listWarehouses",
+    "removeTwoStepFor",
     "setTeamMember",
     "setUserPassword"
    ],
@@ -47940,9 +48160,35 @@
    "calls": [],
    "hash": "883ff2d7932d4695"
   },
+  "listTwoStepUsers": {
+   "name": "listTwoStepUsers",
+   "line": 572,
+   "rpcs": [
+    "two_step_users"
+   ],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": false,
+   "calls": [],
+   "hash": "28f70ae462353cab"
+  },
+  "removeTwoStepFor": {
+   "name": "removeTwoStepFor",
+   "line": 583,
+   "rpcs": [
+    "remove_two_step_for"
+   ],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": false,
+   "calls": [],
+   "hash": "9c08536ea648c5f9"
+  },
   "setTeamMember": {
    "name": "setTeamMember",
-   "line": 569,
+   "line": 588,
    "rpcs": [
     "admin_set_team_member"
    ],
@@ -47955,7 +48201,7 @@
   },
   "getDashboardStats": {
    "name": "getDashboardStats",
-   "line": 577,
+   "line": 596,
    "rpcs": [
     "admin_dashboard_stats"
    ],
@@ -47968,7 +48214,7 @@
   },
   "listHsnCodes": {
    "name": "listHsnCodes",
-   "line": 586,
+   "line": 605,
    "rpcs": [],
    "tables": {
     "hsn_codes": [
@@ -47983,7 +48229,7 @@
   },
   "listPriceBoard": {
    "name": "listPriceBoard",
-   "line": 591,
+   "line": 610,
    "rpcs": [
     "price_board"
    ],
@@ -47996,7 +48242,7 @@
   },
   "applyPrices": {
    "name": "applyPrices",
-   "line": 600,
+   "line": 619,
    "rpcs": [
     "apply_prices"
    ],
@@ -48009,7 +48255,7 @@
   },
   "publishDuePrices": {
    "name": "publishDuePrices",
-   "line": 607,
+   "line": 626,
    "rpcs": [
     "publish_due_prices"
    ],
@@ -48022,7 +48268,7 @@
   },
   "listScheduledPrices": {
    "name": "listScheduledPrices",
-   "line": 611,
+   "line": 630,
    "rpcs": [],
    "tables": {
     "scheduled_prices": [
@@ -48037,7 +48283,7 @@
   },
   "cancelScheduledPrice": {
    "name": "cancelScheduledPrice",
-   "line": 615,
+   "line": 634,
    "rpcs": [
     "cancel_scheduled_price"
    ],
@@ -48050,7 +48296,7 @@
   },
   "listPricingRules": {
    "name": "listPricingRules",
-   "line": 620,
+   "line": 639,
    "rpcs": [],
    "tables": {
     "pricing_rules": [
@@ -48065,7 +48311,7 @@
   },
   "savePricingRule": {
    "name": "savePricingRule",
-   "line": 625,
+   "line": 644,
    "rpcs": [],
    "tables": {
     "pricing_rules": [
@@ -48082,7 +48328,7 @@
   },
   "listProductPricing": {
    "name": "listProductPricing",
-   "line": 653,
+   "line": 672,
    "rpcs": [],
    "tables": {
     "product_pricing": [
@@ -48097,7 +48343,7 @@
   },
   "saveProductPricing": {
    "name": "saveProductPricing",
-   "line": 661,
+   "line": 680,
    "rpcs": [],
    "tables": {
     "product_pricing": [
@@ -48113,7 +48359,7 @@
   },
   "saveSupplierQuote": {
    "name": "saveSupplierQuote",
-   "line": 681,
+   "line": 700,
    "rpcs": [],
    "tables": {
     "product_pricing": [
@@ -48128,7 +48374,7 @@
   },
   "listBenchmarkSources": {
    "name": "listBenchmarkSources",
-   "line": 687,
+   "line": 706,
    "rpcs": [],
    "tables": {
     "benchmark_sources": [
@@ -48143,7 +48389,7 @@
   },
   "saveBenchmarkSource": {
    "name": "saveBenchmarkSource",
-   "line": 691,
+   "line": 710,
    "rpcs": [],
    "tables": {
     "benchmark_sources": [
@@ -48160,7 +48406,7 @@
   },
   "listBenchmarkPrices": {
    "name": "listBenchmarkPrices",
-   "line": 701,
+   "line": 720,
    "rpcs": [],
    "tables": {
     "benchmark_prices": [
@@ -48175,7 +48421,7 @@
   },
   "saveBenchmarkPrices": {
    "name": "saveBenchmarkPrices",
-   "line": 710,
+   "line": 729,
    "rpcs": [],
    "tables": {
     "benchmark_prices": [
@@ -48191,7 +48437,7 @@
   },
   "listPriceHistory": {
    "name": "listPriceHistory",
-   "line": 716,
+   "line": 735,
    "rpcs": [],
    "tables": {
     "price_history": [
@@ -48206,7 +48452,7 @@
   },
   "upsertProducts": {
    "name": "upsertProducts",
-   "line": 728,
+   "line": 747,
    "rpcs": [],
    "tables": {
     "products": [
@@ -48222,7 +48468,7 @@
   },
   "listPriceLists": {
    "name": "listPriceLists",
-   "line": 739,
+   "line": 758,
    "rpcs": [],
    "tables": {
     "price_lists": [
@@ -48237,7 +48483,7 @@
   },
   "savePriceList": {
    "name": "savePriceList",
-   "line": 743,
+   "line": 762,
    "rpcs": [],
    "tables": {
     "price_lists": [
@@ -48254,7 +48500,7 @@
   },
   "deletePriceList": {
    "name": "deletePriceList",
-   "line": 754,
+   "line": 773,
    "rpcs": [],
    "tables": {
     "price_lists": [
@@ -48269,7 +48515,7 @@
   },
   "listPriceListItems": {
    "name": "listPriceListItems",
-   "line": 758,
+   "line": 777,
    "rpcs": [],
    "tables": {
     "price_list_items": [
@@ -48284,7 +48530,7 @@
   },
   "savePriceListItems": {
    "name": "savePriceListItems",
-   "line": 763,
+   "line": 782,
    "rpcs": [],
    "tables": {
     "price_list_items": [
@@ -48299,7 +48545,7 @@
   },
   "deletePriceListItem": {
    "name": "deletePriceListItem",
-   "line": 770,
+   "line": 789,
    "rpcs": [],
    "tables": {
     "price_list_items": [
@@ -48314,7 +48560,7 @@
   },
   "getMyPriceList": {
    "name": "getMyPriceList",
-   "line": 775,
+   "line": 794,
    "rpcs": [
     "my_price_list"
    ],
@@ -48327,7 +48573,7 @@
   },
   "setPackedQuantities": {
    "name": "setPackedQuantities",
-   "line": 783,
+   "line": 802,
    "rpcs": [
     "set_packed_quantities"
    ],
@@ -48340,7 +48586,7 @@
   },
   "listSupplierProducts": {
    "name": "listSupplierProducts",
-   "line": 792,
+   "line": 811,
    "rpcs": [],
    "tables": {
     "supplier_products": [
@@ -48355,7 +48601,7 @@
   },
   "saveSupplierProduct": {
    "name": "saveSupplierProduct",
-   "line": 800,
+   "line": 819,
    "rpcs": [],
    "tables": {
     "supplier_products": [
@@ -48371,7 +48617,7 @@
   },
   "deleteSupplierProduct": {
    "name": "deleteSupplierProduct",
-   "line": 811,
+   "line": 830,
    "rpcs": [],
    "tables": {
     "supplier_products": [
@@ -48386,7 +48632,7 @@
   },
   "getBuyingList": {
    "name": "getBuyingList",
-   "line": 816,
+   "line": 835,
    "rpcs": [
     "buying_list"
    ],
@@ -48399,7 +48645,7 @@
   },
   "listPurchaseOrders": {
    "name": "listPurchaseOrders",
-   "line": 823,
+   "line": 842,
    "rpcs": [],
    "tables": {
     "purchase_orders": [
@@ -48414,7 +48660,7 @@
   },
   "getPurchaseOrder": {
    "name": "getPurchaseOrder",
-   "line": 831,
+   "line": 850,
    "rpcs": [],
    "tables": {
     "purchase_orders": [
@@ -48429,7 +48675,7 @@
   },
   "createPurchaseOrder": {
    "name": "createPurchaseOrder",
-   "line": 836,
+   "line": 855,
    "rpcs": [
     "create_purchase_order"
    ],
@@ -48442,7 +48688,7 @@
   },
   "updatePurchaseOrder": {
    "name": "updatePurchaseOrder",
-   "line": 843,
+   "line": 862,
    "rpcs": [
     "update_purchase_order"
    ],
@@ -48455,7 +48701,7 @@
   },
   "setPurchaseOrderStatus": {
    "name": "setPurchaseOrderStatus",
-   "line": 848,
+   "line": 867,
    "rpcs": [
     "set_purchase_order_status"
    ],
@@ -48468,7 +48714,7 @@
   },
   "listGoodsReceipts": {
    "name": "listGoodsReceipts",
-   "line": 855,
+   "line": 874,
    "rpcs": [],
    "tables": {
     "goods_receipts": [
@@ -48483,7 +48729,7 @@
   },
   "receiveGoods": {
    "name": "receiveGoods",
-   "line": 868,
+   "line": 887,
    "rpcs": [
     "receive_goods"
    ],
@@ -48496,7 +48742,7 @@
   },
   "uploadBillPhoto": {
    "name": "uploadBillPhoto",
-   "line": 877,
+   "line": 896,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -48511,7 +48757,7 @@
   },
   "billPhotoUrl": {
    "name": "billPhotoUrl",
-   "line": 888,
+   "line": 907,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -48526,7 +48772,7 @@
   },
   "listDrivers": {
    "name": "listDrivers",
-   "line": 898,
+   "line": 917,
    "rpcs": [
     "list_drivers"
    ],
@@ -48539,7 +48785,7 @@
   },
   "listVehicles": {
    "name": "listVehicles",
-   "line": 902,
+   "line": 921,
    "rpcs": [],
    "tables": {
     "vehicles": [
@@ -48554,7 +48800,7 @@
   },
   "saveVehicle": {
    "name": "saveVehicle",
-   "line": 907,
+   "line": 926,
    "rpcs": [],
    "tables": {
     "vehicles": [
@@ -48570,7 +48816,7 @@
   },
   "getPickList": {
    "name": "getPickList",
-   "line": 914,
+   "line": 933,
    "rpcs": [
     "pick_list"
    ],
@@ -48583,7 +48829,7 @@
   },
   "getExpiringBatches": {
    "name": "getExpiringBatches",
-   "line": 919,
+   "line": 938,
    "rpcs": [
     "expiring_batches"
    ],
@@ -48596,7 +48842,7 @@
   },
   "writeOffExpired": {
    "name": "writeOffExpired",
-   "line": 923,
+   "line": 942,
    "rpcs": [
     "write_off_expired"
    ],
@@ -48609,7 +48855,7 @@
   },
   "listTrips": {
    "name": "listTrips",
-   "line": 933,
+   "line": 952,
    "rpcs": [],
    "tables": {
     "trips": [
@@ -48624,7 +48870,7 @@
   },
   "getTrip": {
    "name": "getTrip",
-   "line": 941,
+   "line": 960,
    "rpcs": [],
    "tables": {
     "trips": [
@@ -48639,7 +48885,7 @@
   },
   "createTrip": {
    "name": "createTrip",
-   "line": 945,
+   "line": 964,
    "rpcs": [
     "create_trip"
    ],
@@ -48652,7 +48898,7 @@
   },
   "updateTrip": {
    "name": "updateTrip",
-   "line": 951,
+   "line": 970,
    "rpcs": [
     "update_trip"
    ],
@@ -48665,7 +48911,7 @@
   },
   "dispatchTrip": {
    "name": "dispatchTrip",
-   "line": 955,
+   "line": 974,
    "rpcs": [
     "dispatch_trip"
    ],
@@ -48678,7 +48924,7 @@
   },
   "setTripStatus": {
    "name": "setTripStatus",
-   "line": 958,
+   "line": 977,
    "rpcs": [
     "set_trip_status"
    ],
@@ -48691,7 +48937,7 @@
   },
   "completeDelivery": {
    "name": "completeDelivery",
-   "line": 966,
+   "line": 985,
    "rpcs": [
     "complete_delivery"
    ],
@@ -48704,7 +48950,7 @@
   },
   "getDriverCashSummary": {
    "name": "getDriverCashSummary",
-   "line": 973,
+   "line": 992,
    "rpcs": [
     "driver_cash_summary"
    ],
@@ -48717,7 +48963,7 @@
   },
   "settleDriverCash": {
    "name": "settleDriverCash",
-   "line": 976,
+   "line": 995,
    "rpcs": [
     "settle_driver_cash"
    ],
@@ -48730,7 +48976,7 @@
   },
   "listDeliveryCharges": {
    "name": "listDeliveryCharges",
-   "line": 980,
+   "line": 999,
    "rpcs": [],
    "tables": {
     "delivery_charge_rules": [
@@ -48745,7 +48991,7 @@
   },
   "saveDeliveryCharge": {
    "name": "saveDeliveryCharge",
-   "line": 983,
+   "line": 1002,
    "rpcs": [],
    "tables": {
     "delivery_charge_rules": [
@@ -48761,7 +49007,7 @@
   },
   "deleteDeliveryCharge": {
    "name": "deleteDeliveryCharge",
-   "line": 990,
+   "line": 1009,
    "rpcs": [],
    "tables": {
     "delivery_charge_rules": [
@@ -48776,7 +49022,7 @@
   },
   "uploadPodPhoto": {
    "name": "uploadPodPhoto",
-   "line": 995,
+   "line": 1014,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -48791,7 +49037,7 @@
   },
   "podPhotoUrl": {
    "name": "podPhotoUrl",
-   "line": 1004,
+   "line": 1023,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -48806,7 +49052,7 @@
   },
   "uploadTripPhoto": {
    "name": "uploadTripPhoto",
-   "line": 1014,
+   "line": 1033,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -48821,7 +49067,7 @@
   },
   "recordTripDeparture": {
    "name": "recordTripDeparture",
-   "line": 1025,
+   "line": 1044,
    "rpcs": [
     "record_trip_departure"
    ],
@@ -48834,7 +49080,7 @@
   },
   "tripPhotoUrl": {
    "name": "tripPhotoUrl",
-   "line": 1033,
+   "line": 1052,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -48849,7 +49095,7 @@
   },
   "placeOrderFor": {
    "name": "placeOrderFor",
-   "line": 1042,
+   "line": 1061,
    "rpcs": [
     "place_order_for"
    ],
@@ -48862,7 +49108,7 @@
   },
   "editOrder": {
    "name": "editOrder",
-   "line": 1055,
+   "line": 1074,
    "rpcs": [
     "edit_order"
    ],
@@ -48875,7 +49121,7 @@
   },
   "cancelOrder": {
    "name": "cancelOrder",
-   "line": 1066,
+   "line": 1085,
    "rpcs": [
     "cancel_order"
    ],
@@ -48888,7 +49134,7 @@
   },
   "slotOpen": {
    "name": "slotOpen",
-   "line": 1070,
+   "line": 1089,
    "rpcs": [
     "slot_open"
    ],
@@ -48901,7 +49147,7 @@
   },
   "reportIssue": {
    "name": "reportIssue",
-   "line": 1074,
+   "line": 1093,
    "rpcs": [
     "report_issue"
    ],
@@ -48914,7 +49160,7 @@
   },
   "resolveIssue": {
    "name": "resolveIssue",
-   "line": 1078,
+   "line": 1097,
    "rpcs": [
     "resolve_issue"
    ],
@@ -48927,7 +49173,7 @@
   },
   "listOrderIssues": {
    "name": "listOrderIssues",
-   "line": 1082,
+   "line": 1101,
    "rpcs": [],
    "tables": {
     "order_issues": [
@@ -48942,7 +49188,7 @@
   },
   "listCreditNotes": {
    "name": "listCreditNotes",
-   "line": 1088,
+   "line": 1107,
    "rpcs": [],
    "tables": {
     "credit_notes": [
@@ -48957,7 +49203,7 @@
   },
   "listSlotConfig": {
    "name": "listSlotConfig",
-   "line": 1094,
+   "line": 1113,
    "rpcs": [],
    "tables": {
     "slot_config": [
@@ -48972,7 +49218,7 @@
   },
   "saveSlotConfig": {
    "name": "saveSlotConfig",
-   "line": 1097,
+   "line": 1116,
    "rpcs": [],
    "tables": {
     "slot_config": [
@@ -48988,7 +49234,7 @@
   },
   "deleteSlotConfig": {
    "name": "deleteSlotConfig",
-   "line": 1104,
+   "line": 1123,
    "rpcs": [],
    "tables": {
     "slot_config": [
@@ -49003,7 +49249,7 @@
   },
   "getReceivablesSummary": {
    "name": "getReceivablesSummary",
-   "line": 1115,
+   "line": 1134,
    "rpcs": [
     "receivables_summary"
    ],
@@ -49016,7 +49262,7 @@
   },
   "getCustomerReceivables": {
    "name": "getCustomerReceivables",
-   "line": 1120,
+   "line": 1139,
    "rpcs": [
     "customer_receivables"
    ],
@@ -49029,7 +49275,7 @@
   },
   "getCustomerStatement": {
    "name": "getCustomerStatement",
-   "line": 1125,
+   "line": 1144,
    "rpcs": [
     "customer_statement"
    ],
@@ -49042,7 +49288,7 @@
   },
   "recordPayment": {
    "name": "recordPayment",
-   "line": 1133,
+   "line": 1152,
    "rpcs": [
     "record_payment"
    ],
@@ -49055,7 +49301,7 @@
   },
   "allocatePayment": {
    "name": "allocatePayment",
-   "line": 1141,
+   "line": 1160,
    "rpcs": [
     "allocate_payment"
    ],
@@ -49068,7 +49314,7 @@
   },
   "voidPayment": {
    "name": "voidPayment",
-   "line": 1146,
+   "line": 1165,
    "rpcs": [
     "void_payment"
    ],
@@ -49081,7 +49327,7 @@
   },
   "raiseDebitNote": {
    "name": "raiseDebitNote",
-   "line": 1151,
+   "line": 1170,
    "rpcs": [
     "raise_debit_note"
    ],
@@ -49094,7 +49340,7 @@
   },
   "listPayments": {
    "name": "listPayments",
-   "line": 1158,
+   "line": 1177,
    "rpcs": [],
    "tables": {
     "payments": [
@@ -49109,7 +49355,7 @@
   },
   "listDebitNotes": {
    "name": "listDebitNotes",
-   "line": 1164,
+   "line": 1183,
    "rpcs": [],
    "tables": {
     "debit_notes": [
@@ -49124,7 +49370,7 @@
   },
   "listPaymentAllocations": {
    "name": "listPaymentAllocations",
-   "line": 1171,
+   "line": 1190,
    "rpcs": [],
    "tables": {
     "payment_allocations": [
@@ -49139,7 +49385,7 @@
   },
   "createOnlinePaymentOrder": {
    "name": "createOnlinePaymentOrder",
-   "line": 1184,
+   "line": 1203,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49152,7 +49398,7 @@
   },
   "listNotificationSettings": {
    "name": "listNotificationSettings",
-   "line": 1208,
+   "line": 1227,
    "rpcs": [],
    "tables": {
     "notification_settings": [
@@ -49167,7 +49413,7 @@
   },
   "saveNotificationSetting": {
    "name": "saveNotificationSetting",
-   "line": 1214,
+   "line": 1233,
    "rpcs": [],
    "tables": {
     "notification_settings": [
@@ -49184,7 +49430,7 @@
   },
   "deleteNotificationSetting": {
    "name": "deleteNotificationSetting",
-   "line": 1222,
+   "line": 1241,
    "rpcs": [],
    "tables": {
     "notification_settings": [
@@ -49199,7 +49445,7 @@
   },
   "listNotifications": {
    "name": "listNotifications",
-   "line": 1227,
+   "line": 1246,
    "rpcs": [],
    "tables": {
     "notifications": [
@@ -49214,7 +49460,7 @@
   },
   "retryNotification": {
    "name": "retryNotification",
-   "line": 1237,
+   "line": 1256,
    "rpcs": [
     "retry_notification"
    ],
@@ -49227,7 +49473,7 @@
   },
   "sendNotificationsNow": {
    "name": "sendNotificationsNow",
-   "line": 1246,
+   "line": 1265,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49240,7 +49486,7 @@
   },
   "getSupportChannels": {
    "name": "getSupportChannels",
-   "line": 1258,
+   "line": 1277,
    "rpcs": [
     "support_channels"
    ],
@@ -49253,7 +49499,7 @@
   },
   "listTickets": {
    "name": "listTickets",
-   "line": 1265,
+   "line": 1284,
    "rpcs": [],
    "tables": {
     "support_tickets": [
@@ -49268,7 +49514,7 @@
   },
   "listTicketMessages": {
    "name": "listTicketMessages",
-   "line": 1273,
+   "line": 1292,
    "rpcs": [],
    "tables": {
     "ticket_messages": [
@@ -49283,7 +49529,7 @@
   },
   "openTicket": {
    "name": "openTicket",
-   "line": 1278,
+   "line": 1297,
    "rpcs": [
     "open_ticket"
    ],
@@ -49296,7 +49542,7 @@
   },
   "replyTicket": {
    "name": "replyTicket",
-   "line": 1282,
+   "line": 1301,
    "rpcs": [
     "reply_ticket"
    ],
@@ -49309,7 +49555,7 @@
   },
   "setTicket": {
    "name": "setTicket",
-   "line": 1287,
+   "line": 1306,
    "rpcs": [
     "set_ticket"
    ],
@@ -49322,7 +49568,7 @@
   },
   "listHelpArticles": {
    "name": "listHelpArticles",
-   "line": 1294,
+   "line": 1313,
    "rpcs": [],
    "tables": {
     "help_articles": [
@@ -49337,7 +49583,7 @@
   },
   "saveHelpArticle": {
    "name": "saveHelpArticle",
-   "line": 1300,
+   "line": 1319,
    "rpcs": [],
    "tables": {
     "help_articles": [
@@ -49354,7 +49600,7 @@
   },
   "deleteHelpArticle": {
    "name": "deleteHelpArticle",
-   "line": 1307,
+   "line": 1326,
    "rpcs": [],
    "tables": {
     "help_articles": [
@@ -49369,7 +49615,7 @@
   },
   "getDeliveryPins": {
    "name": "getDeliveryPins",
-   "line": 1314,
+   "line": 1333,
    "rpcs": [
     "delivery_pins"
    ],
@@ -49382,7 +49628,7 @@
   },
   "updateMyLocation": {
    "name": "updateMyLocation",
-   "line": 1320,
+   "line": 1339,
    "rpcs": [
     "update_my_location"
    ],
@@ -49395,7 +49641,7 @@
   },
   "getSalesReport": {
    "name": "getSalesReport",
-   "line": 1327,
+   "line": 1346,
    "rpcs": [
     "sales_report"
    ],
@@ -49408,7 +49654,7 @@
   },
   "getReceivablesTrend": {
    "name": "getReceivablesTrend",
-   "line": 1332,
+   "line": 1351,
    "rpcs": [
     "receivables_trend"
    ],
@@ -49421,7 +49667,7 @@
   },
   "uploadCustomerDocument": {
    "name": "uploadCustomerDocument",
-   "line": 1340,
+   "line": 1359,
    "rpcs": [
     "set_customer_document"
    ],
@@ -49438,7 +49684,7 @@
   },
   "customerDocumentUrl": {
    "name": "customerDocumentUrl",
-   "line": 1351,
+   "line": 1370,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -49453,7 +49699,7 @@
   },
   "listContentPages": {
    "name": "listContentPages",
-   "line": 1358,
+   "line": 1377,
    "rpcs": [],
    "tables": {
     "content_pages": [
@@ -49468,7 +49714,7 @@
   },
   "getContentPage": {
    "name": "getContentPage",
-   "line": 1362,
+   "line": 1381,
    "rpcs": [],
    "tables": {
     "content_pages": [
@@ -49483,7 +49729,7 @@
   },
   "saveContentPage": {
    "name": "saveContentPage",
-   "line": 1367,
+   "line": 1386,
    "rpcs": [],
    "tables": {
     "content_pages": [
@@ -49499,7 +49745,7 @@
   },
   "deleteContentPage": {
    "name": "deleteContentPage",
-   "line": 1373,
+   "line": 1392,
    "rpcs": [],
    "tables": {
     "content_pages": [
@@ -49514,7 +49760,7 @@
   },
   "listOutlets": {
    "name": "listOutlets",
-   "line": 1380,
+   "line": 1399,
    "rpcs": [],
    "tables": {
     "outlets": [
@@ -49529,7 +49775,7 @@
   },
   "saveOutlet": {
    "name": "saveOutlet",
-   "line": 1387,
+   "line": 1406,
    "rpcs": [
     "save_outlet"
    ],
@@ -49542,7 +49788,7 @@
   },
   "listMyCustomerUsers": {
    "name": "listMyCustomerUsers",
-   "line": 1396,
+   "line": 1415,
    "rpcs": [
     "my_customer_users"
    ],
@@ -49555,7 +49801,7 @@
   },
   "listCustomerUsersOf": {
    "name": "listCustomerUsersOf",
-   "line": 1401,
+   "line": 1420,
    "rpcs": [
     "customer_users_of"
    ],
@@ -49568,7 +49814,7 @@
   },
   "setOutletHold": {
    "name": "setOutletHold",
-   "line": 1407,
+   "line": 1426,
    "rpcs": [
     "set_outlet_hold"
    ],
@@ -49581,7 +49827,7 @@
   },
   "setCustomerUser": {
    "name": "setCustomerUser",
-   "line": 1413,
+   "line": 1432,
    "rpcs": [
     "set_customer_user"
    ],
@@ -49594,7 +49840,7 @@
   },
   "inviteCustomerUser": {
    "name": "inviteCustomerUser",
-   "line": 1418,
+   "line": 1437,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49607,7 +49853,7 @@
   },
   "approveOrder": {
    "name": "approveOrder",
-   "line": 1432,
+   "line": 1451,
    "rpcs": [
     "approve_order"
    ],
@@ -49620,7 +49866,7 @@
   },
   "validateCoupon": {
    "name": "validateCoupon",
-   "line": 1439,
+   "line": 1458,
    "rpcs": [
     "validate_coupon"
    ],
@@ -49633,7 +49879,7 @@
   },
   "listCoupons": {
    "name": "listCoupons",
-   "line": 1444,
+   "line": 1463,
    "rpcs": [],
    "tables": {
     "coupons": [
@@ -49648,7 +49894,7 @@
   },
   "saveCoupon": {
    "name": "saveCoupon",
-   "line": 1447,
+   "line": 1466,
    "rpcs": [],
    "tables": {
     "coupons": [
@@ -49665,7 +49911,7 @@
   },
   "listCouponRedemptions": {
    "name": "listCouponRedemptions",
-   "line": 1455,
+   "line": 1474,
    "rpcs": [],
    "tables": {
     "coupon_redemptions": [
@@ -49680,7 +49926,7 @@
   },
   "listStandingOrders": {
    "name": "listStandingOrders",
-   "line": 1460,
+   "line": 1479,
    "rpcs": [],
    "tables": {
     "standing_orders": [
@@ -49695,7 +49941,7 @@
   },
   "saveStandingOrder": {
    "name": "saveStandingOrder",
-   "line": 1466,
+   "line": 1485,
    "rpcs": [
     "save_standing_order"
    ],
@@ -49708,7 +49954,7 @@
   },
   "setStandingOrderActive": {
    "name": "setStandingOrderActive",
-   "line": 1470,
+   "line": 1489,
    "rpcs": [
     "set_standing_order_active"
    ],
@@ -49721,7 +49967,7 @@
   },
   "listQuotes": {
    "name": "listQuotes",
-   "line": 1475,
+   "line": 1494,
    "rpcs": [],
    "tables": {
     "quotes": [
@@ -49736,7 +49982,7 @@
   },
   "saveQuote": {
    "name": "saveQuote",
-   "line": 1482,
+   "line": 1501,
    "rpcs": [
     "save_quote"
    ],
@@ -49749,7 +49995,7 @@
   },
   "setQuoteStatus": {
    "name": "setQuoteStatus",
-   "line": 1485,
+   "line": 1504,
    "rpcs": [
     "set_quote_status"
    ],
@@ -49762,7 +50008,7 @@
   },
   "acceptQuote": {
    "name": "acceptQuote",
-   "line": 1489,
+   "line": 1508,
    "rpcs": [
     "accept_quote"
    ],
@@ -49775,7 +50021,7 @@
   },
   "declineQuote": {
    "name": "declineQuote",
-   "line": 1492,
+   "line": 1511,
    "rpcs": [
     "decline_quote"
    ],
@@ -49788,7 +50034,7 @@
   },
   "getMySpendReport": {
    "name": "getMySpendReport",
-   "line": 1497,
+   "line": 1516,
    "rpcs": [
     "my_spend_report"
    ],
@@ -49801,7 +50047,7 @@
   },
   "getAtlasData": {
    "name": "getAtlasData",
-   "line": 1511,
+   "line": 1530,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49812,7 +50058,7 @@
   },
   "getAtlasPageUrl": {
    "name": "getAtlasPageUrl",
-   "line": 1520,
+   "line": 1539,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49823,7 +50069,7 @@
   },
   "resetTestData": {
    "name": "resetTestData",
-   "line": 1542,
+   "line": 1561,
    "rpcs": [
     "reset_test_data"
    ],
@@ -49836,7 +50082,7 @@
   },
   "twoStepStatus": {
    "name": "twoStepStatus",
-   "line": 1557,
+   "line": 1576,
    "rpcs": [
     "two_step_status"
    ],
@@ -49849,7 +50095,7 @@
   },
   "recordTwoStepEvent": {
    "name": "recordTwoStepEvent",
-   "line": 1562,
+   "line": 1581,
    "rpcs": [
     "record_two_step_event"
    ],
@@ -49862,7 +50108,7 @@
   },
   "listTwoStepFactors": {
    "name": "listTwoStepFactors",
-   "line": 1567,
+   "line": 1586,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49873,7 +50119,7 @@
   },
   "startTwoStepEnrolment": {
    "name": "startTwoStepEnrolment",
-   "line": 1574,
+   "line": 1593,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49884,7 +50130,7 @@
   },
   "confirmTwoStepCode": {
    "name": "confirmTwoStepCode",
-   "line": 1584,
+   "line": 1603,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49895,7 +50141,7 @@
   },
   "removeTwoStep": {
    "name": "removeTwoStep",
-   "line": 1598,
+   "line": 1617,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49909,7 +50155,7 @@
   },
   "listSecurityAlerts": {
    "name": "listSecurityAlerts",
-   "line": 1619,
+   "line": 1638,
    "rpcs": [
     "security_alerts"
    ],
@@ -49922,7 +50168,7 @@
   },
   "dismissAlert": {
    "name": "dismissAlert",
-   "line": 1624,
+   "line": 1643,
    "rpcs": [
     "dismiss_alert"
    ],
@@ -49935,7 +50181,7 @@
   },
   "listSignIns": {
    "name": "listSignIns",
-   "line": 1629,
+   "line": 1648,
    "rpcs": [],
    "tables": {
     "login_attempts": [
@@ -49950,7 +50196,7 @@
   },
   "listClientErrors": {
    "name": "listClientErrors",
-   "line": 1634,
+   "line": 1653,
    "rpcs": [],
    "tables": {
     "client_errors": [
@@ -49965,7 +50211,7 @@
   },
   "logClientError": {
    "name": "logClientError",
-   "line": 1639,
+   "line": 1658,
    "rpcs": [
     "log_client_error"
    ],
@@ -49978,7 +50224,7 @@
   },
   "listActiveSessions": {
    "name": "listActiveSessions",
-   "line": 1646,
+   "line": 1665,
    "rpcs": [
     "active_sessions"
    ],
@@ -49991,7 +50237,7 @@
   },
   "endSession": {
    "name": "endSession",
-   "line": 1655,
+   "line": 1674,
    "rpcs": [
     "end_session"
    ],
@@ -50004,7 +50250,7 @@
   },
   "signOutOtherSessions": {
    "name": "signOutOtherSessions",
-   "line": 1660,
+   "line": 1679,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50015,7 +50261,7 @@
   },
   "consentStatus": {
    "name": "consentStatus",
-   "line": 1670,
+   "line": 1689,
    "rpcs": [
     "consent_status"
    ],
@@ -50028,7 +50274,7 @@
   },
   "recordConsent": {
    "name": "recordConsent",
-   "line": 1678,
+   "line": 1697,
    "rpcs": [
     "record_consent"
    ],
@@ -50041,7 +50287,7 @@
   },
   "setMarketingConsent": {
    "name": "setMarketingConsent",
-   "line": 1683,
+   "line": 1702,
    "rpcs": [
     "set_marketing_consent"
    ],
@@ -50054,7 +50300,7 @@
   },
   "myDataExport": {
    "name": "myDataExport",
-   "line": 1688,
+   "line": 1707,
    "rpcs": [
     "my_data_export"
    ],
@@ -50067,7 +50313,7 @@
   },
   "requestDataAction": {
    "name": "requestDataAction",
-   "line": 1693,
+   "line": 1712,
    "rpcs": [
     "request_data_action"
    ],
@@ -50080,7 +50326,7 @@
   },
   "getRestaurantTaxIds": {
    "name": "getRestaurantTaxIds",
-   "line": 1698,
+   "line": 1717,
    "rpcs": [],
    "tables": {
     "restaurants": [
@@ -50095,7 +50341,7 @@
   },
   "enableAccessLog": {
    "name": "enableAccessLog",
-   "line": 1708,
+   "line": 1727,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50106,7 +50352,7 @@
   },
   "logAccess": {
    "name": "logAccess",
-   "line": 1715,
+   "line": 1734,
    "rpcs": [
     "log_access"
    ],
@@ -50119,7 +50365,7 @@
   },
   "listAccessLog": {
    "name": "listAccessLog",
-   "line": 1724,
+   "line": 1743,
    "rpcs": [],
    "tables": {
     "access_log": [
@@ -50134,7 +50380,7 @@
   },
   "alertEmailStatus": {
    "name": "alertEmailStatus",
-   "line": 1729,
+   "line": 1748,
    "rpcs": [
     "alert_email_status"
    ],
@@ -50147,7 +50393,7 @@
   },
   "queueTestAlertEmail": {
    "name": "queueTestAlertEmail",
-   "line": 1734,
+   "line": 1753,
    "rpcs": [
     "send_test_alert_email"
    ],
@@ -50160,7 +50406,7 @@
   },
   "revealDeliveryCode": {
    "name": "revealDeliveryCode",
-   "line": 1754,
+   "line": 1773,
    "rpcs": [
     "reveal_delivery_code"
    ],
@@ -50175,7 +50421,7 @@
   },
   "deliveryContact": {
    "name": "deliveryContact",
-   "line": 1765,
+   "line": 1784,
    "rpcs": [
     "delivery_contact"
    ],
@@ -50188,7 +50434,7 @@
   },
   "noteSiteAddress": {
    "name": "noteSiteAddress",
-   "line": 1775,
+   "line": 1794,
    "rpcs": [
     "note_site_address"
    ],
@@ -50201,7 +50447,7 @@
   },
   "listSiteAddresses": {
    "name": "listSiteAddresses",
-   "line": 1786,
+   "line": 1805,
    "rpcs": [],
    "tables": {
     "site_addresses": [
@@ -50216,7 +50462,7 @@
   },
   "retentionPreview": {
    "name": "retentionPreview",
-   "line": 1791,
+   "line": 1810,
    "rpcs": [
     "retention_preview"
    ],
@@ -50229,7 +50475,7 @@
   },
   "retentionDelete": {
    "name": "retentionDelete",
-   "line": 1796,
+   "line": 1815,
    "rpcs": [
     "retention_delete"
    ],
@@ -50242,7 +50488,7 @@
   },
   "listRetentionRuns": {
    "name": "listRetentionRuns",
-   "line": 1801,
+   "line": 1820,
    "rpcs": [],
    "tables": {
     "audit_log": [
@@ -50257,7 +50503,7 @@
   },
   "listTripwires": {
    "name": "listTripwires",
-   "line": 1807,
+   "line": 1826,
    "rpcs": [
     "service_credential_list"
    ],
@@ -50270,7 +50516,7 @@
   },
   "saveTripwire": {
    "name": "saveTripwire",
-   "line": 1812,
+   "line": 1831,
    "rpcs": [
     "save_service_credential"
    ],
@@ -50283,7 +50529,7 @@
   },
   "removeTripwire": {
    "name": "removeTripwire",
-   "line": 1817,
+   "line": 1836,
    "rpcs": [
     "remove_service_credential"
    ],
@@ -50296,7 +50542,7 @@
   },
   "dailySummaryPreview": {
    "name": "dailySummaryPreview",
-   "line": 1822,
+   "line": 1841,
    "rpcs": [
     "daily_summary_preview"
    ],
@@ -50309,7 +50555,7 @@
   },
   "queueDailySummaryNow": {
    "name": "queueDailySummaryNow",
-   "line": 1827,
+   "line": 1846,
    "rpcs": [
     "send_daily_summary_now"
    ],
@@ -50553,6 +50799,7 @@
     "listTrips",
     "listTripwires",
     "listTwoStepFactors",
+    "listTwoStepUsers",
     "listUsers",
     "listVehicles",
     "listWarehouseStock",
@@ -50578,6 +50825,7 @@
     "recordTwoStepEvent",
     "removeTripwire",
     "removeTwoStep",
+    "removeTwoStepFor",
     "replyTicket",
     "reportIssue",
     "requestDataAction",
@@ -50657,8 +50905,8 @@
     "writeOffExpired"
    ],
    "summary": "every call the app makes to the backend, in one place.",
-   "lines": 1830,
-   "hash": "3f21c3d6b785822d",
+   "lines": 1849,
+   "hash": "68fa49c60521d04f",
    "hasHeader": true
   },
   "web/js/core/auth.js": {
@@ -51313,8 +51561,8 @@
     "renderAudit"
    ],
    "summary": "who changed what and when, and what deserves a second look.",
-   "lines": 266,
-   "hash": "71adc1ebceeb4be6",
+   "lines": 276,
+   "hash": "875bbb5adf800526",
    "hasHeader": true
   },
   "web/js/pages/admin/benchmarks.js": {
@@ -53581,7 +53829,9 @@
       "listCities",
       "listWarehouses",
       "changeUserEmail",
-      "setUserPassword"
+      "setUserPassword",
+      "listTwoStepUsers",
+      "removeTwoStepFor"
      ]
     },
     {
@@ -53595,8 +53845,8 @@
     "renderTeam"
    ],
    "summary": "everyone with an account: app role, team role, city / warehouse scope, active flag.",
-   "lines": 166,
-   "hash": "f43bfd7c5cc480b5",
+   "lines": 203,
+   "hash": "65f24cb2b6acb370",
    "hasHeader": true
   },
   "web/js/pages/admin/tickets.js": {
@@ -63884,7 +64134,7 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": false,
-    "bodyHash": "020350951d2a54e5",
+    "bodyHash": "df300d5ba7850cc2",
     "reads": [
      "access_log",
      "alert_dismissals",
@@ -63913,9 +64163,10 @@
     "usesAuthUid": false,
     "migrations": [
      "20261223000006_alert_emails.sql",
-     "20261224000004_daily_summary_and_alerts.sql"
+     "20261224000004_daily_summary_and_alerts.sql",
+     "20261225000001_two_step_recovery.sql"
     ],
-    "definedIn": "20261224000004_daily_summary_and_alerts.sql",
+    "definedIn": "20261225000001_two_step_recovery.sql",
     "createdIn": "20261223000006_alert_emails.sql",
     "comment": ""
    },
@@ -64817,6 +65068,75 @@
     ],
     "definedIn": "20261224000004_daily_summary_and_alerts.sql",
     "createdIn": "20261224000004_daily_summary_and_alerts.sql",
+    "comment": ""
+   },
+   "two_step_users": {
+    "kind": "function",
+    "name": "two_step_users",
+    "args": [],
+    "returns": "jsonb",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "a84005964c6a0e8f",
+    "reads": [],
+    "writes": [],
+    "calls": [
+     "is_super_admin"
+    ],
+    "permissions": [],
+    "roles": [],
+    "errors": [
+     "Only a super admin can see who has two-step login"
+    ],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261225000001_two_step_recovery.sql"
+    ],
+    "definedIn": "20261225000001_two_step_recovery.sql",
+    "createdIn": "20261225000001_two_step_recovery.sql",
+    "comment": ""
+   },
+   "remove_two_step_for": {
+    "kind": "function",
+    "name": "remove_two_step_for",
+    "args": [
+     "p_user_id"
+    ],
+    "returns": "jsonb",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "3c90901e55fd2c04",
+    "reads": [
+     "profiles"
+    ],
+    "writes": [],
+    "calls": [
+     "has_two_step_factor",
+     "is_super_admin",
+     "rate_limit_ok",
+     "two_step_verified",
+     "write_audit_event"
+    ],
+    "permissions": [],
+    "roles": [],
+    "errors": [
+     "Choose a person",
+     "Only a super admin can remove someone's two-step login",
+     "Person not found",
+     "Removing someone else's two-step login needs your own. Set it up under Settings, sign in again and enter the 6-digit code from your authenticator app.",
+     "Several were removed in the last hour. Wait a while before the next one.",
+     "This is for someone else's account. Remove your own under Settings, Two-step login.",
+     "This session has been ended. Sign in again with the 6-digit code from your authenticator app.",
+     "… has no two-step login set up"
+    ],
+    "usesAuthUid": true,
+    "migrations": [
+     "20261225000001_two_step_recovery.sql"
+    ],
+    "definedIn": "20261225000001_two_step_recovery.sql",
+    "createdIn": "20261225000001_two_step_recovery.sql",
     "comment": ""
    }
   },
@@ -67524,6 +67844,18 @@
      "function:alert_email_status",
      "function:notifications_tick",
      "function:tidy_housekeeping"
+    ]
+   },
+   {
+    "file": "20261225000001_two_step_recovery.sql",
+    "path": "/home/claude/audit/src/fresh-supply/supabase/migrations/20261225000001_two_step_recovery.sql",
+    "name": "two_step_recovery",
+    "version": "20261225000001",
+    "hash": "57c923846617cb4e",
+    "created": [
+     "function:two_step_users",
+     "function:remove_two_step_for",
+     "function:security_alerts_all"
     ]
    }
   ]
@@ -72155,6 +72487,19 @@
      ],
      "live": "applied",
      "liveVersion": "20261224181416"
+    },
+    {
+     "file": "20261225000001_two_step_recovery.sql",
+     "path": "/home/claude/audit/src/fresh-supply/supabase/migrations/20261225000001_two_step_recovery.sql",
+     "name": "two_step_recovery",
+     "version": "20261225000001",
+     "hash": "57c923846617cb4e",
+     "created": [
+      "function:two_step_users",
+      "function:remove_two_step_for",
+      "function:security_alerts_all"
+     ],
+     "live": "not-applied"
     }
    ],
    "liveOnly": [
@@ -72164,7 +72509,10 @@
     }
    ]
   },
-  "functionsNotLive": [],
+  "functionsNotLive": [
+   "two_step_users",
+   "remove_two_step_for"
+  ],
   "functionsLiveOnly": [],
   "tablesNotLive": [],
   "tablesLiveOnly": [
@@ -72172,7 +72520,10 @@
   ],
   "tablesWithoutRls": [],
   "definerWithoutSearchPath": [],
-  "rpcCalledButNotLive": [],
+  "rpcCalledButNotLive": [
+   "remove_two_step_for",
+   "two_step_users"
+  ],
   "edge": [
    {
     "name": "customer-access",
@@ -72818,6 +73169,16 @@
    "decision": "",
    "consequences": "",
    "hash": "3d0c764deed33d61"
+  },
+  {
+   "id": "0042",
+   "file": "docs/adr/0042-removing-someone-elses-two-step-login.md",
+   "title": "ADR 0042 — One super admin can remove another person's two-step login",
+   "status": "accepted · **Migration:** 043",
+   "context": "",
+   "decision": "",
+   "consequences": "",
+   "hash": "d357e6f7892bc5f5"
   }
  ],
  "moduleDocs": [
@@ -73007,6 +73368,11 @@
    "file": "docs/patches/2026-12-24-lookups-summary-delete-copies.md",
    "title": "Patch — 24 December 2026 — Look-ups on record, a daily summary, deleting old records, copies of the app",
    "summary": "Five things asked for on 23 December, built on the 24th. Decision records: ADR 0038–0041."
+  },
+  {
+   "file": "docs/patches/2026-12-25-remove-two-step.md",
+   "title": "Patch — 25 December 2026 — One super admin can remove another person's two-step login",
+   "summary": "Asked for on 25 December (\"if one super admin loses access, can another super admin help him gain access?\"). Decision record: ADR 0042."
   },
   {
    "file": "docs/patches/patch-2026-10-15-procurement-batch.md",
@@ -76873,12 +77239,61 @@
    ]
   },
   {
+   "id": "T90a",
+   "text": "removing someone else's authenticator is refused for anyone but a super admin; for a super admin with a password alone, with no authenticator of their own (even on a token from before it went) or on an ended session; on yourself; and when there is nothing to remove. A refusal changes nothing",
+   "functions": [
+    "remove_two_step_for",
+    "two_step_ok",
+    "two_step_users"
+   ],
+   "tables": [
+    "audit_log",
+    "profiles",
+    "rate_limit_hits"
+   ]
+  },
+  {
+   "id": "T90b",
+   "text": "a super admin who entered their own code removes another person's authenticator: every factor of theirs goes, they are signed out everywhere, nobody else is touched, and one line in the change log names both people",
+   "functions": [
+    "remove_two_step_for",
+    "two_step_users"
+   ],
+   "tables": [
+    "audit_log",
+    "profiles"
+   ]
+  },
+  {
+   "id": "T90c",
+   "text": "the alert for it is serious and names whose two-step login was removed and by whom; removing your own keeps its own alert",
+   "functions": [
+    "record_two_step_event",
+    "security_alerts_all"
+   ],
+   "tables": [
+    "profiles"
+   ]
+  },
+  {
+   "id": "T90d",
+   "text": "five removals an hour and no more; a visitor with no login can call neither function",
+   "functions": [
+    "remove_two_step_for",
+    "two_step_users"
+   ],
+   "tables": [
+    "audit_log"
+   ]
+  },
+  {
    "id": "T81a",
    "text": "every table has row security, a policy and a change log (or a written exception); no function is open that should not be",
    "functions": [
     "security_guard"
    ],
    "tables": [
+    "rate_limit_hits",
     "security_guard"
    ]
   },
@@ -78117,6 +78532,60 @@
    ]
   },
   {
+   "name": "admin: the Team screen offers ",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#team"
+   ],
+   "rpcs": [
+    "admin_list_users",
+    "remove_two_step_for",
+    "two_step_users"
+   ]
+  },
+  {
+   "name": "admin: with a password alone the database refuses to remove someone\\'s two-step login, and the dialog says why",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#team"
+   ],
+   "rpcs": [
+    "admin_list_users",
+    "remove_two_step_for",
+    "two_step_users"
+   ]
+  },
+  {
+   "name": "admin: on a database one update behind (no two_step_users yet) the Team screen offers no removal and works as before",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#team"
+   ],
+   "rpcs": [
+    "admin_list_users",
+    "two_step_users"
+   ]
+  },
+  {
+   "name": "admin: someone who is not a super admin is never told who has two-step login",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#team"
+   ],
+   "rpcs": [
+    "admin_list_users",
+    "two_step_users"
+   ]
+  },
+  {
    "name": "admin: a super admin sets a password through user-login; adding staff with a password sends no invite email",
    "mains": [
     "web/js/pages/admin/main.js"
@@ -78609,6 +79078,56 @@
   }
  ],
  "commits": [
+  {
+   "hash": "d5eb6ef29bb7b51e16f98a4bb650b51375673ccb",
+   "short": "d5eb6ef",
+   "author": "Claude",
+   "date": "2026-12-25T01:43:38+05:30",
+   "subject": "feat: a super admin can remove another person's two-step login (043, NOT yet live); T83c and T84b made steady; docs, Knowledge Base",
+   "files": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "appatlas/annotations/admin-audit.yaml",
+    "appatlas/annotations/admin-settings.yaml",
+    "appatlas/annotations/admin-team.yaml",
+    "appatlas/annotations/infra-supabase-auth.yaml",
+    "appatlas/annotations/page-login.yaml",
+    "appatlas/troubleshooting.yaml",
+    "docs/adr/0042-removing-someone-elses-two-step-login.md",
+    "docs/adr/README.md",
+    "docs/api.md",
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json",
+    "docs/patches/2026-12-25-remove-two-step.md",
+    "docs/roles.md",
+    "docs/runbook.md",
+    "docs/testing.md",
+    "supabase/migrations/20261225000001_two_step_recovery.sql",
+    "supabase/tests/security_test.sql",
+    "tests/fixtures/live-schema.json",
+    "tests/pages.test.js",
+    "tests/unit.test.js",
+    "web/js/core/api.js",
+    "web/js/pages/admin/audit.js",
+    "web/js/pages/admin/team.js"
+   ]
+  },
+  {
+   "hash": "6926a6428f47dadefae3ccc87ff74d086487fa45",
+   "short": "6926a64",
+   "author": "Claude",
+   "date": "2026-12-24T23:56:59+05:30",
+   "subject": "fix: a hint used example.com and tripped the launch checklist; test runs the checklist's placeholder scan in every build",
+   "files": [
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json",
+    "docs/patches/2026-12-24-lookups-summary-delete-copies.md",
+    "docs/testing.md",
+    "tests/static.test.js",
+    "web/js/pages/admin/security-tools.js"
+   ]
+  },
   {
    "hash": "b7559657082999ee7a6bb97fc45ecdaf7ee1a768",
    "short": "b755965",
@@ -81317,6 +81836,41 @@
    "cause": "The pages are newer than the database: migration 040, 041 or 042 is not applied.",
    "fix": "Apply the migrations named on the card. Nothing else is affected meanwhile.",
    "source": "docs/runbook.md#troubleshooting"
+  },
+  {
+   "features": [
+    "admin-team",
+    "page-login",
+    "infra-supabase-auth"
+   ],
+   "match": [
+    "lost my phone",
+    "lost authenticator",
+    "cannot enter the code",
+    "new phone"
+   ],
+   "id": "lost-authenticator",
+   "symptom": "A super admin has lost the phone with their authenticator app and cannot get past the 6-digit code",
+   "cause": "The code is made on the phone. Without that phone, or the spare that scanned the same QR, the code screen cannot be passed.",
+   "fix": "Spare phone first. Otherwise the other super admin opens Team → their row → Remove two-step (they must have two-step login themselves and have signed in with their code). If the phone may be in someone else's hands, Set password first. Then the person signs in with the password and sets two-step login up again under Settings. If the helper has no two-step login, or both phones are lost: Supabase dashboard → Authentication → Users → the person → remove the factor.",
+   "source": "docs/runbook.md#a-lost-authenticator-the-recovery-route"
+  },
+  {
+   "features": [
+    "admin-team"
+   ],
+   "match": [
+    "Removing someone else's two-step login needs your own",
+    "This session has been ended",
+    "Several were removed in the last hour",
+    "has no two-step login set up",
+    "Remove your own under Settings"
+   ],
+   "id": "remove-two-step-refused",
+   "symptom": "Remove two-step on the Team screen is refused, or the button is not there",
+   "cause": "The database allows it only to a super admin who has two-step login, signed in with the code, on a session that has not been ended; never on your own account; five an hour. The button shows only on another person's row and only when that person has two-step login on.",
+   "fix": "Set up two-step login under Settings, sign out and sign in again with the code, then try again. Your own is removed under Settings → Two-step login. If no row says \"two-step login on\", apply migration 043.",
+   "source": "docs/runbook.md#a-lost-authenticator-the-recovery-route"
   }
  ],
  "health": {
@@ -81334,6 +81888,7 @@
    "page-reset"
   ],
   "notReadyLive": [
+   "admin-team",
    "restaurant-payments",
    "job-online-payment-webhook"
   ],
@@ -81666,7 +82221,7 @@
   "largeScreens": [
    {
     "file": "web/js/pages/admin/audit.js",
-    "lines": 266
+    "lines": 276
    },
    {
     "file": "web/js/pages/admin/customers.js",
@@ -82024,7 +82579,8 @@
     "reveal_delivery_code",
     "delivery_contact",
     "save_service_credential",
-    "send_daily_summary_now"
+    "send_daily_summary_now",
+    "remove_two_step_for"
    ],
    "edgeFunctions": [
     "customer-access",
@@ -82035,11 +82591,11 @@
   },
   "postgres": {
    "tables": 73,
-   "functions": 224,
-   "definer": 210,
+   "functions": 226,
+   "definer": 212,
    "policies": 111,
    "triggers": 98,
-   "migrations": 42
+   "migrations": 43
   },
   "storage": {
    "buckets": [

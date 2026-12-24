@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 412
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the record of views and exports (036) + 7 for alert emails and the scheduler (037) + 3 for photo retention (038) + 4 for delivery-code look-ups and driver calls (039, T85) + 4 for the delete tool (040, T86) + 3 for the app's own addresses (041, T87) + 2 for stored keys (041, T88) + 4 for the daily summary, the new alerts and the page repair (042 and 041, T89) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 416
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the record of views and exports (036) + 7 for alert emails and the scheduler (037) + 3 for photo retention (038) + 4 for delivery-code look-ups and driver calls (039, T85) + 4 for the delete tool (040, T86) + 3 for the app's own addresses (041, T87) + 2 for stored keys (041, T88) + 4 for the daily summary, the new alerts and the page repair (042 and 041, T89) + 4 for one super admin removing another person's authenticator (043, T90) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -3137,11 +3137,15 @@ begin
   v_x1 := public.queue_alert_emails();                                   -- now the medium ones too
   insert into public.alert_emails (alert_key, severity, title, emailed_at)
   select 'filler:' || g, 'high', 'filler', now() - make_interval(mins => g) from generate_series(1, 11) g;
+  -- The whole day counts as working hours for this step. Otherwise, run between 11 pm and 6 am India time, these
+  -- exports also raise "exported outside working hours" and two alerts are held back instead of the one counted here.
+  update public.company_settings set work_start_hour = 0, work_end_hour = 24 where id;
   insert into public.access_log (user_id, user_name, user_role, kind, subject, row_count, created_at)
   select v_buyer, 'Curious Buyer', 'buyer', 'export', 'payments', 10, date_trunc('hour', now()) + interval '3 minutes' from generate_series(1, 8);
   v_x2 := public.queue_alert_emails();                                   -- a thirteenth email in a day: held back
   delete from public.alert_emails where alert_key like 'filler:%';
   v_x3 := public.queue_alert_emails();                                   -- …and sent once the day has room
+  update public.company_settings set work_start_hour = 6, work_end_hour = 23 where id;
   v_res := v_res || jsonb_build_array(case when v_x1 > 0 and exists (select 1 from public.alert_emails where severity = 'medium')
       and v_x2 = 0 and v_x3 = 1 and exists (select 1 from public.alert_emails where alert_key like 'exports:%' and title = 'Many exports in a short time')
     then 'PASS T83c "serious and medium" adds the medium alerts; a noisy day stops at twelve emails and what was held back goes in the next one'
@@ -3274,7 +3278,10 @@ begin
     then 'PASS T84a a delivery photo is due for removal only when the order is old enough, paid and undisputed (or three years old whatever its state); a loading photo when its trip closed long enough ago'
     else 'FAIL T84a due for removal: ' || coalesce(v_txt, 'nothing') end);
 
-  select count(*) into v_num from public.audit_log;
+  -- Counted before and after: one of these five orders may already have a photo change on record from an earlier
+  -- test (orders made in one transaction share a created_at, so which five come first varies from run to run).
+  select count(*) into v_num from public.audit_log where table_name = 'orders' and action = 'update' and changes ? 'pod_photo_path'
+     and row_id in (v_ids[1]::text, v_ids[4]::text);
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
   set local role service_role;
   v_n := public.delivery_photos_removed('delivery-pod', array['pod/a.jpg', 'pod/b.jpg', 'pod/c.jpg', 'pod/d.jpg', 'pod/e.jpg', 'pod/never-existed.jpg']);
@@ -3293,7 +3300,7 @@ begin
   v_res := v_res || jsonb_build_array(case when v_n = 2 and v_txt = ''
       and (select count(*) from public.orders where id in (v_ids[1], v_ids[4]) and pod_photo_path is null and pod_photo_removed_at is not null) = 2
       and (select count(*) from public.orders where id in (v_ids[2], v_ids[3], v_ids[5]) and pod_photo_path is not null and pod_photo_removed_at is null) = 3
-      and (select count(*) from public.audit_log where table_name = 'orders' and action = 'update' and changes ? 'pod_photo_path' and row_id in (v_ids[1]::text, v_ids[4]::text)) = 2
+      and (select count(*) from public.audit_log where table_name = 'orders' and action = 'update' and changes ? 'pod_photo_path' and row_id in (v_ids[1]::text, v_ids[4]::text)) = v_num + 2
     then 'PASS T84b told that six photos were deleted, the database clears only the two the rule allows, dates them and logs it; signed-in users can neither list nor clear'
     else 'FAIL T84b cleared ' || v_n || ' ' || v_txt end);
 
@@ -3746,6 +3753,134 @@ begin
       and exists (select 1 from public.content_pages where slug = 'terms' and body like '%All rights reserved.%' and body like '%artificial-intelligence%')
     then 'PASS T89d the website pages hold real line breaks (no stray "\n"), and the Terms page has its ownership section exactly once'
     else 'FAIL T89d pages with a stray \n: ' || v_n || ', ownership sections: ' || coalesce(v_x1, 0) || ', pages with paragraphs: ' || v_x2 end);
+
+  -- ── T90 · one super admin removes another person's authenticator (043) ────
+  -- The way back in for someone who lost their phone, without the Supabase dashboard. The helper needs their own
+  -- code: if a password alone could do this, one stolen password would undo two-step login for every account.
+  delete from auth.mfa_factors where user_id in (v_cm, v_admin);
+  update public.profiles set full_name = 'Meera Rao' where id = v_cm and coalesce(trim(full_name), '') = '';
+  insert into auth.mfa_factors (user_id, status) values (v_admin, 'verified'), (v_cm, 'verified'), (v_cm, 'unverified');
+  delete from auth.sessions where user_id = v_cm;
+  insert into auth.sessions (user_id, aal) values (v_cm, 'aal2'), (v_cm, 'aal1');
+  insert into auth.sessions (user_id, aal) values (v_admin, 'aal2') returning id::text into v_txt2;   -- the helper's own session
+  select count(*) into v_x1 from auth.sessions where user_id = v_admin;
+  delete from public.rate_limit_hits where bucket = 'two_step_recovery';
+  v_txt := '';
+  perform set_config('request.headers', '', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  begin perform public.remove_two_step_for(v_admin); v_txt := v_txt || 'a-city-manager-removed-one ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'other-error '; end;
+  begin perform public.two_step_users(); v_txt := v_txt || 'a-city-manager-saw-who-has-it ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'other-error '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1', 'session_id', v_txt2)::text, true);
+  set local role authenticated;
+  begin perform public.remove_two_step_for(v_cm); v_txt := v_txt || 'a-password-alone-was-enough ';
+  exception when insufficient_privilege then if sqlerrm not like '%needs your own%' then v_txt := v_txt || 'odd-message '; end if; when others then v_txt := v_txt || 'other-error '; end;
+  reset role;
+  -- A super admin with no authenticator at all passes the ordinary gate (two_step_ok). Not this one: neither with a
+  -- password alone, nor with a token that still says "code entered" from before their own authenticator was removed.
+  delete from auth.mfa_factors where user_id = v_admin;
+  set local role authenticated;
+  if not public.two_step_ok() then v_txt := v_txt || 'the-ordinary-gate-changed '; end if;
+  begin perform public.remove_two_step_for(v_cm); v_txt := v_txt || 'an-account-without-two-step-could ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'other-error '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2', 'session_id', v_txt2)::text, true);
+  set local role authenticated;
+  begin perform public.remove_two_step_for(v_cm); v_txt := v_txt || 'a-leftover-token-could ';
+  exception when insufficient_privilege then if sqlerrm not like '%needs your own%' then v_txt := v_txt || 'odd-leftover-message '; end if; when others then v_txt := v_txt || 'other-error '; end;
+  reset role;
+  insert into auth.mfa_factors (user_id, status) values (v_admin, 'verified');
+  -- A token outlives its session by up to an hour. An ended session, or somebody else's, is refused here at once.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2', 'session_id', gen_random_uuid())::text, true);
+  set local role authenticated;
+  begin perform public.remove_two_step_for(v_cm); v_txt := v_txt || 'an-ended-session-could ';
+  exception when insufficient_privilege then if sqlerrm not like '%has been ended%' then v_txt := v_txt || 'odd-ended-message '; end if; when others then v_txt := v_txt || 'other-error '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2',
+            'session_id', (select id from auth.sessions where user_id = v_cm limit 1))::text, true);
+  set local role authenticated;
+  begin perform public.remove_two_step_for(v_cm); v_txt := v_txt || 'another-persons-session-could ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'other-error '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2', 'session_id', v_txt2)::text, true);
+  set local role authenticated;
+  begin perform public.remove_two_step_for(v_admin); v_txt := v_txt || 'on-yourself ';
+  exception when others then if sqlerrm not like '%someone else%' then v_txt := v_txt || 'odd-self-message '; end if; end;
+  begin perform public.remove_two_step_for(gen_random_uuid()); v_txt := v_txt || 'for-nobody ';
+  exception when others then if sqlerrm not like '%not found%' then v_txt := v_txt || 'odd-unknown-message '; end if; end;
+  begin perform public.remove_two_step_for(v_pick); v_txt := v_txt || 'with-nothing-to-remove ';
+  exception when others then if sqlerrm not like '%has no two-step login set up%' then v_txt := v_txt || 'odd-none-message '; end if; end;
+  reset role;
+  select count(*) into v_n from auth.mfa_factors where user_id = v_cm;
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and v_n = 2
+      and (select count(*) from auth.sessions where user_id = v_cm) = 2
+      and not exists (select 1 from public.audit_log where table_name = 'two_step' and changes ->> 'by_other' = 'true')
+      and not exists (select 1 from public.rate_limit_hits where bucket = 'two_step_recovery')
+    then 'PASS T90a removing someone else''s authenticator is refused for anyone but a super admin; for a super admin with a password alone, with no authenticator of their own (even on a token from before it went) or on an ended session; on yourself; and when there is nothing to remove. A refusal changes nothing'
+    else 'FAIL T90a ' || v_txt || '(factors left ' || v_n || ')' end);
+
+  set local role authenticated;
+  select public.two_step_users() into v_json;
+  begin select public.remove_two_step_for(v_cm) into v_row;
+  exception when others then v_row := jsonb_build_object('refused', sqlerrm); end;
+  select public.two_step_users() into v_stats;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_json @> to_jsonb(array[v_cm, v_admin]) and not v_stats @> to_jsonb(array[v_cm]) and v_stats @> to_jsonb(array[v_admin])
+      and not exists (select 1 from auth.mfa_factors where user_id = v_cm)
+      and not exists (select 1 from auth.sessions where user_id = v_cm)
+      and (select count(*) from auth.sessions where user_id = v_admin) = v_x1
+      and exists (select 1 from auth.mfa_factors where user_id = v_admin and status = 'verified')
+      and (v_row ->> 'sessions_ended')::int = 2 and v_row ->> 'name' = (select full_name from public.profiles where id = v_cm)
+      and (select count(*) from public.audit_log where table_name = 'two_step' and row_id = v_cm::text and action = 'delete' and changed_by = v_admin
+              and changed_by_name is not null and changes ->> 'event' = 'removed' and changes ->> 'by_other' = 'true'
+              and changes ->> 'for' = (select full_name from public.profiles where id = v_cm) and changes ->> 'sessions_ended' = '2') = 1
+    then 'PASS T90b a super admin who entered their own code removes another person''s authenticator: every factor of theirs goes, they are signed out everywhere, nobody else is touched, and one line in the change log names both people'
+    else 'FAIL T90b result ' || coalesce(v_row::text, 'null') || ', factors ' || (select count(*) from auth.mfa_factors where user_id = v_cm) || ', sessions ' || (select count(*) from auth.sessions where user_id = v_cm) end);
+
+  -- The alert names both people; removing your own (asked for with your own code) keeps its old wording.
+  set local role authenticated;
+  perform public.record_two_step_event('removed');
+  reset role;
+  v_json := public.security_alerts_all(1);
+  select count(*) into v_n from jsonb_array_elements(v_json) a
+   where a ->> 'key' like 'twostep:%' and a ->> 'severity' = 'high'
+     and a ->> 'title' = 'A super admin removed someone else''s two-step login'
+     and a ->> 'detail' like (select full_name from public.profiles where id = v_cm) || ' — by ' || (select full_name from public.profiles where id = v_admin) || '.%'
+     and a ->> 'detail' like '%password alone%';
+  select count(*) into v_x2 from jsonb_array_elements(v_json) a
+   where a ->> 'key' like 'twostep:%' and a ->> 'title' = 'Two-step login was removed from an account'
+     and a ->> 'detail' = (select full_name from public.profiles where id = v_admin);
+  v_res := v_res || jsonb_build_array(case when v_n = 1 and v_x2 = 1
+    then 'PASS T90c the alert for it is serious and names whose two-step login was removed and by whom; removing your own keeps its own alert'
+    else 'FAIL T90c alerts naming both: ' || v_n || ', own-removal alerts: ' || v_x2 end);
+
+  -- Five an hour. The sixth is refused and removes nothing.
+  v_txt := '';
+  for v_i in 1..4 loop
+    insert into auth.mfa_factors (user_id, status) values (v_cm, 'verified');
+    set local role authenticated;
+    begin perform public.remove_two_step_for(v_cm);
+    exception when others then v_txt := v_txt || 'removal ' || v_i + 1 || ' refused: ' || sqlerrm || ' '; end;
+    reset role;
+  end loop;
+  insert into auth.mfa_factors (user_id, status) values (v_cm, 'verified');
+  set local role authenticated;
+  begin perform public.remove_two_step_for(v_cm); v_txt := v_txt || 'a-sixth-went-through ';
+  exception when others then if sqlerrm not like '%Wait a while%' then v_txt := v_txt || 'odd-message: ' || sqlerrm; end if; end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and (select count(*) from auth.mfa_factors where user_id = v_cm) = 1
+      and (select count(*) from public.audit_log where table_name = 'two_step' and changes ->> 'by_other' = 'true') = 5
+      and not has_function_privilege('anon', 'public.remove_two_step_for(uuid)', 'execute')
+      and not has_function_privilege('anon', 'public.two_step_users()', 'execute')
+    then 'PASS T90d five removals an hour and no more; a visitor with no login can call neither function'
+    else 'FAIL T90d ' || v_txt || ' left: ' || (select count(*) from auth.mfa_factors where user_id = v_cm) end);
+  delete from auth.mfa_factors where user_id in (v_cm, v_admin);
+  delete from auth.sessions where user_id = v_cm or id::text = v_txt2;
+  delete from public.rate_limit_hits where bucket = 'two_step_recovery';
+  perform set_config('request.jwt.claims', '', true);
 
   -- ── T81 · the safeguards check themselves (F5) ────────────────────────────
   -- The rule that keeps the rest true: a table added without row security, a

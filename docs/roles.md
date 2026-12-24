@@ -157,6 +157,7 @@ A customer can never see alerts, sign-ins or anybody else's sessions: the databa
 | `settings: edit` | The daily summary switch and hour; the list of the site's own addresses (asks for the authenticator code where the person has one) |
 | Super admin | Read or send themselves the daily summary; store a tripwire |
 | Super admin **signed in with two-step** | Delete old records; remove a tripwire. An account without two-step login cannot do either |
+| Super admin **signed in with two-step** (migration 043) | Team → **Remove two-step** on another person's row, for a lost phone. Never on their own row. The Team screen also shows them who has two-step login on. An account without two-step login cannot do it |
 
 A customer can never look up another account's code, and never sees the addresses, tripwires or the delete tool:
 the database refuses, not the screen.

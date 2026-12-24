@@ -404,7 +404,8 @@ is itself logged with their name.
 | A password was accepted but the two-step code was never entered | Somebody has the password and stopped at the code screen. Either the owner walked away, or it is not the owner | If it was not you, change that password **now**. This one is read from Supabase itself, so it shows even if our login page was not used |
 | Permissions were changed · A person's access was changed · A new staff account was created | Somebody's power in the app changed | Confirm you meant it |
 | A password was set for someone · A login email was changed | Done from Team by a super admin | Confirm you meant it |
-| Two-step login was removed from an account | — | Confirm; re-enrol |
+| Two-step login was removed from an account | Someone removed their own, with their own code | Confirm; re-enrol |
+| A super admin removed someone else's two-step login | Done from Team → **Remove two-step**, for a lost phone. The alert names both people. That account opens with a password alone until it is set up again | If the two of you agreed it: have them set it up again today. If not: treat **both** accounts as taken over — new passwords, End session on every device, then read Audit log → Changes for both |
 | Wrong two-step codes entered | Three or more rejected codes in an hour | Usually a phone with the wrong time. If not, someone has the password |
 | A price was cut by more than 30% | One change, one product | A typo (₹320 → ₹32) or deliberate |
 | An order was changed after it left | Office staff altered lines after dispatch. A driver recording a doorstep return is normal and not flagged | Ask why |
@@ -675,6 +676,9 @@ Setting another person's password · changing another person's email · inviting
 placing or lifting a delivery hold · changing what a role may do · adding or removing a role ·
 `reset_test_data` · the two-step and test-mode switches · removing the authenticator itself.
 
+Three actions are stricter and need an account that **has** two-step login and entered the code: deleting old
+records, removing a tripwire, and removing someone else's two-step login.
+
 Everything else is untouched: orders, picking, dispatch, delivery, payments, products, prices, stock,
 purchase orders, customers, reports and invoices all work exactly as before, for every role.
 
@@ -689,11 +693,23 @@ Almost always the phone's clock. Turn on automatic date and time on the phone an
 Type the six digits with no spaces.
 
 ### A lost authenticator (the recovery route)
-1. Try the spare phone first.
-2. Otherwise, open the Supabase dashboard → Authentication → Users → the person → remove the
-   multi-factor authentication factor. The dashboard login is itself protected by two-factor, which is
-   why that protection matters.
-3. The person then signs in with their password alone and sets up two-step again from Settings.
+1. **Try the spare phone first.**
+2. **Ask the other super admin** (migration 043). They open Team → the person's row → **Remove two-step** and
+   confirm. It works only if the helper has two-step login themselves and signed in with their code; the database
+   refuses a password alone. Do it only when asked in person, or on a call that you made: a message asking for it
+   is what a thief would send.
+   * If the phone may be in someone else's hands, press **Set password** on the same row first and tell the
+     person the new one by voice. A phone often has the password saved, and after the removal the password alone
+     opens the account.
+   * The person is signed out on every device. What a device already holds runs out within the hour.
+   * It is written to the change log with both names and raises a serious alert. Five an hour at most.
+3. **Otherwise, the Supabase dashboard** → Authentication → Users → the person → remove the multi-factor
+   authentication factor. This is the only route when the helper has no two-step login, or when both phones are
+   lost. The dashboard login is itself protected by two-factor, which is why that protection matters.
+4. The person signs in with their password alone and sets two-step login up again from Settings, the same day.
+
+A super admin without two-step login can rescue nobody. With two super admins, both must have it set up for
+either to help the other.
 
 There are no printed recovery codes. That is deliberate: a recovery code is a way past the second step
 using only something typed, which is the hole the second step exists to close. The decision is recorded
@@ -709,7 +725,7 @@ before real customers; the database then refuses the reset itself, not just the 
 Run before every push, or any time you want reassurance:
 
     npm run check:all        # everything below, in order
-    npm test                 # 244 tests: every screen, every page, the security policy, the fake backend
+    npm test                 # 306 tests: every screen, every page, the security policy, the fake backend
     npm run atlas:check      # the Knowledge Base matches the code, and the policy allows its script
     npm run check:security   # row security, privileged functions, snapshot freshness, personal data
     npm run check:deps       # known vulnerabilities in dependencies

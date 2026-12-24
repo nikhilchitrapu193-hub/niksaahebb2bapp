@@ -1,6 +1,6 @@
 {
-  "_comment": "Schema snapshot for tests/schema.test.js: a database built from the repository's migrations 001-042. The live database matches this file: migrations 039-042 were applied on 24 Dec 2026 and compared by fingerprint. Regenerate with supabase/tests/schema_snapshot.sql after the next migration.",
-  "generated": "2026-12-24",
+  "_comment": "Schema snapshot for tests/schema.test.js: a database built from the repository's migrations 001-043. Migration 043 (25 Dec 2026, two_step_users and remove_two_step_for) was NOT yet applied to the live database when this was written; the live one matches this file up to 042. Regenerate with supabase/tests/schema_snapshot.sql after the next migration.",
+  "generated": "2026-12-25",
   "tables": {
     "access_log": ["id","user_id","user_name","user_role","kind","subject","subject_id","row_count","ip","created_at"],
     "alert_dismissals": ["alert_key","dismissed_by","dismissed_at"],
@@ -349,6 +349,7 @@
     "record_trip_departure": [["p_trip_id","p_photo_path"]],
     "record_two_step_event": [["p_event"]],
     "remove_service_credential": [["p_id"]],
+    "remove_two_step_for": [["p_user_id"]],
     "render_template": [["p_template","p_values"]],
     "reply_ticket": [["p_ticket_id","p_body"]],
     "report_issue": [["p_order_id","p_kind","p_note"]],
@@ -405,6 +406,7 @@
     "two_step_ok": [[]],
     "two_step_required": [[]],
     "two_step_status": [[]],
+    "two_step_users": [[]],
     "two_step_verified": [[]],
     "update_my_delivery_area": [["p_city_id","p_pincode"]],
     "update_my_location": [["p_lat","p_lng"]],

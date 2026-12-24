@@ -209,6 +209,8 @@ payments, debit_notes, payment_allocations, notification_settings, support_ticke
 | `listActiveSessions()` | `active_sessions()` | signed in | Own sessions; a super admin gets everyone's. Read from Supabase's `auth.sessions` |
 | `endSession(id)` | `end_session(p_session_id)` | owner, or super admin (+ two-step) | Deletes the session; its refresh token goes with it. The access token it already holds lasts until it expires |
 | `signOutOtherSessions()` | Supabase Auth `signOut({ scope: 'others' })` | signed in | |
+| `listTwoStepUsers()` | `two_step_users()` → `[user_id, …]` | super admin | Whose account has two-step login set up, for the Team screen. `null` on a database without migration 043 |
+| `removeTwoStepFor(userId)` | `remove_two_step_for(p_user_id)` → `{ name, sessions_ended }` | super admin **signed in with their own two-step code** | For a lost phone (ADR 0042). Refused with a password alone, for an account with no authenticator of its own, on an ended session, on yourself, and after five in an hour. Deletes the person's factors and every session of theirs; one change-log line (`two_step`, `removed`, `by_other`); raises a serious alert |
 | — | `security_guard()` → rows of `(check_name, object, detail)` | database owner only | Every safeguard that is **not** in place. No rows = fine. Read by `security_alerts()`, test T81 and the nightly GitHub job. The exception lists are at the top of the function |
 | — | `request_ip()`, `rate_limit_ok(bucket, max, seconds)`, `write_audit_event(table, row_id, action, changes)` | other functions only | Helpers. The address is `cf-connecting-ip`, then `x-real-ip`, then the first `x-forwarded-for` |
 
