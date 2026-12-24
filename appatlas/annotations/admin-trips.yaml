@@ -8,7 +8,7 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "admin#trips"
 admin:
-  what_is_this: "Trip sheets: a driver, a vehicle and a set of confirmed or packed orders. Dispatch sends every packed order out for delivery with a 4-digit delivery code; close the trip when done. Staff can also complete a delivery here when the driver cannot."
+  what_is_this: "Trip sheets: a driver, a vehicle and a set of confirmed or packed orders. Dispatch sends every packed order out for delivery with a 4-digit delivery code; close the trip when done. Staff can also complete a delivery here when the driver cannot. The code itself is not shown on this screen: the customer has it in their app, and office staff look it up from Orders, where each look-up is recorded (migration 039)."
   why_it_exists: "One van, one route, one driver accountable for the cash and the delivery codes."
   what_if_i_change_it: "Dispatch changes every order on the trip to out for delivery and messages the customers. Completing a delivery here needs the photo and code just like the driver app."
   what_if_wrong: "Dispatch fails when an order has no driver, or when an order is for a location on a delivery hold (the message names it: release the hold or take the order off the trip). The driver needs a loading photo before starting deliveries on the trip."

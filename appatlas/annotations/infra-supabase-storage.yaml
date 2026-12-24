@@ -9,7 +9,7 @@ screens: []
 admin:
   who_uses_it: "Staff uploading product photos and bills, drivers uploading delivery photos, customers uploading documents."
   what_does_it_affect: "Photos on the catalogue and invoices, bills, delivery proof and customer documents."
-  what_is_this: "Files: product photos (public), purchase bills, proof-of-delivery photos, customer documents and trip loading photos (private, opened through short-lived links)."
+  what_is_this: "Files: product photos (public), purchase bills, proof-of-delivery photos, customer documents and trip loading photos (private, opened through short-lived links). Two kinds of file are removed by the nightly file job: delivery and loading photos past their keep-period (migration 038), and customer documents a super admin queued with the delete tool (migration 040). Nothing else is removed, and a file the customer uploaded again is never taken."
   why_it_exists: "Photos and documents are evidence; private buckets keep customer documents away from the public."
   what_if_i_change_it: "Bucket privacy is set in migrations; do not make a private bucket public."
   what_if_wrong: "A public documents bucket would expose customers' licences."

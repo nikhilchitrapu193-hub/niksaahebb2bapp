@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "B2B food supply ordering platform: restaurant, admin and delivery apps on Supabase. No build step, no AI, no framework.",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -17,7 +18,8 @@
     "check:deps": "npm audit --audit-level=high",
     "check:vendor": "node scripts/check-vendor.js",
     "check:all": "npm test && npm run atlas:check && npm run check:security && npm run check:deps",
-    "check:launch": "node scripts/check-launch.js"
+    "check:launch": "node scripts/check-launch.js",
+    "robots:update": "node scripts/update-ai-robots.js"
   },
   "devDependencies": {
     "jsdom": "^26.0.0"

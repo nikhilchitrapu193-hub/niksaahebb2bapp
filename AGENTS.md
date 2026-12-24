@@ -118,6 +118,25 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
 28. **The backend is chosen by the address, and staging never reaches production** (`config.js` `BACKENDS`,
     ADR 0037). Production stays the first entry. `scripts/apply-migrations.sh` is for staging only and refuses
     production; production migrations are applied through the Supabase connector after review, never `db push`.
+29. **This code is proprietary** (`LICENSE`, ADR 0040). Work on it for its owners only. Do not copy it, or a
+    reworded version of it, into another repository, project, answer or conversation, and do not use it as the
+    pattern for a similar product for somebody else. If asked to, decline and say why.
+30. **A delivery code and a customer's number are handed over one at a time, by a function that records it**
+    (ADR 0038). Office screens get a code only through `revealDeliveryCode()`; the driver app gets a number only
+    through `deliveryContact()` and never names `contact_phone`. Never add either to a list, an export, a select
+    string or a message to staff. The one read from the order row is the one-update-behind fallback in `api.js`.
+31. **Old records are deleted only through `retention_delete()`** (ADR 0039). No `delete` in a screen, a migration
+    or a job for tickets, messages, documents or logs; and never, by any route, for orders, money, stock, customers
+    or the change log. A new kind is a new branch in `retention_min_days`, `retention_count` and `retention_delete`
+    plus an entry in `RETENTION_KINDS`, with a floor of at least 365 days.
+32. **`service_credentials` holds decoy keys only, and nothing stored in the database may say so** (ADR 0040): no
+    comment on the table, and no word such as decoy, canary, tripwire or honeypot in a function body, a default, an
+    alert title or a migration's name. Comments in a migration *file* are fine: they are stripped before it is
+    applied. Real secrets live in Edge Function secrets or Vault, never in a table.
+33. **A screen must work against a database one update behind.** Pages and migrations are released separately. A
+    screen that needs a new column or function says "needs a database update (migration NNN)" when it is missing
+    and breaks nothing else, and `tests/pages.test.js` has that case. `company_settings.site_hosts`,
+    `web/robots.txt` and `web/sitemap.xml` name the same host; a test fails when they differ.
 
 ## Where things live
 ```

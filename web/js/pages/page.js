@@ -12,10 +12,19 @@ import { wireBack } from '../core/back.js';
 
 wireBack();   // Back works even when this page was opened in a new tab (back.js)
 
-/** Plain text → headings ("## ") and paragraphs (blank-line separated). Exported for the unit test. */
+/**
+ * Plain text → headings ("## ") and paragraphs (blank-line separated). Exported for the unit test.
+ * A page saved with the two characters "\n" where a line break was meant is read as if it had the line break:
+ * the first nine pages were seeded that way (fixed in the database by migration 041) and showed as one block.
+ */
 export function renderBody(text) {
-  return String(text ?? '').split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean)
+  return String(text ?? '').replace(/\\n/g, '\n').split(/\n\s*\n/).map((block) => block.trim()).filter(Boolean)
     .map((block) => (block.startsWith('## ') ? html`<h2>${block.slice(3).trim()}</h2>` : html`<p>${block}</p>`));
+}
+
+/** "© 2026 Fresh Supply. All rights reserved." The name is the company's own (Settings → Company), never invented. Pure; exported for tests. */
+export function rightsLine(name, year = new Date().getFullYear()) {
+  return `© ${year} ${String(name ?? '').trim() || 'Fresh Supply'}. All rights reserved.`;
 }
 
 /** Footer pieces shared with the home page: links to published pages and the contact block. */
@@ -41,6 +50,8 @@ export async function fillFooter() {
       ${ch.grievance_email ? html`<a href="mailto:${ch.grievance_email}">${ch.grievance_email}</a>` : ''}
       ${ch.grievance_phone ? html`<a href="${telHref(ch.grievance_phone) ?? '#'}">${ch.grievance_phone}</a>` : ''}` : ''}`);
   }
+  const rightsEl = $('#footer-rights');
+  if (rightsEl) rightsEl.textContent = rightsLine(ch?.name);
   const companyEl = $('#footer-company');
   if (companyEl && ch) mount(companyEl, html`${ch.name ?? ''}${ch.address ? html`<br>${ch.address}` : ''}${ch.fssai ? html`<br>FSSAI Lic. No. ${ch.fssai}` : ''}${ch.gstin ? html` · GSTIN ${ch.gstin}` : ''}`);
   return ch;

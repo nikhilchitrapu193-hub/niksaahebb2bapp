@@ -5,12 +5,16 @@
 // The allowed transitions are enforced by the database (set_order_status);
 // NEXT_STATUS below only decides which button to show, and the permission
 // checks only hide buttons the database would refuse anyway.
+//
+// The customer's delivery code is not on this screen until someone presses
+// "Show delivery code" in an order that is out for delivery; each look-up is
+// recorded with the person's name (reveal_delivery_code, migration 039).
 // =============================================================================
 
 import { html, mount, on, $, formatINR, formatQty, withBusy, formatDateTime, formatDate, statusBadge, openModal,
          confirmDialog, reportError, toast, STATUS_LABELS } from '../../core/ui.js';
 import { listOrders, getOrderHistory, setOrderStatus, assignDelivery, listDrivers, listCities, listSectors, setPackedQuantities,
-         placeOrderFor, listRestaurants, listProducts, deliveryCode } from '../../core/api.js';
+         placeOrderFor, listRestaurants, listProducts, revealDeliveryCode } from '../../core/api.js';
 import { receiptDialog } from './payments.js';
 import { DELIVERY_SLOTS, PAYMENT_METHODS, webRoot } from '../../core/config.js';
 import { can } from '../../core/permissions.js';
@@ -79,7 +83,7 @@ export async function renderOrders(container, me) {
               <td class="nowrap">${formatDate(o.delivery_date)}<div class="muted tiny">${DELIVERY_SLOTS[o.delivery_slot]?.label ?? ''}</div></td>
               <td class="right money">${formatINR(o.total_amount)}</td>
               <td><span class="badge ${o.payment_status === 'paid' ? 'approved' : 'pending'}">${o.payment_status === 'paid' ? 'Paid' : PAYMENT_METHODS[o.payment_method]?.label ?? 'Unpaid'}</span></td>
-              <td>${o.approval_status === 'pending' ? html`<span class="badge pending" title="The customer's approver has not signed this off yet">Awaiting approval</span> ` : ''}${statusBadge(o.status)}${o.status === 'out_for_delivery' && deliveryCode(o) ? html`<div class="muted tiny nowrap" data-list-code>Code ${deliveryCode(o)}</div>` : ''}</td></tr>`)}
+              <td>${o.approval_status === 'pending' ? html`<span class="badge pending" title="The customer's approver has not signed this off yet">Awaiting approval</span> ` : ''}${statusBadge(o.status)}</td></tr>`)}
         </tbody></table></div></div>`);
 
     container.querySelectorAll('[data-filter]').forEach((select) => {
@@ -182,7 +186,10 @@ async function showOrder(order, drivers, me, refresh) {
 
     mount(el, html`
       <div class="spread">${statusBadge(order.status)}<span class="muted small">${formatDateTime(order.created_at)}</span></div>
-      ${order.status === 'out_for_delivery' && deliveryCode(order) ? html`<div class="banner info" style="margin-top:var(--space-3)">Delivery code: <strong class="num" data-delivery-code>${deliveryCode(order)}</strong>. If the customer cannot find it in their app, read it out to them. Never give it to the driver.</div>` : ''}
+      ${order.status === 'out_for_delivery' ? html`<div class="banner info" style="margin-top:var(--space-3)" data-code-box>
+        The customer has a 4-digit delivery code in their app. If they cannot find it, you can read it out to them. Never give it to the driver.
+        <div style="margin-top:var(--space-2)"><button class="btn small" type="button" data-show-code>Show delivery code</button>
+          <span class="muted tiny">Each look-up is recorded with your name.</span></div></div>` : ''}
       ${order.approval_status === 'pending' ? html`<div class="banner warn" style="margin-top:var(--space-3)">Awaiting the customer's approval (their owner / approver signs off in their app). It can be cancelled but not confirmed until then.</div>` : ''}
       ${order.approval_status === 'rejected' ? html`<div class="banner info" style="margin-top:var(--space-3)">Rejected by the customer's approver.</div>` : ''}
       <dl class="kv" style="margin:var(--space-4) 0">
@@ -237,6 +244,16 @@ async function showOrder(order, drivers, me, refresh) {
       if (!driverSelect.value) return;
       assignDelivery(order.id, driverSelect.value).then(() => { order.assigned_to = driverSelect.value; toast('Driver assigned', 'success'); }).catch(reportError);
     };
+    // Fetched only when asked for, through the one database function that writes the look-up down.
+    on(el, 'click', '[data-show-code]', async (_e, b) => {
+      try {
+        const { code, recorded } = await withBusy(b, () => revealDeliveryCode(order));
+        if (!code) { toast('This order has no delivery code yet.', 'error'); return; }
+        mount($('[data-code-box]', el), html`Delivery code: <strong class="num" data-delivery-code>${code}</strong>.
+          Read it out to the customer only, never to the driver.
+          <span class="muted tiny">${recorded ? 'This look-up was recorded.' : 'Not recorded: the database is one update behind (migration 039).'}</span>`);
+      } catch (error) { reportError(error); }
+    });
     on(el, 'click', '[data-pay]', () => receiptDialog({ restaurantId: order.restaurant_id, restaurantName: order.restaurant_name,
       prefill: { amount: order.total_amount, orderId: order.id } }, me, () => { close(); refresh(); }));
     on(el, 'click', '[data-save-packed]', (_e, b) => {

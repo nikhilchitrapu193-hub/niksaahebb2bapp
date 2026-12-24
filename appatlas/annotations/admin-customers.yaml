@@ -15,7 +15,7 @@ admin:
   prerequisites: "Customers view to see, Customers approve to approve or use Access. The customer needs a warehouse (from their pin code or set under Terms) before approval."
   workflow:
     - "Open the Customers list; the badge counts those waiting"
-    - "Check documents (FSSAI ✓ / GST ✓)"
+    - "Check documents (FSSAI ✓ / GST ✓). A tick that has gone from a customer who stopped ordering a year or more ago means a super admin removed the old files with the delete tool; ask the customer to upload again"
     - "If they have no warehouse, open Terms and pick one"
     - "Approve"
     - "If they cannot sign in, click Access and choose Resend, Confirm email, Password link or Temporary password"

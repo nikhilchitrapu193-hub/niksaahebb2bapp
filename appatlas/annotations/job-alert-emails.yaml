@@ -4,11 +4,11 @@ feature_id: "job-alert-emails"
 name: "Alert emails and the five-minute tick"
 module: "jobs"
 status: "draft"
-drafted_by: "Claude (AI) on 2026-12-23, from migration 037, the send-notifications function and ADR 0035 — not yet checked by a person, and not yet applied to the live database"
+drafted_by: "Claude (AI) on 2026-12-23, from migration 037, the send-notifications function and ADR 0035 — not yet checked by a person"
 screens: []
 admin:
   who_uses_it: "Nobody directly: the database runs it every five minutes. Super admins receive the emails."
-  what_is_this: "Every five minutes the database works out which security alerts have not been emailed yet and queues one short email to each active super admin, then asks the message sender to send them. With \"Send automatically\" on (Settings → Notifications → Message log) the same tick also sends queued customer messages, payment reminders and standing orders."
+  what_is_this: "Every five minutes the database works out which security alerts have not been emailed yet and queues one short email to each active super admin, then asks the message sender to send them. With \"Send automatically\" on (Settings → Notifications → Message log) the same tick also sends queued customer messages, payment reminders and standing orders. Since migration 042 the same tick also writes the daily summary: one email a day to each active super admin from the chosen hour (8 in the morning by default), whose subject says \"all quiet\", how many new alerts there are, or that a background job is failing. It carries counts and alert titles only. It is off until ticked."
   why_it_exists: "An alert that waits on the dashboard is only seen when someone signs in. A failed-sign-in burst or a permission change at 3 a.m. should reach a phone."
   what_does_it_affect: "The message outbox (one row per email), the list of alerts already emailed, and the last-run status of the background jobs shown on Settings → Security & privacy. It changes no order, price, customer or permission."
   what_if_i_change_it: "Switching alert emails on or changing which alerts are emailed is done on Settings → Security & privacy and takes effect within five minutes. Switching them off asks for the authenticator code and raises an alert."
@@ -17,6 +17,7 @@ admin:
   workflow:
     - "Settings → Security & privacy → tick \"Email security alerts to super admins\" → Save"
     - "Press \"Send me a test email\" and check the inbox"
+    - "For one email every day, also when nothing happened: tick \"Also send a daily summary\", choose the hour, Save. \"Read today's summary\" shows it on the screen"
     - "To check the job exists: Supabase → Integrations → Cron → notifications-tick"
   common_errors:
     - symptom: "\"Not sent: no email service is connected yet\""
@@ -31,6 +32,10 @@ evidence:
     - "claim_alert_emails"
     - "send_test_alert_email"
     - "alert_email_status"
+    - "queue_daily_summary"
+    - "daily_summary_text"
+    - "daily_summary_preview"
+    - "send_daily_summary_now"
     - "run_scheduled_job"
     - "check_cron_secret"
     - "configure_scheduler"

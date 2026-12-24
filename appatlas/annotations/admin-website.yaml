@@ -8,13 +8,13 @@ drafted_by: "Claude (AI), once at setup on 2026-10-30, from the screen header co
 screens:
   - "admin#website"
 admin:
-  what_is_this: "The public pages (About, Terms, Privacy, Refund policy and any others), which appear in the footer, and the home page's search title and description."
+  what_is_this: "The public pages (About, Terms, Privacy, Refund policy and any others), which appear in the footer, and the home page's search title and description. Migration 041 added an \"Ownership and copying\" section to Terms as a starting text for the lawyer, and repaired the first nine pages, which had been stored with the two characters backslash-n where line breaks were meant and so showed as one block. The site's robots.txt lets search engines list these pages and turns named AI crawlers away from the whole site."
   why_it_exists: "Legal pages and a clear search listing are needed before taking orders from the public."
   what_if_i_change_it: "Published pages change on the website at once."
   what_if_wrong: "A changed slug breaks old links (\"Page not found\"). Unpublished pages are hidden."
   prerequisites: "Settings edit."
   workflow:
-    - "Edit a page (blank line = paragraph, \"## \" = heading)"
+    - "Edit a page (blank line = paragraph, \"## \" = heading). Press Enter twice between paragraphs; do not type \\n"
     - "Tick Link in the website footer if it should be there"
     - "Publish"
     - "Add the page to sitemap.xml when it is new"

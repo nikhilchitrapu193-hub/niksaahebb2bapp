@@ -1,0 +1,30 @@
+Fresh Supply — proprietary software. All rights reserved.
+
+Copyright (c) 2026 Fresh Supply and its owners.
+
+This repository and everything in it (source code, database migrations, tests,
+documentation, designs, text and data) is confidential and proprietary. It is
+NOT open source, whether or not it can be read without signing in.
+
+No licence is granted. Without the prior written permission of the owners you
+may not:
+
+  - copy, publish, distribute, sell or sublicense any part of it;
+  - use it, or anything derived from it, to build or run another product or
+    service;
+  - use it to train, fine-tune, evaluate or prompt a machine-learning or
+    artificial-intelligence system, or have such a system reproduce it;
+  - remove or alter this notice.
+
+People and tools working on this project for its owners (developers,
+contractors, coding assistants) may read and change it for that purpose only,
+and may not carry it into other work.
+
+Third-party parts keep their own licences and are not covered by the above:
+
+  - web/vendor/supabase.js              supabase-js, MIT licence (see web/vendor/README.md)
+  - the crawler names in web/robots.txt  from github.com/ai-robots-txt/ai.robots.txt, MIT licence
+  - development tools installed by npm   see each package's own licence
+
+To ask for permission, write to the owners through the contact details on the
+live site.

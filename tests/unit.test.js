@@ -553,6 +553,15 @@ test('renderBody turns "## " lines into headings and blank lines into paragraphs
   assert.match(out[2], /^<p>Para one\.\nStill one\.<\/p>$/);
 });
 
+test('renderBody reads a page saved with the two characters "\\n" as if it had real line breaks (the nine seeded pages)', () => {
+  // The seed wrote backslash-n as text, so About, Terms, Privacy and the rest each showed as one block; Terms, which
+  // starts with "## ", showed as one giant heading. Migration 041 repairs the rows; this keeps them readable before it.
+  const seeded = '## Terms of use\\n\\nBy ordering you agree to these terms.\\n\\n## Payment\\n\\nCheque or bank transfer.';
+  assert.equal(seeded.includes('\n'), false, 'the fixture really has no line break in it');
+  const out = pageMod.renderBody(seeded).map((h) => h.toString());
+  assert.deepEqual(out, ['<h2>Terms of use</h2>', '<p>By ordering you agree to these terms.</p>', '<h2>Payment</h2>', '<p>Cheque or bank transfer.</p>']);
+});
+
 
 // ---------- Ordering + (migration 021) --------------------------------------
 const bulk = await import('../web/js/core/bulk-order.js');
@@ -833,7 +842,7 @@ test('the alert-email card says the worst thing first, and says how to fix it', 
   assert.match(notReady[1].text, /2 alert emails are waiting/);
   const jobs = alertEmailNotes({ ...base, jobs: [{ job: 'tidy_files', status: 500, error: 'delivery-pod: boom' }, { job: 'alerts', status: 200, error: null }, { job: 'send', status: null }] });
   assert.equal(jobs.filter((n) => n.tone === 'warn').length, 1, 'a job that answered 200, or has not answered yet, is not a problem');
-  assert.match(jobs[0].text, /Removing old delivery photos failed on its last run: delivery-pod: boom/);
+  assert.match(jobs[0].text, /Removing old photos and documents failed on its last run: delivery-pod: boom/);
   const sent = alertEmailNotes({ ...base, last: { status: 'sent', provider: 'brevo', at: '2026-12-23T06:00:00Z' } });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].tone, 'ok');
@@ -866,4 +875,130 @@ test('a staging copy wears a strip across the top; production wears nothing', ()
 test('the files backup refuses a file name that could write outside its folder', () => {
   for (const good of ['a.jpg', 'orders/123/pod.jpg', 'r-1/fssai.pdf', 'name with spaces.png']) assert.equal(safePath(good), true, good);
   for (const bad of ['../x', 'a/../../etc/passwd', '/etc/passwd', 'a//b', '', 'a/./b', 'a\\..\\b', null]) assert.equal(safePath(bad), false, String(bad));
+});
+
+// ---------- Migrations 039-042: code look-ups and calls, the delete tool, addresses and tripwires, the daily summary ----------
+
+const toolsModule = await import('../web/js/pages/admin/security-tools.js');
+const auditModule = await import('../web/js/pages/admin/audit.js');
+const pageModule = await import('../web/js/pages/page.js');
+const robotsModule = await import('../scripts/update-ai-robots.js');
+const { RETENTION_KINDS } = await import('../web/js/core/config.js');
+
+test('the script Cloudflare adds to a free domain is blocked on purpose, so it is not reported as a fault; anything else blocked still is', () => {
+  assert.equal(errorsModule.expectedBlock('https://static.cloudflareinsights.com/beacon.min.js'), true);
+  assert.equal(errorsModule.expectedBlock('https://static.cloudflareinsights.com.evil.test/beacon.min.js'), false, 'a look-alike host is not excused');
+  assert.equal(errorsModule.expectedBlock('https://evil.test/x.js'), false);
+  assert.equal(errorsModule.expectedBlock('inline'), false);
+  assert.equal(errorsModule.expectedBlock(undefined), false);
+  const fake = createFake({ rpc: { log_client_error: () => null } });
+  useFake(fake);
+  errorsModule.resetErrorReporting();
+  const heard = {};
+  errorsModule.startErrorReporting({ addEventListener: () => {}, document: { addEventListener: (t, h) => { heard[t] = h; } } });
+  heard.securitypolicyviolation({ effectiveDirective: 'script-src-elem', blockedURI: 'https://static.cloudflareinsights.com/beacon.min.js/vcd15cbe7772f49c399c6a5babf22c1241717689176015' });
+  heard.securitypolicyviolation({ effectiveDirective: 'script-src-elem', blockedURI: 'inline' });
+  assert.deepEqual(fake.calls.filter((c) => c.name === 'log_client_error').map((c) => c.args.p_message), ['Blocked script-src-elem: inline']);
+  useFake(createFake());
+});
+
+test('every page tells the database its address once per tab, without waiting and without ever failing', async () => {
+  const fake = createFake({ rpc: { note_site_address: () => null } });
+  useFake(fake);
+  sessionStorage.removeItem('fs-address-noted');
+  apiModule.noteSiteAddress();
+  apiModule.noteSiteAddress();                                          // the next page in the same tab
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(fake.calls.filter((c) => c.name === 'note_site_address').length, 1);
+  assert.deepEqual(fake.calls.find((c) => c.name === 'note_site_address').args, undefined, 'nothing is sent: the database reads the address the browser itself reports');
+  sessionStorage.removeItem('fs-address-noted');
+  useFake(createFake());                                                // an older database without the function
+  assert.doesNotThrow(() => apiModule.noteSiteAddress());
+  await new Promise((r) => setTimeout(r, 5));
+  sessionStorage.removeItem('fs-address-noted');
+});
+
+test('when the database refuses, its own explanation reaches the person; PostgreSQL\'s wording about tables and policies does not', async () => {
+  let refusal = { code: '42501', message: 'Deleting old records needs two-step login. Set it up under Settings, sign in again and enter the 6-digit code from your authenticator app.' };
+  useFake(createFake({ rpc: { retention_delete: () => { throw { pgError: refusal }; } } }));
+  await assert.rejects(() => apiModule.retentionDelete('tickets', '2026-01-01', 3), /needs two-step login.*6-digit code/);
+  refusal = { code: '42501', message: 'permission denied for table service_credentials' };
+  await assert.rejects(() => apiModule.retentionDelete('tickets', '2026-01-01', 3), /^Error: You do not have permission to do that\.$/);
+  refusal = { code: '42501', message: 'new row violates row-level security policy for table "orders"' };
+  await assert.rejects(() => apiModule.retentionDelete('tickets', '2026-01-01', 3), /^Error: You do not have permission to do that\.$/);
+  refusal = { code: '42501', message: '' };
+  await assert.rejects(() => apiModule.retentionDelete('tickets', '2026-01-01', 3), /^Error: You do not have permission to do that\.$/);
+  useFake(createFake());
+});
+
+test('your addresses: whole links are tidied into names, nonsense is refused, and "*." covers sub-addresses only', () => {
+  assert.deepEqual(toolsModule.parseHosts(' https://WWW.Example.com/path?q=1 \n*.example.com, localhost:8080\nwww.example.com'), { hosts: ['www.example.com', '*.example.com', 'localhost'] });
+  assert.match(toolsModule.parseHosts('  \n ').error, /at least one/);
+  assert.match(toolsModule.parseHosts('exa mple .com*').error, /is not an address/);
+  assert.match(toolsModule.parseHosts('-bad.example.com').error, /is not an address/);
+  assert.match(toolsModule.parseHosts(Array.from({ length: 21 }, (_, i) => `h${i}.example.com`).join('\n')).error, /Twenty/);
+  const ours = ['www.freshsupply.dpdns.org', '*.fresh-supply.pages.dev', 'localhost'];
+  assert.equal(toolsModule.hostIsOurs('WWW.freshsupply.dpdns.org', ours), true);
+  assert.equal(toolsModule.hostIsOurs('abc123.fresh-supply.pages.dev', ours), true);
+  assert.equal(toolsModule.hostIsOurs('fresh-supply.pages.dev', ours), false, '"*.x" does not cover x itself; it is listed separately');
+  assert.equal(toolsModule.hostIsOurs('fresh-supply.pages.dev.evil.example', ours), false);
+  assert.equal(toolsModule.hostIsOurs('evilfresh-supply.pages.dev', ours), false);
+  assert.equal(toolsModule.hostIsOurs('freshsupply.dpdns.org.evil.example', ours), false);
+});
+
+test('the delete tool: the latest date allowed follows India\'s calendar, and a count is said in a sentence', () => {
+  // 23 Dec 2026, 20:00 UTC is already 24 Dec in India.
+  const now = new Date('2026-12-23T20:00:00Z');
+  // Nothing younger than a year, whatever the kind (the privacy rules' floor for records and logs; ADR 0039).
+  for (const kind of ['tickets', 'messages', 'documents', 'logs']) {
+    assert.equal(RETENTION_KINDS[kind].minDays, 365, kind);
+    assert.equal(toolsModule.latestAllowed(kind, now), '2025-12-24', kind);
+  }
+  assert.equal(toolsModule.latestAllowed('logs', new Date('2026-12-23T18:00:00Z')), '2025-12-23', 'before midnight in India it is still the 23rd');
+  assert.deepEqual(Object.keys(RETENTION_KINDS), ['tickets', 'messages', 'documents', 'logs']);
+  assert.match(toolsModule.retentionSentence('tickets', { before: '2026-09-25', records: 3, ticket_messages: 12 }), /^3 closed support tickets, with 12 messages, quiet since before 25 Sept? 2026\.$/);
+  assert.match(toolsModule.retentionSentence('tickets', { before: '2026-09-25', records: 1, ticket_messages: 1 }), /^1 closed support ticket, with 1 message,/);
+  assert.match(toolsModule.retentionSentence('tickets', { before: '2026-09-25', records: 0 }), /^Nothing to delete/);
+  assert.match(toolsModule.retentionSentence('messages', { before: '2026-09-25', records: 40 }), /^40 messages sent, failed or skipped before 25 Sept? 2026\.$/);
+  assert.match(toolsModule.retentionSentence('documents', { before: '2026-06-27', records: 2, customers: 1 }), /^2 document files of 1 customer who has not ordered since 27 Jun 2026\.$/);
+  assert.match(toolsModule.retentionSentence('documents', { before: '2026-06-27', records: 3, customers: 2 }), /of 2 customers who have not ordered/);
+  assert.match(toolsModule.retentionSentence('logs', { before: '2025-12-24', records: 120, sign_ins: 80, app_errors: 10, views_and_exports: 30 }), /^120 log lines from before 24 Dec 2025: 80 sign-ins, 10 app error reports and 30 views and exports\.$/);
+  assert.equal(toolsModule.retentionRunLine({ changes: { kind: 'tickets', before: '2026-06-27', count: 3 } }), '3 × closed support tickets, from before 27 Jun 2026');
+  assert.equal(toolsModule.retentionRunLine({ changes: {} }), '? × records, from before ?');
+});
+
+test('the record of views names a code look-up and a driver\'s call for what they are; the change log names a deletion and a tripwire', () => {
+  assert.equal(auditModule.describeAccess({ kind: 'view', subject: 'delivery-code', subject_id: 'ORD-1042' }), 'Looked up the delivery code of ORD-1042');
+  assert.equal(auditModule.describeAccess({ kind: 'view', subject: 'contact-call', subject_id: 'ORD-1042' }), 'Opened the customer\'s number to call, for ORD-1042');
+  assert.equal(auditModule.describeAccess({ kind: 'view', subject: 'contact-whatsapp', subject_id: 'ORD-1042' }), 'Opened the customer\'s number for WhatsApp, for ORD-1042');
+  assert.deepEqual(auditModule.describeChanges({ table_name: 'retention', action: 'delete', changes: { event: 'purged', kind: 'messages', before: '2026-09-25', count: 40 } }),
+    [{ key: 'deleted 40 × sent messages, from before 2026-09-25', old: null, new: null }]);
+  assert.deepEqual(auditModule.describeChanges({ table_name: 'service_credentials', action: 'delete', changes: { name: 'Backup key' } }), [{ key: 'removed: Backup key', old: null, new: null }]);
+  assert.deepEqual(auditModule.describeChanges({ table_name: 'service_credentials', action: 'insert', changes: { name: 'Backup key' } }), [{ key: 'stored: Backup key', old: null, new: null }]);
+  assert.equal(auditModule.TABLE_LABELS.retention, 'Old records deleted');
+  assert.equal(auditModule.TABLE_LABELS.service_credentials, 'Tripwires');
+});
+
+test('the footer\'s rights line uses the company\'s own name and never invents one', () => {
+  assert.equal(pageModule.rightsLine('Fresh Supply Pvt Ltd', 2027), '© 2027 Fresh Supply Pvt Ltd. All rights reserved.');
+  assert.equal(pageModule.rightsLine('  ', 2026), '© 2026 Fresh Supply. All rights reserved.');
+  assert.equal(pageModule.rightsLine(undefined, 2026), '© 2026 Fresh Supply. All rights reserved.');
+});
+
+test('the daily summary shows on the alert-email card: when it last went, or when the first one will', () => {
+  const base = { enabled: true, level: 'high', scheduler_ready: true, recipients: ['Asha'], waiting: 0, last: { status: 'sent', provider: 'brevo', at: '2026-12-24T02:30:00Z' }, jobs: [] };
+  assert.equal(alertEmailNotes({ ...base, summary_enabled: false }).length, 1);
+  assert.match(alertEmailNotes({ ...base, summary_enabled: true, summary_hour: 8, summary_last: null }).at(-1).text, /The first daily summary goes out at the next 8 am\./);
+  assert.match(alertEmailNotes({ ...base, summary_enabled: true, summary_hour: 8, summary_last: '2026-12-24T02:30:00Z' }).at(-1).text, /The last daily summary was queued /);
+});
+
+test('the AI-crawler list: names are read from the open list, two are left out on purpose, and the block cannot vanish silently', () => {
+  const upstream = 'User-agent: GPTBot\nUser-agent: Applebot\nuser-agent:  ClaudeBot \nUser-agent: facebookexternalhit\nUser-agent: GPTBot\nUser-agent: *\nDisallow: /\n';
+  assert.deepEqual(robotsModule.crawlerNames(upstream), ['GPTBot', 'Applebot', 'ClaudeBot', 'facebookexternalhit']);
+  const block = robotsModule.buildBlock(robotsModule.crawlerNames(upstream), '2026-12-24');
+  assert.equal(block, '# BEGIN AI CRAWLERS (2 names, list of 2026-12-24)\nUser-agent: GPTBot\nUser-agent: ClaudeBot\nDisallow: /\n# END AI CRAWLERS');
+  const file = '# top\n# BEGIN AI CRAWLERS (old)\nUser-agent: OldBot\nDisallow: /\n# END AI CRAWLERS\n\nUser-agent: *\nAllow: /\n';
+  assert.equal(robotsModule.replaceBlock(file, block), `# top\n${block}\n\nUser-agent: *\nAllow: /\n`);
+  assert.throws(() => robotsModule.replaceBlock('User-agent: *\nAllow: /\n', block), /lost its/);
+  assert.deepEqual([...robotsModule.KEEP_OUT], ['Applebot', 'facebookexternalhit']);
 });

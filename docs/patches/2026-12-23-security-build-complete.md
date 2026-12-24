@@ -148,8 +148,10 @@ protection and Dependabot on GitHub · delete the stray copies under `tests/` (`
 **When registered:** company details · support channels · grievance officer · lawyer reads the policy and
 terms · then switch the notice on · CA: FSSAI on invoices, and GST on the delivery fee (today it is charged
 without tax).
-**Cannot be done on the current domain:** Cloudflare's bot protection and rate-limit rules need the domain
-on Cloudflare's own DNS — the same reason email routing was not possible. A domain you own fixes both.
+**Cannot be done while the domain's DNS is at DigitalPlat:** Cloudflare's bot protection and rate-limit rules need
+the domain on Cloudflare's own DNS — the same reason email routing was not possible. *Corrected 24 Dec 2026:* this
+does not need a different domain. Moving this domain's DNS to Cloudflare, which is free, does it:
+`docs/deployment.md`, "Moving the domain's DNS to Cloudflare".
 
 ## Push
 ```

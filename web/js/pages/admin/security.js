@@ -6,8 +6,11 @@
 //   * The hours your business works, so "a sensitive change at 3 a.m." means
 //     something on the dashboard's alerts.
 //   * The privacy notice switch and the grievance contact (migration 035).
-//   * Security alerts by email to super admins, with a test button (migration 037).
+//   * Security alerts by email to super admins, with a test button (migration 037),
+//     and the daily summary that also arrives on quiet days (migration 042).
 //   * How long delivery photos are kept before they are removed (migration 038).
+//   * Copies of your app, tripwires and deleting old records: security-tools.js
+//     (migrations 040 and 041).
 //
 // Nothing on this screen is the security itself: sessions live in Supabase, the
 // alert rules live in the database (security_alerts), and ending someone else's
@@ -15,9 +18,10 @@
 // passed. This is the window onto it. Two-step login is on the Company tab.
 // =============================================================================
 
-import { html, mount, on, $, withBusy, toast, reportError, confirmDialog, formatDateTime } from '../../core/ui.js';
+import { html, mount, on, $, withBusy, toast, reportError, confirmDialog, formatDateTime, openModal } from '../../core/ui.js';
 import { getCompanySettings, saveCompanySettings, listActiveSessions, endSession, signOutOtherSessions,
-         alertEmailStatus, queueTestAlertEmail, sendNotificationsNow } from '../../core/api.js';
+         alertEmailStatus, queueTestAlertEmail, sendNotificationsNow, dailySummaryPreview, queueDailySummaryNow } from '../../core/api.js';
+import { drawSecurityTools, wireSecurityTools } from './security-tools.js';
 import { can } from '../../core/permissions.js';
 import { deviceLabel } from '../../core/account-dialog.js';
 import { settingsTabs } from './settings.js';
@@ -32,7 +36,7 @@ export function hourLabel(h) {
   return h < 12 ? `${h} am` : `${h - 12} pm`;
 }
 
-const JOB_NAMES = { send: 'Sending messages', alerts: 'Sending alert emails', tidy_files: 'Removing old delivery photos' };
+const JOB_NAMES = { send: 'Sending messages', alerts: 'Sending alert emails', tidy_files: 'Removing old photos and documents' };
 
 /**
  * What the "Security alerts by email" card says about the state of things, worst news first.
@@ -57,7 +61,21 @@ export function alertEmailNotes(mail) {
   if (Number(mail.waiting) > 0) notes.push({ tone: 'info', text: `${mail.waiting} alert email${Number(mail.waiting) === 1 ? ' is' : 's are'} waiting to be sent.` });
   if (last?.status === 'sent') notes.push({ tone: 'ok', text: `The last alert email was sent ${formatDateTime(last.at)}${last.provider ? ` through ${last.provider}` : ''}.` });
   if (!last && notes.length === 0) notes.push({ tone: 'info', text: 'No alert email has been sent yet. Use the test button to check that one reaches you.' });
+  if (mail.summary_enabled) {
+    notes.push({ tone: 'info', text: mail.summary_last
+      ? `The last daily summary was queued ${formatDateTime(mail.summary_last)}.`
+      : `The first daily summary goes out at the next ${hourLabel(Number(mail.summary_hour ?? 8))}.` });
+  }
   return notes;
+}
+
+/** What happened to an email that was just queued and pushed out, as a toast. `what` is "Test email" or "The summary". */
+function reportSend(result, what) {
+  if (result.job !== 'alerts') toast('Queued. The server function has not been updated yet, so it goes out with the next “Send now”.', 'info');
+  else if (result.sent > 0) toast(`${what} sent. Check your inbox, and the spam folder the first time.`, 'success');
+  else if (result.skipped > 0) toast('Not sent: no email service is connected yet. The note on this card says how.', 'error');
+  else if (result.failed > 0) toast('The email service refused it. The reason is shown on this card.', 'error');
+  else toast('Queued. It goes out with the next five-minute run.', 'info');
 }
 
 export async function renderSecurity(container, me) {
@@ -68,7 +86,7 @@ export async function renderSecurity(container, me) {
     const [s, sessions, mail] = await Promise.all([getCompanySettings(), listActiveSessions().catch(() => null), alertEmailStatus().catch(() => null)]);
     const disabled = readOnly ? 'disabled' : '';
     mount(container, html`
-      <div class="page-head"><div><h1>Settings</h1><p>Who is signed in, when alerts fire and who is emailed, how long delivery photos are kept, and the privacy notice.</p></div></div>
+      <div class="page-head"><div><h1>Settings</h1><p>Who is signed in, when alerts fire and who is emailed, how long delivery photos are kept, copies of your app, tripwires, deleting old records, and the privacy notice.</p></div></div>
       ${settingsTabs(me, '#security')}
 
       <section class="card card-pad stack" id="sessions">
@@ -118,10 +136,19 @@ export async function renderSecurity(container, me) {
             <option value="medium" ${mail.level === 'medium' ? 'selected' : ''}>Serious and medium alerts</option></select>
             <span class="hint">Serious: permissions, logins, two-step removed, bulk deletions or exports, repeated failed sign-ins, a missing safeguard.
               Medium adds delivery holds, deep price cuts, changes and exports outside working hours, and privacy requests.</span></label>
+          ${mail.summary_enabled === undefined ? html`<p class="small muted" style="margin:0">The daily summary needs a database update (migration 042, “daily summary and alerts”) that has not been applied yet.</p>` : html`
+          <label class="check"><input type="checkbox" name="daily_summary_enabled" ${mail.summary_enabled ? 'checked' : ''} ${disabled}>
+            Also send a daily summary
+            <span class="muted small">(one email a day to the same people, also when nothing happened: it then says “All quiet”. A day with no email at all means something is wrong.)</span></label>
+          <label class="field" style="max-width:260px"><span class="label">Send the summary from</span><select class="select" name="daily_summary_hour" ${disabled}>
+            ${HOURS.slice(0, 24).map((h) => html`<option value="${h}" ${h === Number(mail.summary_hour ?? 8) ? 'selected' : ''}>${hourLabel(h)}</option>`)}</select>
+            <span class="hint">India time. It goes with the first five-minute run at or after this hour, once a day. Counts and alert titles only.</span></label>`}
           ${alertEmailNotes(mail).map((n) => html`<p class="${n.tone === 'warn' ? 'banner warn' : 'small muted'}" style="margin:0">${n.text}</p>`)}
           <div class="row">${readOnly ? '' : html`<button class="btn primary" type="submit">Save alert emails</button>`}
-            ${isSuperAdmin ? html`<button class="btn" type="button" id="test-alert-email">Send me a test email</button>` : ''}</div>
-          <p class="small muted" style="margin:0">Switching these emails off asks for your authenticator code if you have two-step login, and is itself an alert.</p>`}
+            ${isSuperAdmin ? html`<button class="btn" type="button" id="test-alert-email">Send me a test email</button>` : ''}
+            ${isSuperAdmin && mail.summary_enabled !== undefined ? html`<button class="btn" type="button" id="read-summary">Read today's summary</button>
+              <button class="btn" type="button" id="send-summary">Send the summary to me now</button>` : ''}</div>
+          <p class="small muted" style="margin:0">Switching the alert emails or the daily summary off asks for your authenticator code if you have two-step login. Switching alert emails off is itself an alert.</p>`}
       </form>
 
       <form class="card card-pad stack" id="photo-form" style="margin-top:var(--space-6)" novalidate>
@@ -134,6 +161,10 @@ export async function renderSecurity(container, me) {
             <span class="hint">Between 30 and 1095. 180 is about six months.</span></label>
           ${readOnly ? '' : html`<div><button class="btn primary" type="submit">Save</button></div>`}`}
       </form>
+
+      <section class="card card-pad stack" id="addresses-card" style="margin-top:var(--space-6)"></section>
+      ${isSuperAdmin ? html`<section class="card card-pad stack" id="tripwires-card" style="margin-top:var(--space-6)"></section>
+      <section class="card card-pad stack" id="retention-card" style="margin-top:var(--space-6)"></section>` : ''}
 
       <form class="card card-pad stack" id="privacy-form" style="margin-top:var(--space-6)" novalidate>
         <div><h2 style="margin-bottom:var(--space-1)">Privacy notice and grievance contact</h2>
@@ -153,7 +184,10 @@ export async function renderSecurity(container, me) {
         ${readOnly ? html`<p class="muted small">You can view these settings but not change them (needs settings: edit).</p>`
                    : html`<div><button class="btn primary" type="submit">Save privacy settings</button></div>`}
       </form>`);
+    await drawSecurityTools(container, { s, readOnly });
   }
+
+  wireSecurityTools(container, () => draw());
 
   on(container, 'click', '[data-end-session]', async (_e, button) => {
     const ok = await confirmDialog(`End the session of ${button.dataset.name}? They will have to sign in again.`, { confirmText: 'End session', danger: true });
@@ -178,9 +212,30 @@ export async function renderSecurity(container, me) {
   on(container, 'submit', '#alert-email-form', async (event, form) => {
     event.preventDefault();
     const enabled = form.elements.alert_emails_enabled.checked;
+    const changes = { alert_emails_enabled: enabled, alert_email_level: form.elements.alert_email_level.value };
+    // The summary's two fields exist only once migration 042 is applied; sending them earlier would fail the whole save.
+    const summary = form.elements.daily_summary_enabled;
+    if (summary) Object.assign(changes, { daily_summary_enabled: summary.checked, daily_summary_hour: Number(form.elements.daily_summary_hour.value) });
     try {
-      await withBusy($('button[type="submit"]', form), () => saveCompanySettings({ alert_emails_enabled: enabled, alert_email_level: form.elements.alert_email_level.value }));
-      toast(enabled ? 'Alert emails are on' : 'Alert emails are off', 'success');
+      await withBusy($('button[type="submit"]', form), () => saveCompanySettings(changes));
+      toast(`Alert emails are ${enabled ? 'on' : 'off'}${summary ? `; the daily summary is ${summary.checked ? 'on' : 'off'}` : ''}`, 'success');
+      await draw();
+    } catch (error) { reportError(error); }
+  });
+  on(container, 'click', '#read-summary', async (_e, button) => {
+    try {
+      const summary = await withBusy(button, () => dailySummaryPreview());
+      openModal(html`<p><strong>${summary.subject}</strong></p>
+        <pre class="small" style="white-space:pre-wrap;font-family:inherit;margin:var(--space-3) 0 0" data-summary-body>${summary.body}</pre>`, { title: 'Today\'s summary, as it would be emailed', wide: true });
+    } catch (error) { reportError(error); }
+  });
+  on(container, 'click', '#send-summary', async (_e, button) => {
+    try {
+      const result = await withBusy(button, async () => {
+        await queueDailySummaryNow();
+        return sendNotificationsNow({ job: 'alerts' });
+      });
+      reportSend(result, 'The summary');
       await draw();
     } catch (error) { reportError(error); }
   });
@@ -190,11 +245,7 @@ export async function renderSecurity(container, me) {
         await queueTestAlertEmail();
         return sendNotificationsNow({ job: 'alerts' });
       });
-      if (result.job !== 'alerts') toast('Queued. The server function has not been updated yet, so it goes out with the next “Send now”.', 'info');
-      else if (result.sent > 0) toast('Test email sent. Check your inbox, and the spam folder the first time.', 'success');
-      else if (result.skipped > 0) toast('Not sent: no email service is connected yet. The note below says how.', 'error');
-      else if (result.failed > 0) toast('The email service refused it. The reason is shown below.', 'error');
-      else toast('Queued. It goes out with the next five-minute run.', 'info');
+      reportSend(result, 'Test email');
       await draw();
     } catch (error) { reportError(error); }
   });

@@ -282,6 +282,21 @@ export const CUSTOMER_DOCUMENTS = Object.freeze({
 });
 
 /**
+ * What the delete tool can remove (Settings → Security & privacy, migration 040). minDays is the youngest a record
+ * may be when it goes; the database enforces it (retention_min_days) and tests keep the two the same.
+ */
+export const RETENTION_KINDS = Object.freeze({
+  tickets:   { label: 'Closed support tickets', minDays: 365,
+               what: 'Tickets that are resolved or closed and have had no activity since the date, with their messages. Open tickets are never touched.' },
+  messages:  { label: 'Sent messages', minDays: 365,
+               what: 'SMS and emails that were sent, failed or skipped before the date. A message still waiting to be sent is never touched.' },
+  documents: { label: 'Documents of idle customers', minDays: 365,
+               what: 'FSSAI and GST files of customers who have not ordered since the date. The customer and their orders stay; they can upload again.' },
+  logs:      { label: 'Old log lines', minDays: 365,
+               what: 'Sign-in history, app error reports and the record of views and exports from before the date. These go by themselves at 400 days anyway.' },
+});
+
+/**
  * Customer messages (migration 018). Keys match the check constraint on
  * notification_settings.event; `placeholders` are the {names} a template may use.
  */

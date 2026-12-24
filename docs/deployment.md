@@ -57,10 +57,65 @@ Make the GitHub repository private too (Settings → General → Danger zone →
 connection keeps working.
 
 ### Domain and DNS
-The site uses `www.freshsupply.dpdns.org` by CNAME at DigitalPlat. To use the root address, Cloudflare security rules
-and Cloudflare-managed records, move the domain's DNS to Cloudflare: add the domain as a site in Cloudflare, then in
-DigitalPlat → DNS → *Use other nameservers* enter the two nameservers Cloudflare gives you (re-create the records
-there first: the `www` CNAME, the two Brevo DKIM CNAMEs, the `_dmarc` and `brevo-code` TXT records).
+The site's address is `www.freshsupply.dpdns.org`. The name is registered at DigitalPlat (free), and until it is
+moved, DigitalPlat also answers its DNS (nameservers `dns1.digitalplat.org`, `dns2.digitalplat.org`). Cloudflare
+only hosts the files. That is why the domain does not appear under *Domains* in Cloudflare, and why the settings
+Cloudflare applies **per domain** (blocking AI crawlers at the door, security rules, the address without `www`)
+have nowhere to be switched on.
+
+### Moving the domain's DNS to Cloudflare (free, about fifteen minutes of work)
+Nothing is bought and the address does not change. `dpdns.org` is on the Public Suffix List, so Cloudflare accepts
+`freshsupply.dpdns.org` as a site of its own on the Free plan. Do it while there are few users: a missed record
+makes the site or its email unreachable until it is added.
+
+**The records on 24 December 2026.** Every one of them must exist in Cloudflare before the switch.
+
+| Type | Name | Value | Cloud |
+|---|---|---|---|
+| CNAME | `www` | `fresh-supply.pages.dev` | orange (proxied) |
+| TXT | `@` | `v=spf1 include:spf.brevo.com ~all` | — |
+| TXT | `@` | `brevo-code:…` (copy it exactly from DigitalPlat) | — |
+| TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | — |
+| CNAME | anything containing `_domainkey` | as DigitalPlat shows it | grey (DNS only) |
+
+The three TXT records and the `_domainkey` ones are what let Brevo send email in the domain's name (sign-up and
+password-reset emails). There was no record for the bare address, no MX record and no DNSSEC on that date. The
+rule that matters: **every line in DigitalPlat's list is also in Cloudflare's list.**
+
+1. Cloudflare dashboard → **Add a domain** → `freshsupply.dpdns.org` → **Free** plan.
+2. Cloudflare scans for records and shows a list. Compare it with DigitalPlat's list line by line; add what is
+   missing.
+3. Cloudflare shows **two nameservers** (names ending `.ns.cloudflare.com`). In the DigitalPlat dashboard open the
+   domain, find the nameserver setting, and replace the two DigitalPlat nameservers with Cloudflare's two.
+4. Wait for Cloudflare to say **Active**: usually within the hour, sometimes a day. The site stays up meanwhile,
+   because both sets of nameservers give the same answers.
+5. Workers & Pages → `fresh-supply` → **Custom domains**: `www.freshsupply.dpdns.org` should still say Active.
+
+**The address without `www`** (optional, recommended). Send it to the `www` address instead of serving the site
+twice: add an `A` record, name `@`, value `192.0.2.1`, orange cloud (a placeholder that only gives Cloudflare
+something to answer for), then Rules → **Redirect Rules** → the *Redirect from root to www* template.
+
+**Settings once it is Active.** Cloudflare renames its menus now and then; the dashboard's search box finds each.
+
+| Setting | Set it to | Why |
+|---|---|---|
+| Security → Settings → **AI Crawler and Agent access policies** | Training: block. Agent: block. Search: allow | This is the block robots.txt can only ask for. New domains start with everything allowed |
+| **Bot Fight Mode** | off | It adds its own script to every page, which the site's security policy refuses, and it can stop the GitHub checks that visit the site (keep-alive, the weekly scan) |
+| **Web Analytics** (automatic) | off | It adds a script from `static.cloudflareinsights.com`. The security policy refuses it; the app knows to ignore that refusal, so leaving it on breaks nothing, it only measures nothing |
+| Security → Settings → **Email Address Obfuscation** | off | On by default. It rewrites any email address on a page and adds a script of Cloudflare's |
+| SSL/TLS → **Always Use HTTPS** | on | |
+
+**Check afterwards**
+* `https://www.freshsupply.dpdns.org/` opens; the bare address lands on it.
+* In a private window `https://www.freshsupply.dpdns.org/appatlas/out/knowledge-graph.json` answers `401`.
+* Sign in to the admin app. Settings → Security & privacy → *Copies of your app* lists only your own addresses.
+* Ask for a password-reset email for your own login and see that it arrives (this proves the email records).
+* GitHub → Actions: the next *keep-alive* run is green.
+
+**To undo:** put DigitalPlat's two nameservers back in the DigitalPlat dashboard.
+
+**The registration stays at DigitalPlat.** Note its expiry date there and renew before it. If the name lapses,
+the site, the email records and everything above go with it.
 
 ## 4. First admin
 Follow [runbook.md](runbook.md#bootstrap-the-first-admin).
@@ -119,9 +174,16 @@ one is connected every email is logged as *skipped*, and the Security screen say
 Supabase Auth's own emails (confirmation, reset, invite) are separate: Authentication → SMTP settings, with the same
 Resend / Brevo SMTP credentials (section 2).
 
-## 8. Search engines (optional)
-Edit `web/robots.txt` and `web/sitemap.xml`: replace `YOUR-DOMAIN` with the site's address. Set the home page title and
-description under Admin → Settings → Website. Submit the sitemap once in Google Search Console.
+## 8. Search engines and AI crawlers
+`web/robots.txt` and `web/sitemap.xml` carry the site's real address. If the address ever changes, change it in both
+and in Settings → Security & privacy → *Your addresses*; a test fails while the three disagree. Set the home page
+title and description under Admin → Settings → Website. Submit the sitemap once in Google Search Console.
+
+`robots.txt` lets ordinary search engines list the public pages, keeps every crawler out of the three apps and the
+Knowledge Base, and turns named AI crawlers away from the whole site. The names live between two marker lines and
+come from the open `ai-robots-txt` list: `npm run robots:update` refreshes them and prints what came and went
+(`-- --check` only reports). Run it every month or two, then push. Two names on that list are deliberately not
+blocked; the reasons are in `scripts/update-ai-robots.js`. A crawler may ignore robots.txt; the Cloudflare setting above is the lock.
 
 ## Before real customers
 * Replace the sample prices (Admin → Products) with your real ones.
@@ -130,3 +192,7 @@ description under Admin → Settings → Website. Submit the sitemap once in Goo
 * A scheduler calling `send-notifications` every 5 minutes (section 7) and at least the SMS provider set, so customers hear about their orders.
 * Review Supabase **Advisors**; the `SECURITY DEFINER` warnings are intentional ([ADR 0002](adr/0002-no-custom-api-server.md)).
 * Do a full manual pass in a real browser (register → approve → order → assign → dispatch → deliver).
+* Settings → Security & privacy: two-step login on for every super admin; alert emails and the daily summary ticked
+  once an email service is connected; at least one tripwire stored; *Your addresses* holds only addresses you use
+  (remove `localhost` if nobody tests on their own computer).
+* The GitHub repository is private (`docs/runbook.md`, "Backups": nothing is backed up while it is public).

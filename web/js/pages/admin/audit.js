@@ -15,6 +15,7 @@ import { html, mount, on, $, formatDateTime, reportError, withBusy } from '../..
 import { listAuditLog, listUsers, listSecurityAlerts, dismissAlert, listSignIns, listClientErrors, listAccessLog } from '../../core/api.js';
 import { can } from '../../core/permissions.js';
 import { downloadCsv } from '../../core/csv.js';
+import { RETENTION_KINDS } from '../../core/config.js';
 import { alertsList } from './dashboard.js';
 
 /** Every table (and event stream) that writes to the log, in words. Unlisted names show as they are. */
@@ -35,6 +36,7 @@ export const TABLE_LABELS = {
   content_pages: 'Website pages', help_articles: 'Help articles', notification_settings: 'Notification settings',
   'auth.users': 'Logins (password / email set)', two_step: 'Two-step login', sessions: 'Sessions ended',
   alerts: 'Alerts dismissed', privacy: 'Privacy requests',
+  retention: 'Old records deleted', service_credentials: 'Tripwires',
 };
 
 const TABS = [['changes', 'Changes'], ['access', 'Views & exports'], ['alerts', 'Alerts'], ['signins', 'Sign-ins'], ['errors', 'App errors']];
@@ -51,9 +53,15 @@ const FILE_LABELS = {
   'file:customer-documents': 'a customer document', 'file:purchase-bills': 'a purchase bill',
 };
 
+/** Look-ups the database records itself, at the moment it hands something over (migration 039). */
+const LOOKUP_LABELS = {
+  'delivery-code': 'Looked up the delivery code of', 'contact-call': 'Opened the customer\'s number to call, for', 'contact-whatsapp': 'Opened the customer\'s number for WhatsApp, for',
+};
+
 /** One line of the views-and-exports record, in words. Pure; exported for tests. */
 export function describeAccess(x) {
   const rows = x.row_count == null ? '' : ` (${x.row_count} row${x.row_count === 1 ? '' : 's'})`;
+  if (LOOKUP_LABELS[x.subject]) return `${LOOKUP_LABELS[x.subject]} ${x.subject_id ?? 'an order'}`;
   if (x.kind === 'export') return `Exported ${x.subject}${rows}`;
   if (x.kind === 'print') return `Printed ${SCREEN_LABELS[x.subject] ?? x.subject}${x.subject_id ? ` ${x.subject_id}` : ''}`;
   if (FILE_LABELS[x.subject]) return `Opened ${FILE_LABELS[x.subject]}`;
@@ -63,6 +71,14 @@ export function describeAccess(x) {
 
 /** "price: 32 → 33" lines for an update; a short "created"/"deleted" otherwise. */
 export function describeChanges(entry) {
+  // Two event streams carry their own short story (migrations 040 and 041).
+  if (entry.table_name === 'retention' && entry.changes?.event === 'purged') {
+    const c = entry.changes;
+    return [{ key: `deleted ${c.count} × ${RETENTION_KINDS[c.kind]?.label.toLowerCase() ?? c.kind}, from before ${c.before}`, old: null, new: null }];
+  }
+  if (entry.table_name === 'service_credentials') {
+    return [{ key: `${entry.action === 'insert' ? 'stored' : 'removed'}: ${entry.changes?.name ?? 'a tripwire'}`, old: null, new: null }];
+  }
   if (entry.action !== 'update') return [{ key: entry.action === 'insert' ? 'created' : 'deleted', old: null, new: null }];
   return Object.entries(entry.changes).map(([key, v]) => ({ key, old: show(v.old), new: show(v.new) }));
 }
@@ -160,7 +176,9 @@ export async function renderAudit(container, me) {
         </tbody></table></div></div>
       <p class="small muted" style="margin-top:var(--space-3)">Recorded by the admin app itself as people use it: the same screen or record opened again within ten minutes
         counts once. Someone who reads the database with their own tools instead of these screens still sees only what their role allows, but leaves no line here.
-        A burst of exports, an export outside working hours, or many records opened in an hour shows under Alerts.</p>`);
+        Two things are different, because the database itself hands them over and writes the line as it does: a delivery code looked up by staff, and a customer's number
+        opened by a driver. Those are recorded every time, whatever tool is used.
+        A burst of exports, an export outside working hours, many records opened in an hour, several delivery codes looked up or many numbers opened by one driver shows under Alerts.</p>`);
   }
 
   async function drawAlerts() {

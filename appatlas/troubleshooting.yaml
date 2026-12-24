@@ -465,8 +465,8 @@ entries:
       - "delivery code"
       - "otp"
       - "code for the driver"
-    cause: "Every order gets a code when it goes out for delivery; it is shown to the customer in their app and to order staff, never to the driver. The SMS copy needs an SMS provider."
-    fix: "Customer app: My orders, the order card or detail. If the customer cannot find it, a super admin or order staff reads it from Orders in the admin app."
+    cause: "Every order gets a code when it goes out for delivery; it is shown to the customer in their app, never to the driver. Office staff can look it up, and each look-up is recorded (migration 039). The SMS copy needs an SMS provider."
+    fix: "Customer app: My orders, the order card or detail. If the customer cannot find it, order staff open the order in the admin app, press Show delivery code and read it out to the customer, never to the driver."
     features:
       - "restaurant-orders"
       - "delivery-app"
@@ -690,3 +690,67 @@ entries:
     features:
       - "infra-supabase-postgres"
     source: "docs/staging.md#setting-it-up-once-a-project-exists"
+  - id: "code-not-recorded"
+    symptom: "Under a delivery code it says \"Not recorded: the database is one update behind\""
+    match:
+      - "Not recorded"
+      - "one update behind"
+    cause: "The pages were released before migration 039 was applied to the database, so there is no look-up function to record with yet."
+    fix: "The code shown is right. Apply migration 039; from then on each look-up is recorded."
+    features:
+      - "admin-orders"
+    source: "docs/runbook.md#when-a-customer-cannot-find-their-delivery-code-orders"
+  - id: "driver-no-call-button"
+    symptom: "The driver sees no Call or WhatsApp button, or is told too many numbers were opened"
+    match:
+      - "Call button"
+      - "WhatsApp button"
+      - "Too many numbers opened"
+    cause: "The buttons appear only while the order is out for delivery, and a driver can open 60 customer numbers an hour."
+    fix: "Start the delivery first. If the limit was reached, the office reads the number from the order."
+    features:
+      - "delivery-app"
+    source: "docs/runbook.md#the-drivers-app-delivery"
+  - id: "delete-tool-refuses"
+    symptom: "Delete old records refuses: it asks for two-step login, an earlier date, or a new count"
+    match:
+      - "Deleting old records needs two-step login"
+      - "kept for at least"
+      - "The number has changed since you counted"
+    cause: "The tool works only in a session that entered the authenticator code, takes nothing younger than a year, and deletes only the number it just counted."
+    fix: "Sign in with the authenticator code; pick the date the screen offers or an earlier one; press Count again before Delete."
+    features:
+      - "admin-security"
+    source: "docs/runbook.md#deleting-old-records-settings--security--privacy--delete-old-records"
+  - id: "foreign-address"
+    symptom: "An alert says the app was opened from an address that is not yours"
+    match:
+      - "address that is not yours"
+      - "Not on your list"
+    cause: "A browser loaded the app's pages from a web address that is not in Settings → Security & privacy → Your addresses, and those pages talked to your database. Either it is a new address of yours, or somebody is serving a copy of your site."
+    fix: "Yours: add it to Your addresses. Not yours: do not sign in there, tell customers the real address, report the page to its host, and change the password of anyone who signed in on it."
+    features:
+      - "admin-security"
+      - "admin-audit"
+    source: "docs/runbook.md#copies-of-your-app-settings--security--privacy"
+  - id: "page-one-block"
+    symptom: "A website page (About, Terms, Privacy) shows as one solid block with \\n printed in it"
+    match:
+      - "one block"
+      - "backslash n"
+    cause: "The page was saved with the two characters backslash and n where line breaks were meant. The first nine pages were seeded that way."
+    fix: "The site now reads such a page correctly, and migration 041 repairs the stored text. When typing a page under Settings → Website, press Enter twice between paragraphs."
+    features:
+      - "page-page"
+      - "admin-website"
+    source: "docs/runbook.md#website-pages-and-search-listing-settings--website"
+  - id: "needs-database-update"
+    symptom: "A card on Settings → Security & privacy says it needs a database update that has not been applied yet"
+    match:
+      - "needs a database update"
+      - "has not been applied yet"
+    cause: "The pages are newer than the database: migration 040, 041 or 042 is not applied."
+    fix: "Apply the migrations named on the card. Nothing else is affected meanwhile."
+    features:
+      - "admin-security"
+    source: "docs/runbook.md#troubleshooting"

@@ -314,3 +314,120 @@ test('the workflows that read config.js take the first address, and none of them
   assert.match(runner, /web\/js\/core\/config\.js/, 'the runner must read the production reference from config.js, not carry its own copy');
   assert.equal((runner.match(/REFUSED:/g) ?? []).length >= 4, true, 'the refusals to touch production must stay');
 });
+
+// ---------- 24 Dec 2026: who may read the site by machine, who owns it, and the delete tool's numbers ----------
+
+test('robots.txt turns AI crawlers away by name, keeps ordinary search, and points at a sitemap on the real address', () => {
+  const robots = readFileSync(join(WEB, 'robots.txt'), 'utf8');
+  const start = robots.indexOf('# BEGIN AI CRAWLERS');
+  const end = robots.indexOf('# END AI CRAWLERS');
+  assert.ok(start >= 0 && end > start, 'the marked block that "npm run robots:update" rewrites is missing');
+  const block = robots.slice(start, end);
+  const names = [...block.matchAll(/^User-agent: (.+)$/gm)].map((m) => m[1]);
+  assert.ok(names.length >= 100, `only ${names.length} AI crawlers are named; the open list has over 150`);
+  for (const name of ['GPTBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'Claude-Code', 'CCBot', 'Google-Extended', 'PerplexityBot', 'Bytespider', 'meta-externalagent', 'Applebot-Extended']) {
+    assert.ok(names.includes(name), `${name} is not turned away`);
+  }
+  assert.match(block, /\nDisallow: \/\n$/, 'the block must end by refusing the whole site');
+  for (const name of ['Googlebot', 'bingbot', 'Applebot', 'facebookexternalhit', '*']) {
+    assert.ok(!names.includes(name), `${name} must not be in the AI block: it is ordinary search or a link preview`);
+  }
+  const rest = robots.slice(end);
+  assert.match(rest, /User-agent: \*\nContent-Signal: search=yes, ai-input=no, ai-train=no\nAllow: \/\n/);
+  for (const path of ['/admin/', '/restaurant/', '/delivery/', '/appatlas/', '/invoice.html', '/statement.html', '/po.html', '/reset.html']) {
+    assert.ok(rest.includes(`Disallow: ${path}\n`), `${path} must stay out of search results`);
+  }
+  const sitemapUrl = rest.match(/^Sitemap: (https:\/\/[^\s]+)$/m)?.[1];
+  assert.ok(sitemapUrl, 'robots.txt needs a Sitemap line');
+  const host = new URL(sitemapUrl).host;
+  const sitemap = readFileSync(join(WEB, 'sitemap.xml'), 'utf8');
+  const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(locs.length >= 5);
+  for (const loc of locs) {
+    assert.equal(new URL(loc).host, host, `${loc} is not on the address robots.txt names`);
+    assert.ok(!/\/(admin|restaurant|delivery)\//.test(new URL(loc).pathname), `${loc} is listed in the sitemap but robots.txt keeps it out`);
+  }
+  // The same address is the first one the database treats as ours (migration 041), so a move of the site is one change in each.
+  const migration = readFileSync(join(ROOT, 'supabase/migrations/20261224000003_site_addresses_and_stored_keys.sql'), 'utf8');
+  assert.ok(migration.includes(`default array['${host}',`), `site_hosts in migration 041 does not start with ${host}`);
+});
+
+test('no placeholder address is left anywhere in the site', () => {
+  for (const file of [...files, join(WEB, 'robots.txt'), join(WEB, 'sitemap.xml')]) {
+    assert.ok(!/YOUR-DOMAIN|example\.com\/sitemap/i.test(readFileSync(file, 'utf8')), `${file} still has a placeholder address`);
+  }
+});
+
+test('nothing in the shipped site trips the launch checklist\'s placeholder scan (npm run check:launch)', () => {
+  // The launch checklist is run by hand, so a hint that used "example.com" as its example went out unnoticed and
+  // the checklist then reported "placeholder details still in the website". This runs the same scan in every build.
+  const script = readFileSync(join(ROOT, 'scripts/check-launch.js'), 'utf8');
+  const listed = script.match(/const PLACEHOLDERS = (\[[^\n]*\]);/);
+  assert.ok(listed, 'scripts/check-launch.js still declares PLACEHOLDERS on one line');
+  const patterns = [...listed[1].matchAll(/\/((?:[^\/\\]|\\.)+)\/([a-z]*)/g)].map((m) => new RegExp(m[1], m[2]));
+  assert.ok(patterns.length >= 5, 'every pattern of the checklist was read');
+  const shipped = walk(WEB).filter((file) => /\.(js|html|css)$/.test(file) && !file.includes(`${sep}vendor${sep}`));
+  assert.ok(shipped.length > 50, 'the scan reads the whole site');
+  for (const file of shipped) {
+    const text = readFileSync(file, 'utf8').replace(/placeholder=(["'])(?:(?!\1).)*\1/g, '');   // a hint inside an input is meant to be there
+    for (const pattern of patterns) assert.ok(!pattern.test(text), `${file.replace(ROOT + sep, '')} contains ${pattern}: the launch checklist would call it a placeholder`);
+  }
+});
+
+test('the repository says who owns it: a licence file that grants nothing, and package.json that agrees', () => {
+  const licence = readFileSync(join(ROOT, 'LICENSE'), 'utf8');
+  assert.match(licence, /All rights reserved/);
+  assert.match(licence, /No licence is granted/);
+  assert.match(licence, /artificial-intelligence system/);
+  assert.match(licence, /supabase-js, MIT/, 'third-party parts keep their own licences and must be named');
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.private, true, 'private: true stops an accidental npm publish');
+  assert.equal(pkg.license, 'UNLICENSED');
+  for (const page of ['index.html', 'page.html']) {
+    assert.match(readFileSync(join(WEB, page), 'utf8'), /id="footer-rights">© Fresh Supply\. All rights reserved\.</, `${page} needs the rights line in its footer`);
+  }
+});
+
+test('the delete tool shows the same keep-periods the database enforces', async () => {
+  const { RETENTION_KINDS } = await import('../web/js/core/config.js');
+  const sql = readFileSync(join(ROOT, 'supabase/migrations/20261224000002_retention_tool.sql'), 'utf8');
+  const rule = sql.match(/select case p_kind ([^;]+) end;/)?.[1] ?? '';
+  const inDatabase = Object.fromEntries([...rule.matchAll(/when '(\w+)' then (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+  assert.deepEqual(Object.fromEntries(Object.entries(RETENTION_KINDS).map(([kind, k]) => [kind, k.minDays])), inDatabase);
+  assert.ok(!('orders' in inDatabase) && !('audit_log' in inDatabase) && !('payments' in inDatabase));
+});
+
+test('the driver app never puts the customer\'s number on the page, and the admin app never embeds a delivery code in a list', () => {
+  const driver = readFileSync(join(WEB, 'js/pages/delivery/main.js'), 'utf8');
+  assert.ok(!/contact_phone/.test(driver), 'the driver app must ask delivery_contact() for the number at the tap, not read it from the order row');
+  assert.match(driver, /deliveryContact\(/);
+  const orders = readFileSync(join(WEB, 'js/pages/admin/orders.js'), 'utf8');
+  assert.ok(!/deliveryCode\(/.test(orders), 'office staff look a code up with revealDeliveryCode(), which records it');
+  assert.match(orders, /revealDeliveryCode\(order\)/);
+});
+
+test('the only place that reads a number or a code off the order row is the one-update-behind fallback in api.js', () => {
+  // Until migration 039 is on the database there is no look-up function, and the rows still carry what they always
+  // did. api.js falls back to the row in exactly that case (the answer is "no such function") and in no other.
+  const api = readFileSync(join(WEB, 'js/core/api.js'), 'utf8');
+  const reveal = api.match(/export async function revealDeliveryCode[\s\S]*?\n}\n/)?.[0] ?? '';
+  const contact = api.match(/export async function deliveryContact[\s\S]*?\n}\n/)?.[0] ?? '';
+  assert.match(reveal, /if \(error && missingFunction\(error\)\) return \{ code: deliveryCode\(order\), recorded: false \}/);
+  assert.match(contact, /if \(error && missingFunction\(error\)\) return \{ phone: order\.contact_phone \?\? null/);
+  assert.equal(api.match(/contact_phone/g).length, 1, 'the data layer names contact_phone in one place only: that fallback');
+  assert.ok(!/contact_phone/.test(api.match(/const TRIP_SELECT[\s\S]*?;/)[0]), 'the trip list (which the driver app loads) asks for no customer numbers');
+});
+
+test('nothing stored inside the database says what the tripwire table is for', () => {
+  // The explanation belongs in the migrations' comments (stripped before they are applied), the ADR and the runbook.
+  // A function body, a table comment or a default is stored in the database and would be in a stolen copy of it.
+  // (The SQL suite checks the built database the same way, T88b.)
+  for (const name of readdirSync(join(ROOT, 'supabase/migrations')).filter((f) => f.startsWith('20261224'))) {
+    const sql = readFileSync(join(ROOT, 'supabase/migrations', name), 'utf8');
+    for (const [, body] of sql.matchAll(/\bas \$\$([\s\S]*?)\n\$\$;/g)) {
+      const hit = body.match(/decoy|canary|tripwire|honeypot/i);
+      assert.ok(!hit, `${name}: a function body says "${hit?.[0]}"`);
+    }
+    assert.ok(!/comment on (table|column) public\.service_credentials/i.test(sql), `${name}: a comment on service_credentials is stored with it`);
+  }
+});

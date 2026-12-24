@@ -77,15 +77,19 @@ gate, not a search for the address.
 
 ## Since migration 037: alert emails, and a scheduler inside the database
 * **Security alert emails** to super admins are one more event in this outbox (`security_alert`, email only, no
-  template: the text is built by `queue_alert_emails()`). They show in the Message log as "Security alert (to a
-  super admin)". Switch: Settings → Security & privacy. `docs/adr/0035`.
+  template: the text is built by `queue_alert_emails()`). They show in the Message log as "Security alert or daily
+  summary (to a super admin)". Switch: Settings → Security & privacy. `docs/adr/0035`.
+* **The daily summary** (migration 042, `docs/adr/0041`) is the same event on the same road: `notifications_tick()`
+  calls `queue_daily_summary()`, which writes one email per active super admin once a day from the chosen hour.
+  Counts and alert titles only. Off by default (`company_settings.daily_summary_enabled`, `daily_summary_hour`).
 * **The scheduler is the database itself.** `pg_cron` runs `notifications_tick()` every five minutes; it calls this
   function with `pg_net` and a secret the database made and keeps in Vault (`configure_scheduler()` once per
   environment). No cron-job.org, no workflow, no `CRON_SECRET` to type. An outside scheduler with `CRON_SECRET`
   still works.
 * **One worker, three jobs** (`job` in the body): `send` — everything, as before; `alerts` — alert emails only, so
   they can be on while customer messages still wait for "Send now"; `tidy_files` — removes delivery photos past
-  their keep-period (migration 038), scheduler only.
+  their keep-period (migration 038) and the customer documents the delete tool queued (migration 040), scheduler
+  only. The worker itself did not change for 040: the database hands it one more bucket name.
 * **Send automatically** (Message log): `company_settings.auto_send_messages`. Off by default.
 
 ## What this batch does not do (on purpose)

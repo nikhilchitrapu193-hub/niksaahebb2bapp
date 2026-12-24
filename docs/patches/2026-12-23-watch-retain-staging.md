@@ -2,16 +2,25 @@
 
 Five things asked for after the security build. Decision records: ADR 0034–0037.
 
-## Where things stand
+## Where things stand (updated 23 Dec, 16:50 India time)
 | | State |
 |---|---|
-| Migrations 033–035 (the earlier security build) | **Live** since 23 Dec, 11:56 India time. Checked afterwards |
-| Migrations 036–038 (this patch) | **Built and tested, NOT live.** The approval prompt got no answer |
-| `send-notifications` function, version 2 | **Not deployed** (it goes with 036–038) |
-| Front end in this zip | Safe to push now: every new screen says "not available yet" on a database without 036–038 |
+| Migrations 033–035 (the earlier security build) | **Live** since 23 Dec, 11:56 |
+| Migrations 036–038 (this patch) | **Live** since 23 Dec, 16:44. One approved run; checked afterwards |
+| `send-notifications` function, version 2 | **Deployed** 23 Dec, 16:46 |
+| The database scheduler | **Running.** Its first call to the worker was answered 200 |
+| The front end | **Pushed** by you at 16:09 (`b4175de` on `preview`, merged to `main`) |
+| Email service | **Not connected** — alert emails would be logged as skipped. They are switched off until you tick the box |
 
-The zip `fresh-supply-security-build-2.zip` holds every file changed since the last push (commit `c9ce5ea`,
-18 December): the earlier security build and this patch together, 125 files. It replaces the earlier zip.
+After the apply, a second small zip (`fresh-supply-live-snapshot.zip`) refreshes the files that record the live
+state: `appatlas/live-state.json`, the Knowledge Base copy, `tests/fixtures/live-schema.json` (comment only),
+`CLAUDE.md`, two Knowledge Base entries and this guide. **Push it and `npm run check:security` goes green** (it
+is red on GitHub until then, on purpose, because the pushed snapshot still says 036–038 are not live).
+
+How the apply was checked on the live database: 38 rows in the migration log; 70 tables, 208 functions, 97
+triggers; every function, policy, trigger and row-security flag has the same fingerprint as a database built
+from this repository; `security_guard()` reports nothing missing; a visitor can call exactly the seven public
+functions; four timed jobs exist; pg_net is on and the scheduler's three settings are in Vault.
 
 ## What was built
 1. **A record of who viewed or exported data** (036, ADR 0034). Audit log → *Views & exports*: every admin screen
@@ -54,20 +63,20 @@ The zip `fresh-supply-security-build-2.zip` holds every file changed since the l
 | The zip unpacked over the last pushed commit | `npm test` 272 pass, `atlas:check` OK |
 
 ## Not verified, said plainly
-* **No email has actually been sent.** The path is tested up to the email service's door (a stand-in service in the
-  tests). The first real proof is the test button after a service is connected.
-* **The database scheduler has not run on the real project** (pg_net and Vault have stand-ins in the test database).
-  After 036–038 are applied I check it live: one call to the worker and its answer.
+* **No email has actually been sent.** The worker answered the scheduler with `email_provider: none`. The first
+  real proof is the test button after a service is connected.
+* **The scheduler's call is proven; a full alert email run is not** (alert emails are off, so nothing was queued).
 * **The staging runner has never met a real Supabase project.** Expect small first-run fixes.
 * **The files backup and photo removal have had no real files**: the live buckets are empty today.
 * **The views record cannot see someone reading the database with their own tools** instead of the app's screens
   (ADR 0034). That is a limit of the approach on this stack, not a gap in the build.
+* **The GitHub Actions results for the push could not be read from here** (the repository is not attached to this
+  session with API access). Look at the Actions tab.
 
-## To apply (in this order)
-1. Say **"apply the database updates now"** and approve the one prompt that appears. I then deploy the function,
-   check the scheduler's first call live, and refresh the snapshot.
-2. Push this zip (commands in the chat). Sign in, open Audit log → Views & exports, then Settings → Security & privacy.
+## What is left to do
+1. Push `fresh-supply-live-snapshot.zip` (commands in the chat).
+2. Sign in, open Audit log → Views & exports, then Settings → Security & privacy.
 3. Connect an email service (`docs/deployment.md` §7, about ten minutes), press **Send me a test email**, then tick
    **Email security alerts to super admins**.
-4. When the repository is private: add `SUPABASE_SERVICE_KEY` and run *Weekly files backup* once (`docs/runbook.md`).
+4. Make the repository private; then add `SUPABASE_SERVICE_KEY` and run *Weekly files backup* once (`docs/runbook.md`).
 5. Staging: choose where its database lives (`docs/staging.md`).

@@ -51,7 +51,7 @@ web/
 supabase/
   migrations/                   the database, in order (schema → security → functions → inventory → foundation → pricing → catalogue → procurement → fulfilment → orders +)
   seed.sql                      sample categories and products
-  tests/security_test.sql       role/permission regression test (248 checks)
+  tests/security_test.sql       role/permission regression test (412 checks)
   tests/local_postgres_stub.sql run the same test on a plain local Postgres
 scripts/dev-server.js           zero-dependency local server
 tests/                          Node tests (unit + page smoke tests + static checks)
@@ -81,3 +81,10 @@ notifications & support (SMS / email outbox, tickets, help centre, map pin); rep
 website pages + SEO). Phase 2 has begun: P2-1 customer organisation (outlets, members, approval before dispatch, sector pages) is in. Next: P2-2 Ordering+ — see
 [docs/build-roadmap.md](docs/build-roadmap.md) and [docs/phase2-plan.md](docs/phase2-plan.md). AI stays out of the product by design
 ([docs/contributing.md](docs/contributing.md#adding-ai-later)).
+
+## Ownership
+
+Proprietary software, all rights reserved: see [LICENSE](LICENSE). It is not open source, including while this
+repository can be read without signing in. It may not be copied, reused in another product, or used to train or
+prompt an AI system to reproduce it. What is done to notice and discourage copies, and what cannot be prevented,
+is in [ADR 0040](docs/adr/0040-copies-of-the-app.md).

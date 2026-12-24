@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 395
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the record of views and exports (036) + 7 for alert emails and the scheduler (037) + 3 for photo retention (038) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 412
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the record of views and exports (036) + 7 for alert emails and the scheduler (037) + 3 for photo retention (038) + 4 for delivery-code look-ups and driver calls (039, T85) + 4 for the delete tool (040, T86) + 3 for the app's own addresses (041, T87) + 2 for stored keys (041, T88) + 4 for the daily summary, the new alerts and the page repair (042 and 041, T89) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -48,6 +48,8 @@ declare
   v_coupon uuid; v_so uuid; v_quote jsonb; v_ok jsonb; v_ol jsonb;
   -- Migrations 033-035 (monitoring, order safeguards, privacy tools)
   v_x1 int; v_x2 int; v_x3 int; v_x4 uuid; v_ids uuid[]; v_body text; v_txt2 text; v_b1 boolean; v_req bigint;
+  -- Migrations 039-042 (code look-ups and calls, the delete tool, addresses and tripwires, the daily summary)
+  v_y1 uuid; v_y2 uuid; v_y3 bigint; v_y4 text; v_y5 uuid;
   v_ts timestamptz; v_key text; v_sess uuid := gen_random_uuid(); v_sess2 uuid := gen_random_uuid(); v_sess3 uuid := gen_random_uuid(); v_hr int; v_om jsonb; v_on jsonb;
 begin
   select id into v_city from public.cities where name = 'Visakhapatnam';
@@ -1191,7 +1193,7 @@ begin
   v_trip := public.create_trip(v_drv2, v_veh, v_ddate, 'morning', array[(v_oc ->> 'id')::uuid], 'morning run');
   v_json := public.dispatch_trip((v_trip ->> 'id')::uuid);
   select status into v_txt from public.orders where id = (v_oc ->> 'id')::uuid;
-  select code into v_otp from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid;
+  v_otp := public.reveal_delivery_code((v_oc ->> 'id')::uuid);          -- staff look a code up through the recorded door (039), not the table
   v_res := v_res || jsonb_build_array(case when (v_json ->> 'dispatched')::int = 1 and v_txt = 'out_for_delivery' and v_otp is not null
     then 'PASS T51a ' || (v_trip ->> 'trip_number') || ' dispatched: order out for delivery with a POD OTP' else 'FAIL T51a ' || v_txt || '/' || coalesce(v_otp, 'no otp') end);
   reset role;
@@ -1222,9 +1224,9 @@ begin
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub', v_rc, 'role', 'authenticated')::text, true);
   set local role authenticated;
-  v_res := v_res || jsonb_build_array(case when v_n = 1 and (select count(*) from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid and code = v_otp) = 1
+  v_res := v_res || jsonb_build_array(case when v_n = 0 and (select count(*) from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid and code = v_otp) = 1
       and (select count(*) from public.order_delivery_codes) = 1
-    then 'PASS T71b order staff and the customer''s own account read the code; a customer sees only their own' else 'FAIL T71b' end);
+    then 'PASS T71b the customer''s own account reads its code and only its own; order staff can no longer read the table of codes directly (039)' else 'FAIL T71b staff read ' || v_n || ' code(s) straight from the table' end);
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
   set local role authenticated;
@@ -3035,6 +3037,7 @@ begin
   -- ── T82 · who looked at, exported or printed (036) ────────────────────────
   perform set_config('request.jwt.claims', '', true);
   delete from public.rate_limit_hits where bucket = 'access_log';
+  delete from public.access_log;                                         -- the line T51a's code look-up left; look-ups are checked in T85
   perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated')::text, true);
   set local role authenticated;
   perform public.log_access('view', 'customers');
@@ -3308,6 +3311,441 @@ begin
       and exists (select 1 from public.trips where id = v_x4 and pre_departure_photo_path is null and pre_departure_photo_removed_at is not null)
     then 'PASS T84c the nightly check wakes the tidy job only when a photo is due, and not again once it is gone'
     else 'FAIL T84c files_tick made ' || v_n || ' call(s) for ' || coalesce(v_txt, '-') end);
+
+  -- ── T85 · delivery-code look-ups and driver calls leave a line (039) ───────
+  perform set_config('request.jwt.claims', '', true);
+  delete from public.access_log;
+  delete from public.rate_limit_hits where bucket = 'delivery_contact';
+  set local session_replication_role = replica;      -- arrange three orders of one driver directly; the rules are what is under test
+  update public.orders set status = 'out_for_delivery', assigned_to = v_del, contact_phone = '9000000009', delivered_at = null where id = v_ids[3];
+  update public.orders set status = 'delivered', assigned_to = v_del, delivered_at = now() - interval '2 hours' where id = v_ids[1];
+  update public.orders set status = 'delivered', assigned_to = v_del, delivered_at = now() - interval '2 days'  where id = v_ids[2];
+  insert into public.order_delivery_codes (order_id, code) values (v_ids[3], '4321')
+  on conflict (order_id) do update set code = excluded.code;
+  set local session_replication_role = origin;
+  select r.owner_id, o.order_number into v_y1, v_y4 from public.orders o join public.restaurants r on r.id = o.restaurant_id where o.id = v_ids[3];
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select count(*) into v_n from public.order_delivery_codes where order_id = v_ids[3];        -- straight from the table: nothing now
+  v_txt := public.reveal_delivery_code(v_ids[3]);
+  v_txt := v_txt || '/' || public.reveal_delivery_code(v_ids[3]);                             -- looked up twice: two lines, not one
+  begin perform public.reveal_delivery_code(v_ids[1]); v_txt := v_txt || '/after delivery';   -- delivered: there is no code to read out
+  exception when others then v_txt := v_txt || '/refused after delivery'; end;
+  reset role;
+  v_txt2 := '';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.reveal_delivery_code(v_ids[3]); v_txt2 := v_txt2 || 'other-city ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.reveal_delivery_code(v_ids[3]); v_txt2 := v_txt2 || 'driver ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_y1, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.reveal_delivery_code(v_ids[3]); v_txt2 := v_txt2 || 'customer ';
+  exception when insufficient_privilege then null; end;
+  select count(*) into v_hr from public.order_delivery_codes where order_id = v_ids[3] and code = '4321';   -- the customer still reads their own
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_n = 0 and v_txt = '4321/4321/refused after delivery' and v_txt2 = '' and v_hr = 1
+      and (select count(*) from public.access_log where kind = 'view' and subject = 'delivery-code' and subject_id = v_y4 and user_id = v_admin and user_name is not null) = 2
+      and (select count(*) from public.access_log) = 2
+    then 'PASS T85a office staff read a delivery code only through the recorded look-up, every look-up leaves a line with who and which order, and it works only while the order is out; another city''s staff, the driver and customers are refused (the customer reads their own as before)'
+    else 'FAIL T85a look-up gave ' || coalesce(v_txt, 'nothing') || '; wrongly allowed: ' || coalesce(v_txt2, '') || '; table read ' || v_n || '; lines ' || (select count(*) from public.access_log) end);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_json := public.delivery_contact(v_ids[3]);
+  v_om   := public.delivery_contact(v_ids[3], 'whatsapp');
+  begin perform public.delivery_contact(v_ids[1]); v_txt := 'given after delivery';
+  exception when others then v_txt := 'refused after delivery'; end;
+  select count(*) filter (where id = v_ids[3]) || '/' || count(*) filter (where id = v_ids[1]) || '/' || count(*) filter (where id = v_ids[2]) into v_body
+    from public.orders where id in (v_ids[1], v_ids[2], v_ids[3]);
+  reset role;
+  v_txt2 := '';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_drv2, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.delivery_contact(v_ids[3]); v_txt2 := v_txt2 || 'another-driver ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_y1, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.delivery_contact(v_ids[3]); v_txt2 := v_txt2 || 'customer ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select count(*) into v_n from public.orders where id in (v_ids[1], v_ids[2], v_ids[3]);
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_json ->> 'phone' = '9000000009' and v_om ->> 'phone' = '9000000009' and v_txt = 'refused after delivery' and v_txt2 = ''
+      and (select count(*) from public.access_log where user_id = v_del and user_role = 'driver' and subject = 'contact-call' and subject_id = v_y4) = 1
+      and (select count(*) from public.access_log where user_id = v_del and subject = 'contact-whatsapp' and subject_id = v_y4) = 1
+    then 'PASS T85b the assigned driver gets the customer''s number only while the order is out for delivery, each Call or WhatsApp tap leaves a line, and nobody else can ask'
+    else 'FAIL T85b contact: ' || coalesce(v_json::text, '') || ' ' || v_txt || '; wrongly allowed: ' || v_txt2 end);
+  v_res := v_res || jsonb_build_array(case when v_body = '1/1/0' and v_n = 3
+    then 'PASS T85c a driver sees an assigned order until 24 hours after delivery and not after; office staff still see all of them'
+    else 'FAIL T85c driver sees out/2h/2d = ' || coalesce(v_body, '') || ', staff see ' || v_n end);
+
+  insert into public.access_log (user_id, user_name, user_role, kind, subject, subject_id, created_at)
+  select v_pick, 'Helpful Picker', 'picker', 'view', 'delivery-code', 'ORD-' || g, date_trunc('hour', now()) + interval '4 minutes' from generate_series(1, 5) g;
+  insert into public.access_log (user_id, user_name, user_role, kind, subject, subject_id, created_at)
+  select v_drv2, 'Busy Driver', 'driver', 'view', 'contact-call', 'ORD-' || g, date_trunc('hour', now()) + interval '5 minutes' from generate_series(1, 15) g;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_on := public.security_alerts();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when
+          exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'codeviews:%' and e ->> 'severity' = 'high' and e ->> 'detail' like '5 %Helpful Picker%')
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'calls:%' and e ->> 'severity' = 'medium' and e ->> 'detail' like '15 %Busy Driver%')
+    then 'PASS T85d five delivery codes looked up by one person in an hour, or fifteen customer numbers opened by one driver, each raise an alert naming them'
+    else 'FAIL T85d alerts: ' || (select coalesce(string_agg(e ->> 'key', ', '), 'none') from jsonb_array_elements(v_on) e where e ->> 'key' ~ '^(codeviews|calls):') end);
+
+  -- ── T86 · deleting old records, on purpose and on record (040) ────────────
+  delete from public.rate_limit_hits where bucket = 'retention';
+  delete from net.http_request_queue;
+  select id into v_y2 from public.restaurants where owner_id = v_ra;
+  select id into v_y5 from public.restaurants where owner_id = v_rb;
+  set local session_replication_role = replica;      -- dates are what is under test, so write them directly
+  insert into public.support_tickets (restaurant_id, subject, status, opened_by, created_at, updated_at, last_message_at) values
+    (v_y2, 'Old and closed: my number is 9000000001', 'closed', v_ra, now() - interval '500 days', now() - interval '500 days', now() - interval '500 days'),
+    (v_y2, 'Closed last week',                        'closed', v_ra, now() - interval '7 days',   now() - interval '7 days',   now() - interval '7 days'),
+    (v_y2, 'Old but still open',                      'open',   v_ra, now() - interval '500 days', now() - interval '500 days', now() - interval '500 days');
+  insert into public.ticket_messages (ticket_id, author_id, body, created_at)
+  select t.id, v_ra, 'message ' || g, now() - interval '500 days' from public.support_tickets t, generate_series(1, 2) g where t.subject like 'Old and closed%';
+  insert into public.notifications (event, channel, to_address, body, status, created_at) values
+    ('order_placed', 'sms', '919000000002', 'old and sent',       'sent',   now() - interval '500 days'),
+    ('order_placed', 'sms', '919000000003', 'old but never sent', 'queued', now() - interval '500 days');
+  update public.restaurants set created_at = now() - interval '800 days', fssai_doc_path = id::text || '/fssai.pdf', gst_doc_path = id::text || '/gst.pdf' where id = v_y5;
+  update public.orders set created_at = now() - interval '500 days' where restaurant_id = v_y5;                                                                          -- last ordered sixteen months ago
+  update public.restaurants set created_at = now() - interval '800 days', fssai_doc_path = id::text || '/fssai.jpg' where id = v_y2;                                      -- ordered today
+  insert into public.login_attempts (email_hash, succeeded, created_at) values ('old', false, now() - interval '500 days');
+  insert into public.client_errors (message, created_at) values ('an old fault', now() - interval '500 days');
+  insert into public.access_log (user_id, kind, subject, created_at) values (v_admin, 'view', 'customers', now() - interval '500 days');
+  set local session_replication_role = origin;
+  insert into public.support_tickets (restaurant_id, subject, status, opened_by) values (v_y2, 'A subject the change log must not keep 4242', 'open', v_ra);
+
+  v_txt := '';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  begin perform public.retention_preview('tickets', v_today - 365); v_txt := v_txt || 'city-manager-counted ';
+  exception when insufficient_privilege then null; end;
+  begin perform public.retention_delete('tickets', v_today - 365, 1); v_txt := v_txt || 'city-manager-deleted ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  begin perform public.retention_preview('tickets', v_today - 200); v_txt := v_txt || 'too-recent ';
+  exception when others then if sqlerrm not like '%kept for at least 365 days%' then v_txt := v_txt || 'odd-message '; end if; end;
+  begin perform public.retention_preview('documents', v_today - 364); v_txt := v_txt || 'a-day-short ';
+  exception when others then if sqlerrm not like '%kept for at least 365 days%' then v_txt := v_txt || 'odd-message '; end if; end;
+  begin perform public.retention_preview('logs', v_today - 300); v_txt := v_txt || 'logs-too-recent ';
+  exception when others then if sqlerrm not like '%kept for at least 365 days%' then v_txt := v_txt || 'odd-message '; end if; end;
+  begin perform public.retention_preview('orders', v_today - 3650); v_txt := v_txt || 'orders-offered ';
+  exception when others then null; end;
+  begin perform public.retention_preview('audit_log', v_today - 3650); v_txt := v_txt || 'change-log-offered ';
+  exception when others then null; end;
+  v_json := public.retention_preview('tickets', v_today - 365);
+  v_om   := public.retention_preview('messages', v_today - 365);
+  v_on   := public.retention_preview('documents', v_today - 365);
+  v_stats := public.retention_preview('logs', v_today - 365);
+  begin perform public.retention_delete('tickets', v_today - 365, 1); v_txt := v_txt || 'deleted-with-password-alone ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_txt = ''
+      and (v_json ->> 'records')::int = 1 and (v_json ->> 'ticket_messages')::int = 2 and (v_om ->> 'records')::int = 1
+      and (v_on ->> 'records')::int = 2 and (v_on ->> 'customers')::int = 1
+      and (v_stats ->> 'records')::int = 3 and (v_stats ->> 'sign_ins')::int = 1 and (v_stats ->> 'app_errors')::int = 1 and (v_stats ->> 'views_and_exports')::int = 1
+      and (select count(*) from public.support_tickets where subject like 'Old and closed%') = 1
+    then 'PASS T86a the delete tool counts first, for a super admin only, and takes nothing younger than a year: closed tickets, sent messages, documents of customers idle since the date, log lines; never orders or the change log; and it deletes nothing without the authenticator code'
+    else 'FAIL T86a ' || v_txt || coalesce(v_json::text, '') || coalesce(v_om::text, '') || coalesce(v_on::text, '') || coalesce(v_stats::text, '') end);
+
+  select count(*) into v_num from public.audit_log where table_name = 'support_tickets' and action = 'delete';
+  v_txt := '';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  begin perform public.retention_delete('tickets', v_today - 365, 7); v_txt := v_txt || 'wrong-count-accepted ';
+  exception when others then if sqlerrm not like '%changed since you counted%' then v_txt := v_txt || 'odd-message '; end if; end;
+  v_json := public.retention_delete('tickets', v_today - 365, 1);
+  v_om   := public.retention_delete('messages', v_today - 365, 1);
+  v_on   := public.security_alerts();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and (v_json ->> 'deleted')::int = 1 and (v_om ->> 'deleted')::int = 1
+      and not exists (select 1 from public.support_tickets where subject like 'Old and closed%')
+      and not exists (select 1 from public.ticket_messages where body like 'message %')
+      and (select count(*) from public.support_tickets where subject in ('Closed last week', 'Old but still open')) = 2
+      and not exists (select 1 from public.notifications where body = 'old and sent')
+      and exists (select 1 from public.notifications where body = 'old but never sent' and status = 'queued')
+      and (select count(*) from public.audit_log where table_name = 'support_tickets' and action = 'delete') = v_num
+      and not exists (select 1 from public.audit_log where changes::text like '%Old and closed: my number%')
+      and not exists (select 1 from public.audit_log where changes::text like '%must not keep 4242%')
+      and exists (select 1 from public.audit_log where table_name = 'support_tickets' and action = 'insert' and changes ? 'status' and not changes ? 'subject')
+      and (select count(*) from public.audit_log where table_name = 'retention' and action = 'delete' and changed_by = v_admin
+                                                   and changes ->> 'event' = 'purged' and (changes ->> 'count')::int = 1) = 2
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'purge:%' and e ->> 'severity' = 'high'
+                                                                and e ->> 'detail' like '1 closed support ticket(s) from before %')
+    then 'PASS T86b with the code and the matching count, exactly the old closed ticket and the old sent message go; open, recent and unsent ones stay; the change log gets one line saying who and how many, no copy of what was deleted (a ticket''s subject is never written into it), and an alert is raised'
+    else 'FAIL T86b ' || v_txt || coalesce(v_json::text, '') || coalesce(v_om::text, '') end);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  v_json := public.retention_delete('documents', v_today - 365, 2);
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  select string_agg(bucket || ':' || path, ',' order by path) into v_txt from public.delivery_photos_due() where bucket = 'customer-documents';
+  select count(*) into v_x1 from net.http_request_queue where body ->> 'job' = 'tidy_files';
+  update public.restaurants set fssai_doc_path = id::text || '/fssai.pdf' where id = v_y5;      -- the customer uploads a licence again, same file name
+  select string_agg(path, ',' order by path) into v_txt2 from public.delivery_photos_due() where bucket = 'customer-documents';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  set local role service_role;
+  v_x2 := public.delivery_photos_removed('customer-documents', array[v_y5::text || '/gst.pdf', v_y2::text || '/fssai.jpg']);   -- the second was never on a waiting list
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when (v_json ->> 'deleted')::int = 2
+      and v_txt = 'customer-documents:' || v_y5 || '/fssai.pdf,customer-documents:' || v_y5 || '/gst.pdf' and v_x1 = 1
+      and v_txt2 = v_y5 || '/gst.pdf' and v_x2 = 1
+      and exists (select 1 from public.restaurants where id = v_y5 and fssai_doc_path = v_y5 || '/fssai.pdf' and gst_doc_path is null and docs_removal_paths is null)
+      and exists (select 1 from public.restaurants where id = v_y2 and fssai_doc_path = v_y2 || '/fssai.jpg' and docs_removal_paths is null)
+    then 'PASS T86c documents of an idle customer are taken off the account at once and handed to the file worker, which is woken; a customer who ordered recently keeps theirs; a file uploaded again in the meantime is never removed; the worker can strike off only what was on a waiting list'
+    else 'FAIL T86c due: ' || coalesce(v_txt, 'none') || ' then ' || coalesce(v_txt2, 'none') || ', calls ' || v_x1 || ', struck off ' || coalesce(v_x2, -1) end);
+
+  update public.restaurants set docs_removal_paths = array[fssai_doc_path] where id = v_y5;      -- a waiting entry that is now the customer's new file
+  delete from net.http_request_queue;
+  perform public.files_tick();
+  select count(*) into v_num from public.audit_log;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  v_json := public.retention_delete('logs', v_today - 365, 3);
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when (v_json ->> 'deleted')::int = 3
+      and exists (select 1 from public.restaurants where id = v_y5 and docs_removal_paths is null and fssai_doc_path is not null)
+      and (select count(*) from net.http_request_queue) = 0
+      and not exists (select 1 from public.login_attempts where email_hash = 'old')
+      and not exists (select 1 from public.client_errors where message = 'an old fault')
+      and not exists (select 1 from public.access_log where created_at < now() - interval '365 days')
+      and exists (select 1 from public.access_log where subject = 'delivery-code')
+      and (select count(*) from public.audit_log) = v_num + 1
+    then 'PASS T86d log lines over a year old can be deleted and younger ones cannot; the change log only ever grows; the nightly run forgets a waiting file the customer has replaced, without waking the worker'
+    else 'FAIL T86d deleted ' || coalesce(v_json::text, '') || ', change log grew by ' || ((select count(*) from public.audit_log) - v_num) end);
+
+  -- ── T87 · which addresses the app is opened from (041) ────────────────────
+  delete from public.rate_limit_hits where bucket = 'site_address';
+  delete from public.site_addresses;
+  perform set_config('request.jwt.claims', '{}', true);
+  set local role anon;
+  perform set_config('request.headers', '{"origin":"https://www.freshsupply.dpdns.org","cf-connecting-ip":"203.0.113.40"}', true);
+  perform public.note_site_address();
+  perform public.note_site_address();
+  perform set_config('request.headers', '{"origin":"https://abc123.fresh-supply.pages.dev","cf-connecting-ip":"203.0.113.40"}', true);
+  perform public.note_site_address();
+  perform set_config('request.headers', '{"origin":"http://localhost:8080","cf-connecting-ip":"203.0.113.40"}', true);
+  perform public.note_site_address();
+  perform set_config('request.headers', '{"origin":"https://Fresh-Supply.Evil.example","cf-connecting-ip":"203.0.113.66"}', true);
+  perform public.note_site_address();                                                -- a copy of the site on somebody else's address
+  perform public.record_login_attempt('someone@example.com', false, 'restaurant');   -- …and a sign-in on it, with the first call stripped out
+  perform set_config('request.headers', '{"origin":"null","cf-connecting-ip":"203.0.113.66"}', true);
+  perform public.note_site_address();
+  perform set_config('request.headers', '{"origin":"javascript:alert(1)","cf-connecting-ip":"203.0.113.66"}', true);
+  perform public.note_site_address();
+  perform set_config('request.headers', json_build_object('origin', 'https://' || repeat('a', 300) || '.example', 'cf-connecting-ip', '203.0.113.66')::text, true);
+  perform public.note_site_address();
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.66"}', true);
+  perform public.note_site_address();                                                -- no address at all: a script, not a browser
+  begin select count(*) into v_n from public.site_addresses; v_txt := 'readable by a visitor';
+  exception when insufficient_privilege then v_txt := 'closed'; end;
+  reset role;
+  perform set_config('request.headers', '', true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_on := public.security_alerts();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_txt = 'closed' and (select count(*) from public.site_addresses) = 4
+      and (select count(*) from public.site_addresses where public.host_is_ours(host) and last_ip is null and hits = 1) = 3
+      and exists (select 1 from public.site_addresses where origin = 'https://fresh-supply.evil.example' and host = 'fresh-supply.evil.example'
+                                                         and hits = 2 and last_ip = '203.0.113.66')
+      and (select count(*) from jsonb_array_elements(v_on) e where e ->> 'key' like 'foreign:%') = 1
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' = 'foreign:https://fresh-supply.evil.example' and e ->> 'severity' = 'high'
+                                                                and e ->> 'detail' like 'https://fresh-supply.evil.example, 2 time(s)%')
+    then 'PASS T87a the app writes down every address it is opened from: its own (and preview and local ones) quietly, a stranger''s with an alert - also when only a sign-in on the copy gives it away; nonsense is ignored and visitors cannot read the list'
+    else 'FAIL T87a addresses: ' || (select coalesce(string_agg(origin || ' x' || hits, ', '), 'none') from public.site_addresses) || ' (' || v_txt || ')' end);
+
+  perform set_config('request.jwt.claims', '{}', true);
+  set local role anon;
+  for v_n in 1..25 loop
+    perform set_config('request.headers', json_build_object('origin', 'https://copy' || v_n || '.example', 'cf-connecting-ip', '198.51.100.' || v_n)::text, true);
+    perform public.note_site_address();
+  end loop;
+  for v_n in 1..30 loop                                                             -- one address hammering from one network
+    perform set_config('request.headers', '{"origin":"https://loud.example","cf-connecting-ip":"198.51.100.200"}', true);
+    perform public.note_site_address();
+  end loop;
+  reset role;
+  perform set_config('request.headers', '', true);
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when (select count(*) from public.site_addresses where not public.host_is_ours(host)) = 20
+      and not exists (select 1 from public.site_addresses where origin = 'https://loud.example')
+    then 'PASS T87b the list cannot be flooded: no more than twenty new strangers a day are written down'
+    else 'FAIL T87b strangers written down: ' || (select count(*) from public.site_addresses where not public.host_is_ours(host)) end);
+
+  insert into auth.mfa_factors (user_id, status) values (v_admin, 'verified');
+  v_txt := '';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  begin update public.company_settings set site_hosts = site_hosts || array['fresh-supply.evil.example'] where id; v_txt := v_txt || 'changed-without-the-code ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  begin update public.company_settings set site_hosts = array['https://www.example.com/'] where id; v_txt := v_txt || 'malformed-accepted ';
+  exception when check_violation then null; end;
+  begin update public.company_settings set site_hosts = '{}'::text[] where id; v_txt := v_txt || 'empty-accepted ';
+  exception when check_violation then null; end;
+  update public.company_settings set site_hosts = site_hosts || array['fresh-supply.evil.example'] where id;
+  v_on := public.security_alerts();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  delete from auth.mfa_factors where user_id = v_admin;
+  v_res := v_res || jsonb_build_array(case when v_txt = ''
+      and not exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' = 'foreign:https://fresh-supply.evil.example')
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'foreign:https://copy%')
+    then 'PASS T87c the list of your own addresses takes well-formed names only, changing it needs the authenticator code, and an address added to it stops being reported'
+    else 'FAIL T87c ' || v_txt end);
+  update public.company_settings set site_hosts = array_remove(site_hosts, 'fresh-supply.evil.example') where id;
+
+  -- ── T88 · tripwires (041) ─────────────────────────────────────────────────
+  delete from public.rate_limit_hits where bucket = 'service_credential';
+  select count(*) into v_num from public.audit_log where table_name = 'service_credentials';
+  v_txt := '';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  begin perform public.save_service_credential('x', 'AKIAEXAMPLEDECOY0000'); v_txt := v_txt || 'city-manager-saved ';
+  exception when insufficient_privilege then null; end;
+  begin perform public.service_credential_list(); v_txt := v_txt || 'city-manager-listed ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  v_y3 := public.save_service_credential('  Backup key  ', 'AKIAEXAMPLEDECOY0001 wJalrEXAMPLEnotARealKey0000000000000000000');
+  begin perform public.save_service_credential('Too short', 'abc'); v_txt := v_txt || 'short-accepted ';
+  exception when others then null; end;
+  v_json := public.service_credential_list();
+  begin select count(*) into v_n from public.service_credentials; v_txt := v_txt || 'table-readable ';
+  exception when insufficient_privilege then null; end;
+  begin perform public.remove_service_credential(v_y3); v_txt := v_txt || 'removed-with-password-alone ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and jsonb_array_length(v_json) = 1
+      and v_json -> 0 ->> 'name' = 'Backup key' and v_json::text not like '%AKIA%' and not (v_json -> 0 ? 'credential')
+      and (select count(*) from public.service_credentials where credential like 'AKIAEXAMPLEDECOY0001%') = 1
+      and (select count(*) from public.audit_log where table_name = 'service_credentials') = v_num + 1
+      and not exists (select 1 from public.audit_log where changes::text like '%AKIAEXAMPLE%')
+    then 'PASS T88a a tripwire is stored by a super admin only, is never shown again or copied into the change log, and cannot be read or removed with a password alone'
+    else 'FAIL T88a ' || v_txt || coalesce(v_json::text, '') end);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::text, true);
+  set local role authenticated;
+  perform public.remove_service_credential(v_y3);
+  v_on := public.security_alerts();
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  v_res := v_res || jsonb_build_array(case when not exists (select 1 from public.service_credentials)
+      and exists (select 1 from jsonb_array_elements(v_on) e where e ->> 'key' like 'storedkey:%' and e ->> 'severity' = 'high'
+                                                                and e ->> 'title' = 'A stored key was removed' and e ->> 'detail' like 'Backup key%')
+      and not exists (select 1 from pg_catalog.pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosrc ~* '(decoy|canary|tripwire|honeypot)')
+      and coalesce(obj_description('public.service_credentials'::regclass), '') = ''
+    then 'PASS T88b removing a tripwire needs the authenticator code and raises an alert naming it; nothing stored in the database says what the table is for'
+    else 'FAIL T88b ' || coalesce((select string_agg(p.proname, ', ') from pg_catalog.pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosrc ~* '(decoy|canary|tripwire|honeypot)'), '') end);
+
+  -- ── T89 · the daily summary, and the website pages (041-042) ──────────────
+  delete from public.alert_emails where alert_key like 'summary:%';
+  delete from public.notifications where event = 'security_alert';
+  delete from public.rate_limit_hits where bucket = 'summary_now';
+  update public.company_settings set daily_summary_enabled = false, daily_summary_hour = 0 where id;
+  v_n := public.queue_daily_summary();                                                -- switched off: nothing
+  v_hr := extract(hour from now() at time zone 'Asia/Kolkata')::int;
+  update public.company_settings set daily_summary_enabled = true, daily_summary_hour = least(v_hr + 1, 23) where id;
+  v_x1 := case when v_hr < 23 then public.queue_daily_summary() else 0 end;           -- on, but the hour has not come yet
+  update public.company_settings set daily_summary_hour = v_hr where id;
+  v_x2 := public.queue_daily_summary();                                               -- the hour has come: one email each
+  v_x3 := public.queue_daily_summary();                                               -- and only once a day
+  select count(*), min(n.subject), min(n.body), bool_and(n.channel = 'email' and n.status = 'queued' and n.to_address = u.email)
+    into v_num, v_txt, v_body, v_b1
+  from public.notifications n join auth.users u on u.id = n.user_id where n.event = 'security_alert';
+  v_res := v_res || jsonb_build_array(case when v_n = 0 and v_x1 = 0 and v_x2 = 1 and v_x3 = 0 and v_b1
+      and v_num = (select count(*) from public.profiles p join auth.users u on u.id = p.id where p.role = 'admin' and p.team_role = 'super_admin' and p.is_active and u.email is not null)
+      and v_txt like '%: daily summary for %' and v_body like 'Daily summary for %' and v_body like '%Activity%' and v_body like '%- Uses of the delete tool: 4%'
+      and v_body like '%- Sign-ins: %' and v_body like '%Behind the scenes%' and v_body like '%Serious: A stored key was removed (%' and v_body ~ '\.\.\.and [0-9]+ more'
+      and v_body !~ '@' and v_body !~ '₹' and v_body !~* 'https?://' and v_body not like '%evil.example%' and v_body not like '%Helpful Picker%'
+      and exists (select 1 from public.alert_emails where alert_key = 'summary:' || to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM-DD') and severity = 'summary')
+    then 'PASS T89a the daily summary goes once a day, from the chosen hour, as one email to each active super admin; it carries counts and alert titles only: no names, addresses, amounts or links'
+    else 'FAIL T89a queued ' || v_n || '/' || v_x1 || '/' || v_x2 || '/' || v_x3 || ' emails ' || v_num || ': ' || left(coalesce(v_body, 'none'), 600) end);
+
+  insert into public.alert_dismissals (alert_key, dismissed_by)
+  select a ->> 'key', v_admin from jsonb_array_elements(public.security_alerts_all(2)) a on conflict (alert_key) do nothing;
+  update public.scheduled_jobs set last_status = 200, last_error = null;
+  v_json := public.daily_summary_text();
+  update public.scheduled_jobs set last_status = 500, last_error = 'boom', last_run_at = now() where job = 'send';
+  insert into public.alert_dismissals (alert_key, dismissed_by)
+  select a ->> 'key', v_admin from jsonb_array_elements(public.security_alerts_all(2)) a on conflict (alert_key) do nothing;
+  v_om := public.daily_summary_text();
+  v_res := v_res || jsonb_build_array(case when (v_json ->> 'quiet')::boolean and v_json ->> 'subject' like '%, all quiet'
+      and v_json ->> 'body' like '%All quiet: no new security alerts.%' and v_json ->> 'body' like '%Sending messages: last ran %, fine%'
+      and not (v_om ->> 'quiet')::boolean and v_om ->> 'subject' like '%, a background job is failing' and v_om ->> 'body' like '%FAILED%' and v_om ->> 'body' not like '%boom%'
+    then 'PASS T89b a day with nothing to report says "All quiet" in so many words; a failing background job is not a quiet day'
+    else 'FAIL T89b ' || coalesce(v_json ->> 'subject', '') || ' / ' || coalesce(v_om ->> 'subject', '') end);
+
+  delete from public.notifications where event = 'security_alert';
+  delete from net.http_request_queue;
+  delete from public.alert_emails where alert_key like 'summary:%';
+  update public.company_settings set auto_send_messages = false, alert_emails_enabled = false where id;
+  perform public.notifications_tick();                                                -- the tick queues today's summary and wakes the sender for it
+  select count(*) into v_x1 from public.notifications where event = 'security_alert' and status = 'queued' and subject like '%daily summary%';
+  select count(*), max(body ->> 'job') into v_x2, v_txt2 from net.http_request_queue;
+  v_txt := '';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_cm, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.daily_summary_preview(); v_txt := v_txt || 'city-manager-read ';
+  exception when insufficient_privilege then null; end;
+  begin perform public.send_daily_summary_now(); v_txt := v_txt || 'city-manager-sent ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  insert into auth.mfa_factors (user_id, status) values (v_admin, 'verified');
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  set local role authenticated;
+  v_json := public.daily_summary_preview();
+  v_key := public.send_daily_summary_now()::text;
+  v_om := public.alert_email_status();
+  begin update public.company_settings set daily_summary_enabled = false where id; v_txt := v_txt || 'switched-off-without-the-code ';
+  exception when insufficient_privilege then null; end;
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+  delete from auth.mfa_factors where user_id = v_admin;
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and v_x1 >= 1 and v_x2 = 1 and v_txt2 = 'alerts'
+      and v_json ->> 'body' like 'Daily summary for %'
+      and exists (select 1 from public.notifications where id = v_key::uuid and to_address = 'admin@test.local' and subject like '%daily summary%')
+      and (v_om ->> 'summary_enabled')::boolean and (v_om ->> 'summary_hour')::int = v_hr and v_om ->> 'summary_last' is not null
+      and (select daily_summary_enabled from public.company_settings where id)
+    then 'PASS T89c the five-minute run queues the summary and wakes the sender; only a super admin can read it or send it to themselves; switching it off needs the authenticator code'
+    else 'FAIL T89c ' || v_txt || 'queued ' || v_x1 || ', calls ' || v_x2 || ' ' || coalesce(v_txt2, '-') || ' ' || coalesce(v_om::text, '') end);
+  update public.company_settings set daily_summary_enabled = false where id;
+
+  select count(*) into v_n from public.content_pages where position('\n' in body) > 0;
+  select (length(body) - length(replace(body, '## Ownership and copying', ''))) / length('## Ownership and copying') into v_x1 from public.content_pages where slug = 'terms';
+  select count(*) into v_x2 from public.content_pages where slug in ('about', 'terms', 'privacy', 'refund-policy') and position(E'\n\n' in body) > 0;
+  v_res := v_res || jsonb_build_array(case when v_n = 0 and v_x1 = 1 and v_x2 = 4
+      and exists (select 1 from public.content_pages where slug = 'terms' and body like '%All rights reserved.%' and body like '%artificial-intelligence%')
+    then 'PASS T89d the website pages hold real line breaks (no stray "\n"), and the Terms page has its ownership section exactly once'
+    else 'FAIL T89d pages with a stray \n: ' || v_n || ', ownership sections: ' || coalesce(v_x1, 0) || ', pages with paragraphs: ' || v_x2 end);
 
   -- ── T81 · the safeguards check themselves (F5) ────────────────────────────
   -- The rule that keeps the rest true: a table added without row security, a

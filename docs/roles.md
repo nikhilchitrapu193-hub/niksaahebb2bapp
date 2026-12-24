@@ -146,3 +146,17 @@ Nothing new to tick under Roles & permissions; the existing ones reach further.
 | Everyone signed in (customers and drivers too) | 👤 → their own devices, a copy of their own data, a correction or deletion request, offers yes / no |
 
 A customer can never see alerts, sign-ins or anybody else's sessions: the database refuses, not the screen.
+
+## Look-ups, deleting, addresses, the daily summary (migrations 039–042) — no new permission
+
+| Who | Now |
+|---|---|
+| `orders: view`, in scope | **Show delivery code** on an order that is out for delivery. Each press is recorded with the person's name. The Orders list shows no codes |
+| The driver assigned to an order | **Call** / **WhatsApp** while it is out for delivery; the number is fetched at the tap and the tap recorded. The order leaves their screen 24 hours after delivery |
+| `audit: view` | Audit log → Views & exports shows those look-ups; Settings → Security & privacy lists the addresses the app was opened from |
+| `settings: edit` | The daily summary switch and hour; the list of the site's own addresses (asks for the authenticator code where the person has one) |
+| Super admin | Read or send themselves the daily summary; store a tripwire |
+| Super admin **signed in with two-step** | Delete old records; remove a tripwire. An account without two-step login cannot do either |
+
+A customer can never look up another account's code, and never sees the addresses, tripwires or the delete tool:
+the database refuses, not the screen.

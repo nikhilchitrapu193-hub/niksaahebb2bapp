@@ -8,6 +8,7 @@
 //   const fake = createFake({ tables: { products: [...] }, rpc: { place_order: () => ({...}) } });
 //   globalThis.supabase = { createClient: () => fake.client };
 //   fake.calls  → every write / rpc the app made, for assertions
+//   an rpc fake may throw { pgError: { code, message } } to answer as the database does when it refuses
 // =============================================================================
 
 export function createFake({ tables = {}, rpc = {}, session = null, factors = [] } = {}) {
@@ -51,7 +52,11 @@ export function createFake({ tables = {}, rpc = {}, session = null, factors = []
     rpc: async (name, args) => {
       calls.push({ type: 'rpc', name, args });
       if (!rpc[name]) return { data: null, error: { message: `no fake for rpc ${name}` } };
-      return { data: await rpc[name](args), error: null };
+      // A fake may refuse the way the database does: throw { pgError: { code: '42501', message: '…' } }.
+      try { return { data: await rpc[name](args), error: null }; } catch (thrown) {
+        if (thrown && thrown.pgError) return { data: null, error: thrown.pgError };
+        throw thrown;
+      }
     },
     auth: {
       getSession: async () => ({ data: { session: state.session }, error: null }),

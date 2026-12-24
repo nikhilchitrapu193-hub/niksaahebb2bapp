@@ -9,18 +9,38 @@
 //     before they can start or complete any delivery on that trip.
 //   • POD (proof-of-delivery) photo — taken at the customer's door. Required
 //     when completing each delivery.
+//
+// The customer's phone number (migration 039): it is not on the page. Call and
+// WhatsApp appear only while an order is out for delivery; a tap asks the
+// database for the number, which hands it over for the driver's own delivery
+// and writes the tap down. An order drops off this app 24 hours after delivery.
 // =============================================================================
 
 import { html, mount, $, on, openModal, formatINR, formatQty, formatDateTime, statusBadge, reportError, toast, withBusy } from '../../core/ui.js';
 import { requireRole } from '../../core/auth.js';
 import { renderShell } from '../../core/shell.js';
-import { listOrders, setOrderStatus, completeDelivery, uploadPodPhoto, getDeliveryPins, listTrips, uploadTripPhoto, recordTripDeparture } from '../../core/api.js';
-import { mapHref, whatsappHref } from '../../core/notify.js';
+import { listOrders, setOrderStatus, completeDelivery, uploadPodPhoto, getDeliveryPins, listTrips, uploadTripPhoto, recordTripDeparture, deliveryContact } from '../../core/api.js';
+import { mapHref, whatsappHref, telHref } from '../../core/notify.js';
 import { buildReturns } from '../../core/fulfilment.js';
 import { config, DELIVERY_SLOTS, PAYMENT_METHODS } from '../../core/config.js';
 
 const me = await requireRole('delivery');
 if (me) start();
+
+/** The link a Call / WhatsApp button turns into once the database has handed over the number; null when there is none. Exported for tests. */
+export function contactLink(channel, phone, orderNumber) {
+  const href = channel === 'whatsapp'
+    ? whatsappHref(phone, `Hello, your ${orderNumber ?? ''} delivery is on its way.`.replace(/\s+/g, ' '))
+    : telHref(phone);
+  if (!href) return null;
+  const link = document.createElement('a');
+  link.className = 'btn';
+  link.href = href;
+  link.dataset.contact = channel;
+  link.textContent = channel === 'whatsapp' ? 'Open WhatsApp' : `Call ${phone}`;
+  if (channel === 'whatsapp') { link.target = '_blank'; link.rel = 'noopener'; }
+  return link;
+}
 
 function start() {
   renderShell({ me, subtitle: 'Delivery', links: [] });
@@ -104,8 +124,8 @@ function start() {
       <div class="spread small" style="margin-bottom:var(--space-3)"><span class="muted">${o.payment_method === 'cod' && o.payment_status !== 'paid' ? 'Collect cash' : 'Order total (no cash to collect)'}</span><span class="money">${formatINR(o.total_amount)}</span></div>
       <div class="row-wrap">
         ${mapsUrl(o) ? html`<a class="btn" target="_blank" rel="noopener" href="${mapsUrl(o)}">${pins[o.id] ? 'Open map pin' : 'Open map'}</a>` : ''}
-        ${o.contact_phone ? html`<a class="btn" href="tel:${o.contact_phone}">Call</a>` : ''}
-        ${whatsappHref(o.contact_phone) ? html`<a class="btn" target="_blank" rel="noopener" href="${whatsappHref(o.contact_phone, `Hello, your ${o.order_number} delivery is on its way.`)}">WhatsApp</a>` : ''}
+        ${o.status === 'out_for_delivery' ? html`<button class="btn" type="button" data-contact="call" data-order="${o.id}">Call</button>
+        <button class="btn" type="button" data-contact="whatsapp" data-order="${o.id}">WhatsApp</button>` : ''}
         ${locked
           ? html`<button class="btn" disabled title="Upload loading photo first">🔒 Upload loading photo first</button>`
           : o.status === 'packed'
@@ -119,6 +139,23 @@ function start() {
     catch (error) { reportError(error); }
   });
   on(view, 'click', '[data-done]', (_e, b) => completeSheet(all.find((o) => o.id === b.dataset.done)));
+
+  // Call / WhatsApp. The number is fetched at the tap and the tap is recorded. The button then becomes an ordinary
+  // link and is followed at once; a phone that will not follow a link by itself leaves it there to be tapped.
+  on(view, 'click', '[data-contact]', async (event, b) => {
+    if (b.tagName === 'A') return;
+    event.preventDefault();
+    const channel = b.dataset.contact === 'whatsapp' ? 'whatsapp' : 'call';
+    const order = all.find((o) => o.id === b.dataset.order);
+    try {
+      if (!order) return;
+      const { phone } = await withBusy(b, () => deliveryContact(order, channel));
+      const link = contactLink(channel, phone, order.order_number);
+      if (!link) { toast('There is no phone number for this customer. Call the office.', 'error'); return; }
+      b.replaceWith(link);
+      link.click();
+    } catch (error) { reportError(error); }
+  });
   on(view, 'click', '#refresh', () => refresh());
 
   // The delivery sheet: a required POD photo, the customer's 4-digit OTP, and any items
