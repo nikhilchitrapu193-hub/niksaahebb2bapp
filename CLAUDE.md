@@ -142,6 +142,15 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
     ended. Do not loosen it to `require_two_step()` (that passes for an account with none), do not add a second
     route (recovery codes, an Edge Function with the admin key, an exception for the owner), and delete from
     `auth.mfa_factors` nowhere else.
+35. **A wrong delivery code is answered, never raised** (ADR 0043). `finish_delivery()` returns `{ok: false, …}`
+    for a wrong code so that its count of wrong tries is kept; `raise exception` there would undo the count and
+    the lock after five would lock nothing. The same goes for anything else that must count failures inside the
+    call that fails. Codes are made only by `new_delivery_code()`, never with `random()`. Nothing may compare a
+    delivery code outside `finish_delivery()`: `complete_delivery()` exists only to tell an old page to reload.
+36. **A caller's address is `cf-connecting-ip` and nothing else** (`request_ip()`, ADR 0043). Never read
+    `x-forwarded-for` or `x-real-ip`: a caller sends those as they please.
+37. **A migration that the live pages cannot work with is released after the pages**, not before, and its header
+    says so. The usual order (database first) holds only while the live pages work with the new database.
 
 ## Where things live
 ```
@@ -183,7 +192,13 @@ runner cannot reach Supabase; page tests use the fake client.
 - **Site**: `https://www.freshsupply.dpdns.org` (Cloudflare Pages, build output `dist`, Pages Function guarding `/appatlas/`)
 
 ### Migrations vs live (snapshot taken 2026-12-24 from the live database — see the Repo vs live page)
-43 files in `supabase/migrations/`. The live migration log has 43 rows:
+44 files in `supabase/migrations/`. The live migration log has 43 rows:
+* **044 (`20261228000001_delivery_code_lock`) is NOT live yet** (written and tested 28 Dec 2026). **Release the
+  pages first, then apply it** (rule 37): the driver app that was live accepts exactly four digits and calls
+  `complete_delivery()`, and 044 issues six-digit codes and makes that function refuse. To apply: the
+  comment-stripped file in one `apply_migration` call, then compare the function fingerprint with a from-scratch
+  build, then refresh `appatlas/live-state.json`, `tests/fixtures/live-schema.json` and this section. After it,
+  check that the next sign-in is recorded with a network address (ADR 0043, last paragraph).
 * **043 went live on 25 Dec 2026 at 01:51 India time**, recorded in the live log as `20261224202123
   two_step_recovery` (the log's clock is UTC). Checked straight after against a from-scratch build: functions,
   policy rules, columns and grants identical; 72 tables, 227 functions; `security_guard()` returns nothing. Nobody
@@ -260,6 +275,7 @@ runner cannot reach Supabase; page tests use the fake client.
 | 20261224000003_site_addresses_and_stored_keys.sql | Applied live 24 Dec 2026. `company_settings.site_hosts`, `site_addresses`, `note_site_address()`; `service_credentials` and its three functions; `security_guard()` learns the new names; repairs the nine website pages saved with `\n` as text and adds "Ownership and copying" to Terms (ADR 0040) |
 | 20261224000004_daily_summary_and_alerts.sql | Applied live 24 Dec 2026. `daily_summary_enabled` / `daily_summary_hour`, `queue_daily_summary()`, `daily_summary_preview()`, `send_daily_summary_now()`; five new alerts in `security_alerts_all()` (ADR 0041) |
 | 20261225000001_two_step_recovery.sql | Applied live 25 Dec 2026. `two_step_users()`, `remove_two_step_for()` (a super admin removes another person's authenticator; needs the helper's own two-step session, a factor of their own and a live session; five an hour); the removal alert in `security_alerts_all()` names both people (ADR 0042) |
+| 20261228000001_delivery_code_lock.sql | **NOT live yet; pages first.** Delivery codes are six digits from `new_delivery_code()`; `finish_delivery()` answers a wrong code and counts it, five lock the delivery; `unlock_delivery_code()`, `delivery_code_state()`; `complete_delivery()` only tells an old page to reload; `write_audit_log()` names a code row by its order; `request_ip()` trusts `cf-connecting-ip` alone; three alerts (ADR 0043) |
 
 ### Key DB function signatures (call these exactly)
 ```sql
@@ -284,7 +300,10 @@ adjust_stock(p_product_id, p_warehouse_id, p_qty_delta, p_reason)
 
 -- Fulfilment
 dispatch_trip(p_trip_id uuid)
-complete_delivery(p_order_id uuid, p_otp text, p_pod_photo_path text)
+finish_delivery(p_order_id uuid, p_code text, p_photo_path text, p_note text, p_returns jsonb)  → jsonb; a wrong code comes back as {ok: false, reason, message, tries_left} (migration 044)
+complete_delivery(…)  since migration 044 only raises "This page is out of date…"; before it, the way to finish a delivery
+unlock_delivery_code(p_order_id uuid)  → jsonb {order_number, tries_cleared}   (orders:edit or fulfilment:edit, in scope)
+delivery_code_state(p_order_id uuid)  → jsonb {has_code, wrong_tries, tries_left, locked, locked_at}   (orders:view, in scope; never the code)
 record_trip_departure(p_trip_id uuid, p_photo_path text)
 
 -- Payments
@@ -352,8 +371,9 @@ Deploy with `supabase functions deploy razorpay-order` and `supabase functions d
 - Warehouse management page (`warehouse.js`) — deleted in Fleetbase cleanup
 
 ### Critical patterns that are easy to get wrong
-0. **All 43 migrations are live** (25 Dec 2026), with version 2 of `send-notifications`. A migration added after
-   that is not live until it is applied and `appatlas/live-state.json` is refreshed: `npm run check:security` says so.
+0. **Migrations 001 to 043 are live** (25 Dec 2026), with version 2 of `send-notifications`. **044 is in the
+   repository and not live** (28 Dec 2026); it goes in after the pages are pushed. A migration is not live until it
+   is applied and `appatlas/live-state.json` is refreshed: `npm run check:security` says so.
 1. `write_audit_log()` is a **trigger**, not a callable function — never call it directly
 2. `has_permission` takes **2 args** (module, action) — no uid arg
 3. SECURITY DEFINER functions must have `SET search_path = ''` to prevent search_path injection

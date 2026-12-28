@@ -2,8 +2,8 @@
 -- Security & business-rule regression test
 --
 -- HOW TO RUN: paste into the Supabase SQL Editor and click Run (or run with
--- psql). It creates throw-away users, impersonates each role, checks 416
--- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the record of views and exports (036) + 7 for alert emails and the scheduler (037) + 3 for photo retention (038) + 4 for delivery-code look-ups and driver calls (039, T85) + 4 for the delete tool (040, T86) + 3 for the app's own addresses (041, T87) + 2 for stored keys (041, T88) + 4 for the daily summary, the new alerts and the page repair (042 and 041, T89) + 4 for one super admin removing another person's authenticator (043, T90) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
+-- psql). It creates throw-away users, impersonates each role, checks 428
+-- rules (205 + 34 for launch control and payments & credit + 3 for customer access + 6 for the edit window + 15 for notifications & support + 15 for reports & dashboard + 15 for customer organisation + 15 for ordering + + 6 for security hardening (026) + 5 for operations fixes (027) and T67b + 4 for the delivery hold (028) + 2 for the private delivery code (029) + 2 for a code on every outgoing order (030) + 7 for two-step login (031) + 6 for the change log (032) + 5 for the arithmetic (T78) + 19 for monitoring (033) + 7 for order safeguards (034) + 8 for privacy tools (035) + 3 for the record of views and exports (036) + 7 for alert emails and the scheduler (037) + 3 for photo retention (038) + 4 for delivery-code look-ups and driver calls (039, T85) + 4 for the delete tool (040, T86) + 3 for the app's own addresses (041, T87) + 2 for stored keys (041, T88) + 4 for the daily summary, the new alerts and the page repair (042 and 041, T89) + 4 for one super admin removing another person's authenticator (043, T90) + 9 for the delivery code and 3 for the network address (044, T91 and T92) + 3 for the self-checking safeguards (T81)), then ABORTS ON PURPOSE so nothing is saved. The "error" you get back
 -- is the report: every line should start with PASS.
 --
 -- Run this after ANY change to RLS policies or the functions in migrations.
@@ -315,7 +315,7 @@ begin
     v_res := v_res || jsonb_build_array('PASS T13c driver cannot place orders');
   end;
   -- 030: the order went out with the status button (no trip), so it has a code all the same; the driver
-  -- cannot read it and cannot finish with set_order_status, only with complete_delivery and the right code.
+  -- cannot read it and cannot finish with set_order_status, only with finish_delivery and the right code (044).
   select count(*) into v_n from public.order_delivery_codes;
   begin
     perform public.set_order_status((v_o1 ->> 'id')::uuid, 'delivered', 'handed to chef');
@@ -324,18 +324,18 @@ begin
   end;
   reset role;
   select code into v_otp from public.order_delivery_codes where order_id = (v_o1 ->> 'id')::uuid;
-  v_res := v_res || jsonb_build_array(case when v_otp ~ '^[0-9]{4}$' and v_n = 0 and v_txt like 'Use Complete delivery%'
+  v_res := v_res || jsonb_build_array(case when v_otp ~ '^[0-9]{6}$' and v_n = 0 and v_txt like 'Use Complete delivery%'
     then 'PASS T72a an order sent out without a trip has a delivery code; the driver cannot read it or skip it' else 'FAIL T72a ' || coalesce(v_txt, '') || ' code ' || coalesce(v_otp, 'none') end);
   perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
   set local role authenticated;
-  begin
-    perform public.complete_delivery((v_o1 ->> 'id')::uuid, null, null, 'no code');
-    v_res := v_res || jsonb_build_array('FAIL T72b delivered with no code');
-  exception when others then
-    v_res := v_res || jsonb_build_array('PASS T72b a delivery without the customer''s code is refused');
-  end;
-  perform public.complete_delivery((v_o1 ->> 'id')::uuid, v_otp, null, 'handed to chef');
-  v_res := v_res || jsonb_build_array('PASS T13d driver marked delivered');
+  v_json := public.finish_delivery((v_o1 ->> 'id')::uuid, null, null, 'no code');
+  v_res := v_res || jsonb_build_array(case when v_json ->> 'ok' = 'false' and v_json ->> 'reason' = 'wrong_code'
+      and (select status from public.orders where id = (v_o1 ->> 'id')::uuid) = 'out_for_delivery'
+    then 'PASS T72b a delivery without the customer''s code is refused' else 'FAIL T72b delivered with no code: ' || v_json::text end);
+  v_json := public.finish_delivery((v_o1 ->> 'id')::uuid, v_otp, null, 'handed to chef');
+  v_res := v_res || jsonb_build_array(case when v_json ->> 'ok' = 'true'
+      and (select status from public.orders where id = (v_o1 ->> 'id')::uuid) = 'delivered'
+    then 'PASS T13d driver marked delivered' else 'FAIL T13d ' || v_json::text end);
   reset role;
 
   -- T14 restaurant cannot cancel after dispatch
@@ -1202,16 +1202,13 @@ begin
   select count(*) into v_n from public.order_delivery_codes where order_id = (v_oc ->> 'id')::uuid;
   v_res := v_res || jsonb_build_array(case when v_n = 0 and (select count(*) from public.orders where id = (v_oc ->> 'id')::uuid) = 1
     then 'PASS T71a the driver sees the assigned order but cannot read its delivery code (029)' else 'FAIL T71a the driver read the code' end);
-  begin
-    perform public.complete_delivery((v_oc ->> 'id')::uuid, '0000', null, 'x');
-    v_res := v_res || jsonb_build_array('FAIL T51b wrong OTP accepted');
-  exception when others then
-    v_res := v_res || jsonb_build_array('PASS T51b a wrong POD OTP is refused');
-  end;
-  v_json := public.complete_delivery((v_oc ->> 'id')::uuid, v_otp, 'delivery-pod/x.jpg', 'left at desk',
+  v_json := public.finish_delivery((v_oc ->> 'id')::uuid, case when v_otp = '000000' then '000001' else '000000' end, null, 'x');
+  v_res := v_res || jsonb_build_array(case when v_json ->> 'ok' = 'false' and v_json ->> 'tries_left' = '4'
+    then 'PASS T51b a wrong POD OTP is refused' else 'FAIL T51b wrong OTP accepted: ' || v_json::text end);
+  v_json := public.finish_delivery((v_oc ->> 'id')::uuid, v_otp, 'delivery-pod/x.jpg', 'left at desk',
     jsonb_build_array(jsonb_build_object('order_item_id', (select id from public.order_items where order_id = (v_oc ->> 'id')::uuid and product_id = v_p1), 'qty', 2, 'reason', 'bruised')));
   -- v_rc is a restaurant-sector customer, so the T42 price list applies: tomato 19.00 (published 20 − 5%).
-  v_res := v_res || jsonb_build_array(case when (v_json ->> 'total_amount')::numeric = 251 and (v_json ->> 'returned')::numeric = 38 and (v_json ->> 'cash_collected')::numeric = 251
+  v_res := v_res || jsonb_build_array(case when v_json ->> 'ok' = 'true' and (v_json ->> 'total_amount')::numeric = 251 and (v_json ->> 'returned')::numeric = 38 and (v_json ->> 'cash_collected')::numeric = 251
     then 'PASS T51c delivered with a 2-unit doorstep return at the list price 19: 289 → 251, cash 251' else 'FAIL T51c ' || v_json::text end);
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
@@ -2521,11 +2518,17 @@ begin
     then 'PASS T74b the log keeps the person''s name, so history survives their account being removed'
     else 'FAIL T74b no name recorded' end);
 
-  v_res := v_res || jsonb_build_array(case when not exists (
-      select 1 from public.audit_log a join public.order_delivery_codes c on a.row_id = c.order_id::text
-      where a.table_name = 'order_delivery_codes' and a.changes::text like '%' || c.code || '%')
-    then 'PASS T74c a delivery code is never copied into the log'
-    else 'FAIL T74c a delivery code reached the log' end);
+  -- Until migration 044 this passed without checking anything: it matched log lines to codes by the order id,
+  -- and the log named a code row by the code itself, so no line ever matched. It now asks three things outright.
+  select count(*) into v_n from public.audit_log a where a.table_name = 'order_delivery_codes';
+  v_res := v_res || jsonb_build_array(case when v_n > 0
+      and not exists (select 1 from public.audit_log a where a.table_name = 'order_delivery_codes'
+                       and (a.row_id ~ '^[0-9]{4,6}$' or a.changes ? 'code'
+                            or exists (select 1 from public.order_delivery_codes c where a.row_id = c.code or a.changes::text like '%"' || c.code || '"%')))
+      and not exists (select 1 from public.audit_log a where a.table_name = 'order_delivery_codes'
+                       and a.row_id is distinct from (a.changes ->> 'order_id'))
+    then 'PASS T74c a delivery code is never copied into the log: a code row is named there by its order (' || v_n || ' lines checked)'
+    else 'FAIL T74c a delivery code reached the log, or its lines are not named by the order (' || v_n || ' lines)' end);
 
   begin
     update public.audit_log set changes = '{}'::jsonb where id = (select id from public.audit_log limit 1);
@@ -3327,7 +3330,7 @@ begin
   update public.orders set status = 'out_for_delivery', assigned_to = v_del, contact_phone = '9000000009', delivered_at = null where id = v_ids[3];
   update public.orders set status = 'delivered', assigned_to = v_del, delivered_at = now() - interval '2 hours' where id = v_ids[1];
   update public.orders set status = 'delivered', assigned_to = v_del, delivered_at = now() - interval '2 days'  where id = v_ids[2];
-  insert into public.order_delivery_codes (order_id, code) values (v_ids[3], '4321')
+  insert into public.order_delivery_codes (order_id, code) values (v_ids[3], '432100')
   on conflict (order_id) do update set code = excluded.code;
   set local session_replication_role = origin;
   select r.owner_id, o.order_number into v_y1, v_y4 from public.orders o join public.restaurants r on r.id = o.restaurant_id where o.id = v_ids[3];
@@ -3355,10 +3358,10 @@ begin
   set local role authenticated;
   begin perform public.reveal_delivery_code(v_ids[3]); v_txt2 := v_txt2 || 'customer ';
   exception when insufficient_privilege then null; end;
-  select count(*) into v_hr from public.order_delivery_codes where order_id = v_ids[3] and code = '4321';   -- the customer still reads their own
+  select count(*) into v_hr from public.order_delivery_codes where order_id = v_ids[3] and code = '432100';   -- the customer still reads their own
   reset role;
   perform set_config('request.jwt.claims', '', true);
-  v_res := v_res || jsonb_build_array(case when v_n = 0 and v_txt = '4321/4321/refused after delivery' and v_txt2 = '' and v_hr = 1
+  v_res := v_res || jsonb_build_array(case when v_n = 0 and v_txt = '432100/432100/refused after delivery' and v_txt2 = '' and v_hr = 1
       and (select count(*) from public.access_log where kind = 'view' and subject = 'delivery-code' and subject_id = v_y4 and user_id = v_admin and user_name is not null) = 2
       and (select count(*) from public.access_log) = 2
     then 'PASS T85a office staff read a delivery code only through the recorded look-up, every look-up leaves a line with who and which order, and it works only while the order is out; another city''s staff, the driver and customers are refused (the customer reads their own as before)'
@@ -3691,7 +3694,7 @@ begin
   v_res := v_res || jsonb_build_array(case when v_n = 0 and v_x1 = 0 and v_x2 = 1 and v_x3 = 0 and v_b1
       and v_num = (select count(*) from public.profiles p join auth.users u on u.id = p.id where p.role = 'admin' and p.team_role = 'super_admin' and p.is_active and u.email is not null)
       and v_txt like '%: daily summary for %' and v_body like 'Daily summary for %' and v_body like '%Activity%' and v_body like '%- Uses of the delete tool: 4%'
-      and v_body like '%- Sign-ins: %' and v_body like '%Behind the scenes%' and v_body like '%Serious: A stored key was removed (%' and v_body ~ '\.\.\.and [0-9]+ more'
+      and v_body like '%- Sign-ins: %' and v_body like '%Behind the scenes%' and v_body ~ '\n- Serious: [A-Z][^\n]* \([0-9]{1,2} [A-Z][a-z]{2}, [0-9]{2}:[0-9]{2}\)\n' and v_body ~ '\.\.\.and [0-9]+ more'
       and v_body !~ '@' and v_body !~ '₹' and v_body !~* 'https?://' and v_body not like '%evil.example%' and v_body not like '%Helpful Picker%'
       and exists (select 1 from public.alert_emails where alert_key = 'summary:' || to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM-DD') and severity = 'summary')
     then 'PASS T89a the daily summary goes once a day, from the chosen hour, as one email to each active super admin; it carries counts and alert titles only: no names, addresses, amounts or links'
@@ -3880,6 +3883,282 @@ begin
   delete from auth.mfa_factors where user_id in (v_cm, v_admin);
   delete from auth.sessions where user_id = v_cm or id::text = v_txt2;
   delete from public.rate_limit_hits where bucket = 'two_step_recovery';
+  perform set_config('request.jwt.claims', '', true);
+
+  -- ── T91 · a delivery code that cannot be guessed (044) ────────────────────
+  -- Two orders are put out for delivery by hand, with known codes, so the tests can say exactly what is wrong
+  -- and what is right. The stage is set with the app's rules and the change log switched off.
+  select array_agg(id) into v_ids from (select id from public.orders where city_id = v_city order by created_at, id limit 2) o;
+  set local session_replication_role = replica;
+  update public.orders set status = 'out_for_delivery', assigned_to = v_del, payment_method = 'credit', payment_status = 'unpaid',
+         delivered_at = null where id = any(v_ids);
+  delete from public.order_delivery_codes where order_id = any(v_ids);
+  insert into public.order_delivery_codes (order_id, code) values (v_ids[1], '135790'), (v_ids[2], '246801');
+  set local session_replication_role = origin;
+  update public.profiles set full_name = 'Dev Driver' where id = v_del   and coalesce(trim(full_name), '') = '';
+  update public.profiles set full_name = 'Asha Admin' where id = v_admin and coalesce(trim(full_name), '') = '';
+  update public.profiles set full_name = 'Pooja Picker' where id = v_pick and coalesce(trim(full_name), '') = '';
+  select count(*) into v_x1 from public.audit_log where table_name = 'delivery_code';
+  perform set_config('request.headers', '', true);
+
+  -- The generator: six digits every time, and not the same six.
+  select count(*), count(distinct c), count(*) filter (where c ~ '^[0-9]{6}$') into v_n, v_x2, v_x3
+    from (select public.new_delivery_code() as c from generate_series(1, 400)) g;
+  v_res := v_res || jsonb_build_array(case when v_n = 400 and v_x3 = 400 and v_x2 >= 395
+      and not has_function_privilege('authenticated', 'public.new_delivery_code()', 'execute')
+      and not has_function_privilege('anon', 'public.new_delivery_code()', 'execute')
+      and (select prosrc from pg_proc where oid = 'public.new_delivery_code()'::regprocedure) not like '%random()%'
+      and (select prosrc from pg_proc where oid = 'public.ensure_delivery_code()'::regprocedure) like '%new_delivery_code()%'
+      and (select prosrc from pg_proc where proname = 'dispatch_trip' and pronamespace = 'public'::regnamespace) like '%new_delivery_code()%'
+      and not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and prosrc like '%random() * 10000%')
+    then 'PASS T91a a delivery code is six digits from the strong random source, made in one place that no signed-in person can call'
+    else 'FAIL T91a ' || v_x3 || ' of ' || v_n || ' well-formed, ' || v_x2 || ' different' end);
+
+  -- Wrong codes: answered, counted, and the order stays where it is. The driver cannot read the count's table.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_txt := '';
+  v_json := public.finish_delivery(v_ids[1], '000000', 'delivery-pod/t91.jpg', 'first try');
+  if not (v_json ->> 'ok' = 'false' and v_json ->> 'reason' = 'wrong_code' and v_json ->> 'tries_left' = '4' and v_json ->> 'message' like '%4 tries left%') then v_txt := v_txt || 'try1:' || v_json::text || ' '; end if;
+  v_json := public.finish_delivery(v_ids[1], null);
+  if not (v_json ->> 'tries_left' = '3') then v_txt := v_txt || 'try2-no-code:' || v_json::text || ' '; end if;
+  v_json := public.finish_delivery(v_ids[1], '13579');                    -- one digit short
+  if not (v_json ->> 'tries_left' = '2') then v_txt := v_txt || 'try3:' || v_json::text || ' '; end if;
+  v_json := public.finish_delivery(v_ids[1], '1357900');                  -- one digit long
+  if not (v_json ->> 'tries_left' = '1' and v_json ->> 'message' like '%One try left%') then v_txt := v_txt || 'try4:' || v_json::text || ' '; end if;
+  if v_json::text like '%135790"%' or v_json ? 'code' then v_txt := v_txt || 'the-answer-gives-the-code-away '; end if;
+  select count(*) into v_n from public.order_delivery_codes;                -- a driver reads none of it
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and v_n = 0
+      and (select wrong_tries from public.order_delivery_codes where order_id = v_ids[1]) = 4
+      and (select locked_at from public.order_delivery_codes where order_id = v_ids[1]) is null
+      and (select status from public.orders where id = v_ids[1]) = 'out_for_delivery'
+      and (select count(*) from public.audit_log where table_name = 'delivery_code' and row_id = v_ids[1]::text
+              and changes ->> 'event' = 'wrong_try' and changed_by = v_del) = 4
+    then 'PASS T91b a wrong delivery code is answered and counted, not raised: four wrong tries leave four lines, one try left and the order still out for delivery'
+    else 'FAIL T91b ' || v_txt || 'tries on record ' || coalesce((select wrong_tries from public.order_delivery_codes where order_id = v_ids[1])::text, 'none') end);
+
+  -- The fifth locks it. After that the right code is refused too, and nothing more is counted or given away.
+  set local role authenticated;
+  v_txt := '';
+  v_json := public.finish_delivery(v_ids[1], '999999');
+  if not (v_json ->> 'ok' = 'false' and v_json ->> 'reason' = 'locked' and v_json ->> 'tries_left' = '0') then v_txt := v_txt || 'try5:' || v_json::text || ' '; end if;
+  v_json := public.finish_delivery(v_ids[1], '135790', 'delivery-pod/t91.jpg');            -- the RIGHT code, now locked
+  begin v_row := public.finish_delivery(v_ids[1], '000001');
+  exception when others then v_row := jsonb_build_object('raised', sqlerrm); end;
+  if not (v_json ->> 'ok' = 'false' and v_json ->> 'reason' = 'locked') then v_txt := v_txt || 'the-right-code-opened-a-locked-delivery:' || v_json::text || ' '; end if;
+  if v_json is distinct from v_row then v_txt := v_txt || 'a-locked-delivery-answers-right-and-wrong-differently '; end if;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = ''
+      and (select wrong_tries from public.order_delivery_codes where order_id = v_ids[1]) = 5
+      and (select locked_at from public.order_delivery_codes where order_id = v_ids[1]) is not null
+      and (select status from public.orders where id = v_ids[1]) = 'out_for_delivery'
+      and (select count(*) from public.audit_log where table_name = 'delivery_code' and row_id = v_ids[1]::text and changes ->> 'event' = 'locked') = 1
+      and (select count(*) from public.audit_log where table_name = 'delivery_code') = v_x1 + 5
+      and (select wrong_tries from public.order_delivery_codes where order_id = v_ids[2]) = 0
+    then 'PASS T91c the fifth wrong code locks the delivery: after that the right code is refused like any other, nothing more is counted, and other orders are untouched'
+    else 'FAIL T91c ' || v_txt || 'tries ' || coalesce((select wrong_tries from public.order_delivery_codes where order_id = v_ids[1])::text, 'none') end);
+
+  -- The old door tells nobody anything: the same refusal for the right code, a wrong one and none.
+  set local role authenticated;
+  v_txt := '';
+  begin perform public.complete_delivery(v_ids[2], '246801'); v_txt := v_txt || 'the-old-function-delivered ';
+  exception when others then v_txt2 := sqlerrm; end;
+  begin perform public.complete_delivery(v_ids[2], '000000'); v_txt := v_txt || 'the-old-function-delivered-on-a-wrong-code ';
+  exception when others then if sqlerrm is distinct from v_txt2 then v_txt := v_txt || 'different-refusals '; end if; end;
+  begin perform public.complete_delivery(v_ids[2]); v_txt := v_txt || 'the-old-function-delivered-with-no-code ';
+  exception when others then if sqlerrm is distinct from v_txt2 then v_txt := v_txt || 'different-refusals '; end if; end;
+  reset role;
+  -- Nor can anyone else's guesses count or land: another driver and a customer are turned away before the code is looked at.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_drv2, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.finish_delivery(v_ids[2], '246801'); v_txt := v_txt || 'another-driver-finished-it ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'other-driver:' || sqlerrm || ' '; end;
+  begin perform public.finish_delivery(v_ids[2], '000000'); v_txt := v_txt || 'another-driver-could-guess ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'other-driver:' || sqlerrm || ' '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.finish_delivery(v_ids[2], '246801'); v_txt := v_txt || 'a-customer-finished-it ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'customer:' || sqlerrm || ' '; end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and v_txt2 like 'This page is out of date%'
+      and (select status from public.orders where id = v_ids[2]) = 'out_for_delivery'
+      and (select wrong_tries from public.order_delivery_codes where order_id = v_ids[2]) = 0
+    then 'PASS T91d the old way to finish a delivery finishes nothing and answers the same for a right code, a wrong one and none; and only the assigned driver or office staff reach the new one at all'
+    else 'FAIL T91d ' || v_txt || coalesce(v_txt2, '') end);
+
+  -- Unlocking: office staff who may edit orders or deliveries, in scope. Not the driver, the customer or other staff.
+  v_txt := '';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.unlock_delivery_code(v_ids[1]); v_txt := v_txt || 'the-driver-unlocked-it ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'driver:' || sqlerrm || ' '; end;
+  begin perform public.delivery_code_state(v_ids[1]); v_txt := v_txt || 'the-driver-read-the-state ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'driver-state:' || sqlerrm || ' '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_ra, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.unlock_delivery_code(v_ids[1]); v_txt := v_txt || 'a-customer-unlocked-it ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'customer:' || sqlerrm || ' '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_buyer, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform public.unlock_delivery_code(v_ids[1]); v_txt := v_txt || 'a-buyer-unlocked-it ';
+  exception when insufficient_privilege then null; when others then v_txt := v_txt || 'buyer:' || sqlerrm || ' '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', v_pick, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_stats := public.delivery_code_state(v_ids[1]);
+  begin perform public.unlock_delivery_code(v_ids[2]); v_txt := v_txt || 'unlocked-one-that-was-not-locked ';
+  exception when others then if sqlerrm not like '%is not locked' then v_txt := v_txt || 'odd:' || sqlerrm || ' '; end if; end;
+  begin v_row := public.unlock_delivery_code(v_ids[1]);
+  exception when others then v_row := jsonb_build_object('raised', sqlerrm); v_txt := v_txt || 'the-unlock-was-refused:' || sqlerrm || ' '; end;
+  v_json := public.delivery_code_state(v_ids[1]);
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_txt = ''
+      and v_stats = jsonb_build_object('has_code', true, 'wrong_tries', 5, 'tries_left', 0, 'locked', true, 'locked_at', v_stats -> 'locked_at') and v_stats ->> 'locked_at' is not null
+      and v_json  = jsonb_build_object('has_code', true, 'wrong_tries', 0, 'tries_left', 5, 'locked', false, 'locked_at', null)
+      and v_row ->> 'tries_cleared' = '5' and v_row ->> 'order_number' = (select order_number from public.orders where id = v_ids[1])
+      and (select code from public.order_delivery_codes where order_id = v_ids[1]) = '135790'
+      and (select count(*) from public.audit_log where table_name = 'delivery_code' and row_id = v_ids[1]::text
+              and changes ->> 'event' = 'unlocked' and changed_by = v_pick and changed_by_name is not null) = 1
+    then 'PASS T91e only office staff who may edit orders or deliveries can unlock a delivery, and see how many wrong tries it has had; the code stays the same and the unlock is on record with their name'
+    else 'FAIL T91e ' || v_txt || 'locked state ' || coalesce(v_stats::text, 'null') || ' after ' || coalesce(v_json::text, 'null') end);
+
+  -- After the unlock the right code finishes the delivery, spaces and all.
+  perform set_config('request.jwt.claims', json_build_object('sub', v_del, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin v_json := public.finish_delivery(v_ids[1], ' 135 790 ', 'delivery-pod/t91.jpg', 'handed over');
+  exception when others then v_json := jsonb_build_object('raised', sqlerrm); end;
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_json ->> 'ok' = 'true' and v_json ? 'total_amount'
+      and (select status from public.orders where id = v_ids[1]) = 'delivered'
+      and (select pod_photo_path from public.orders where id = v_ids[1]) = 'delivery-pod/t91.jpg'
+    then 'PASS T91f once unlocked, the right code finishes the delivery'
+    else 'FAIL T91f ' || coalesce(v_json::text, 'null') end);
+
+  -- Nothing about any code in the log's own lines for all of the above.
+  v_res := v_res || jsonb_build_array(case when not exists (
+        select 1 from public.audit_log a where a.table_name in ('delivery_code', 'order_delivery_codes')
+           and (a.row_id in ('135790', '246801') or a.changes::text like '%135790%' or a.changes::text like '%246801%' or a.changes ? 'code'))
+      and (select count(*) from public.audit_log where table_name = 'delivery_code' and row_id = v_ids[1]::text) = 6
+    then 'PASS T91g the lines the log keeps for wrong tries, the lock and the unlock name the order and the person, never a code'
+    else 'FAIL T91g a code is in the log' end);
+
+  -- Alerts: one for the lock, naming the order and the person; one more when one person piles up wrong codes.
+  -- The pile is built by the super admin, who has entered no code so far: five on one order lock it and are
+  -- not yet "many"; the sixth, after an unlock, is.
+  v_json := public.security_alerts_all(1);
+  select count(*) into v_n from jsonb_array_elements(v_json) a
+   where a ->> 'key' like 'podlock:%' and a ->> 'severity' = 'high' and a ->> 'title' = 'A delivery was locked after wrong delivery codes'
+     and a ->> 'detail' like (select order_number from public.orders where id = v_ids[1]) || ' — the last wrong code was entered by ' || (select full_name from public.profiles where id = v_del) || '.%';
+  perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v_txt := '';
+  begin
+    for v_i in 1..5 loop perform public.finish_delivery(v_ids[2], '00000' || v_i); end loop;
+  exception when others then v_txt := v_txt || 'raised:' || sqlerrm || ' '; end;
+  reset role;
+  select count(*) into v_x2 from jsonb_array_elements(public.security_alerts_all(1)) a
+   where a ->> 'key' like 'podtries:%' and a ->> 'detail' like '% entered by ' || (select full_name from public.profiles where id = v_admin) || ' on %';
+  set local role authenticated;
+  begin
+    perform public.unlock_delivery_code(v_ids[2]);
+    perform public.finish_delivery(v_ids[2], '000006');
+  exception when others then v_txt := v_txt || 'raised:' || sqlerrm || ' '; end;
+  reset role;
+  select count(*) into v_x3 from jsonb_array_elements(public.security_alerts_all(1)) a
+   where a ->> 'key' like 'podtries:%' and a ->> 'severity' = 'medium' and a ->> 'title' = 'Many wrong delivery codes by one person'
+     and a ->> 'detail' like '6 wrong code(s) entered by ' || (select full_name from public.profiles where id = v_admin) || ' on 1 order(s)%';
+  v_res := v_res || jsonb_build_array(case when v_txt = '' and v_n = 1 and v_x2 = 0 and v_x3 = 1
+      and (select count(*) from jsonb_array_elements(public.security_alerts_all(1)) a where a ->> 'key' like 'podlock:%') = 2
+    then 'PASS T91h a locked delivery raises a serious alert naming the order and the person; six wrong codes by one person in an hour raise another'
+    else 'FAIL T91h ' || v_txt || 'lock alerts ' || v_n || ', many-tries alerts at five ' || v_x2 || ' and at six ' || v_x3 end);
+
+  -- A new dispatch gives a new code and a clean count; the table accepts nothing but six digits.
+  v_txt := '';
+  begin insert into public.order_delivery_codes (order_id, code) values (gen_random_uuid(), '1234'); v_txt := v_txt || 'four-digits-accepted ';
+  exception when check_violation then null; when others then null; end;
+  begin update public.order_delivery_codes set code = '12345a' where order_id = v_ids[2]; v_txt := v_txt || 'a-letter-accepted ';
+  exception when check_violation then null; end;
+  v_res := v_res || jsonb_build_array(case when v_txt = ''
+      and (select wrong_tries from public.order_delivery_codes where order_id = v_ids[2]) = 1
+      and (select obj_description('public.order_delivery_codes'::regclass)) like 'The 6-digit code%'
+      and has_function_privilege('authenticated', 'public.finish_delivery(uuid, text, text, text, jsonb)', 'execute')
+      and not has_function_privilege('anon', 'public.finish_delivery(uuid, text, text, text, jsonb)', 'execute')
+      and not has_function_privilege('anon', 'public.unlock_delivery_code(uuid)', 'execute')
+      and not has_function_privilege('anon', 'public.delivery_code_state(uuid)', 'execute')
+    then 'PASS T91i the table of codes takes six digits and nothing else; a visitor with no login can call none of the new functions'
+    else 'FAIL T91i ' || v_txt end);
+  set local session_replication_role = replica;
+  delete from public.order_delivery_codes where order_id = any(v_ids);
+  set local session_replication_role = origin;
+  perform set_config('request.jwt.claims', '', true);
+
+  -- ── T92 · one trusted source for the network address (044) ────────────────
+  v_txt := '';
+  perform set_config('request.headers', '{"x-forwarded-for":"198.51.100.9, 203.0.113.7","x-real-ip":"198.51.100.9"}', true);
+  if public.request_ip() is not null then v_txt := v_txt || 'a-forwarded-header-was-believed:' || public.request_ip() || ' '; end if;
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.7","x-forwarded-for":"198.51.100.9, 203.0.113.7","x-real-ip":"198.51.100.9"}', true);
+  if public.request_ip() is distinct from '203.0.113.7' then v_txt := v_txt || 'the-trusted-header-was-not-used:' || coalesce(public.request_ip(), 'null') || ' '; end if;
+  perform set_config('request.headers', '{"cf-connecting-ip":"  2001:db8::17  "}', true);
+  if public.request_ip() is distinct from '2001:db8::17' then v_txt := v_txt || 'ipv6:' || coalesce(public.request_ip(), 'null') || ' '; end if;
+  perform set_config('request.headers', '{"cf-connecting-ip":""}', true);
+  if public.request_ip() is not null then v_txt := v_txt || 'empty-header-not-null '; end if;
+  perform set_config('request.headers', '', true);
+  if public.request_ip() is not null then v_txt := v_txt || 'no-headers-not-null '; end if;
+  v_res := v_res || jsonb_build_array(case when v_txt = ''
+      and (select prosrc from pg_proc where oid = 'public.request_ip()'::regprocedure) not like '%x-forwarded-for%'
+      and (select prosrc from pg_proc where oid = 'public.request_ip()'::regprocedure) not like '%x-real-ip%'
+      and not has_function_privilege('authenticated', 'public.request_ip()', 'execute')
+    then 'PASS T92a a caller''s network address comes from the one header a caller cannot forge; forwarded headers they can send are ignored'
+    else 'FAIL T92a ' || v_txt end);
+
+  -- The wait after wrong passwords cannot be stepped around by sending a different forwarded address.
+  delete from public.login_attempts where email_hash = encode(sha256(convert_to('t92@example.test', 'UTF8')), 'hex');
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  for v_i in 1..5 loop
+    perform set_config('request.headers', json_build_object('cf-connecting-ip', '203.0.113.92', 'x-forwarded-for', '198.51.100.' || v_i)::text, true);
+    set local role anon;
+    perform public.record_login_attempt('t92@example.test', false, 'admin');
+    reset role;
+  end loop;
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.92","x-forwarded-for":"192.0.2.250","x-real-ip":"192.0.2.250"}', true);
+  set local role anon;
+  v_json := public.login_gate('t92@example.test');
+  reset role;
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.93"}', true);
+  set local role anon;
+  v_row := public.login_gate('t92@example.test');
+  reset role;
+  v_res := v_res || jsonb_build_array(case when v_json ->> 'allowed' = 'false' and (v_json ->> 'wait_seconds')::int > 0
+      and v_row ->> 'allowed' = 'true'
+      and (select count(distinct ip) from public.login_attempts where email_hash = encode(sha256(convert_to('t92@example.test', 'UTF8')), 'hex')) = 1
+    then 'PASS T92b five wrong passwords from one address still bring the wait, whatever forwarded address is sent along; another address is not held up'
+    else 'FAIL T92b same address ' || v_json::text || ', other address ' || v_row::text end);
+
+  -- If the trusted header ever stops arriving, an alert says so.
+  select count(*) into v_x1 from jsonb_array_elements(public.security_alerts_all(1)) a where a ->> 'key' like 'noaddress:%';
+  delete from public.login_attempts where created_at > now() - interval '1 day';
+  perform set_config('request.headers', '{"x-forwarded-for":"198.51.100.9"}', true);
+  for v_i in 1..3 loop
+    set local role anon;
+    perform public.record_login_attempt('t92@example.test', false, 'admin');
+    reset role;
+  end loop;
+  select count(*) into v_x2 from jsonb_array_elements(public.security_alerts_all(1)) a
+   where a ->> 'key' like 'noaddress:%' and a ->> 'severity' = 'medium' and a ->> 'title' = 'Sign-ins are arriving without a network address';
+  perform set_config('request.headers', '{"cf-connecting-ip":"203.0.113.94"}', true);
+  set local role anon;
+  perform public.record_login_attempt('t92@example.test', false, 'admin');
+  reset role;
+  select count(*) into v_x3 from jsonb_array_elements(public.security_alerts_all(1)) a where a ->> 'key' like 'noaddress:%';
+  v_res := v_res || jsonb_build_array(case when v_x1 = 0 and v_x2 = 1 and v_x3 = 0
+    then 'PASS T92c when sign-ins arrive with no network address an alert says the wait after wrong passwords is not working; one sign-in with an address clears it'
+    else 'FAIL T92c alerts before ' || v_x1 || ', with no address ' || v_x2 || ', with one address ' || v_x3 end);
+  delete from public.login_attempts where email_hash = encode(sha256(convert_to('t92@example.test', 'UTF8')), 'hex');
+  perform set_config('request.headers', '', true);
   perform set_config('request.jwt.claims', '', true);
 
   -- ── T81 · the safeguards check themselves (F5) ────────────────────────────

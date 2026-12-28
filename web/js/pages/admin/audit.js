@@ -36,7 +36,7 @@ export const TABLE_LABELS = {
   content_pages: 'Website pages', help_articles: 'Help articles', notification_settings: 'Notification settings',
   'auth.users': 'Logins (password / email set)', two_step: 'Two-step login', sessions: 'Sessions ended',
   alerts: 'Alerts dismissed', privacy: 'Privacy requests',
-  retention: 'Old records deleted', service_credentials: 'Tripwires',
+  retention: 'Old records deleted', service_credentials: 'Tripwires', delivery_code: 'Delivery codes: wrong tries and locks',
 };
 
 const TABS = [['changes', 'Changes'], ['access', 'Views & exports'], ['alerts', 'Alerts'], ['signins', 'Sign-ins'], ['errors', 'App errors']];
@@ -78,6 +78,18 @@ export function describeChanges(entry) {
   }
   if (entry.table_name === 'service_credentials') {
     return [{ key: `${entry.action === 'insert' ? 'stored' : 'removed'}: ${entry.changes?.name ?? 'a tripwire'}`, old: null, new: null }];
+  }
+  // Wrong delivery codes, the lock after five, and the unlock (migration 044). The code itself is never in the log.
+  if (entry.table_name === 'delivery_code' && entry.changes?.event) {
+    const c = entry.changes;
+    const order = c.order ?? 'an order';
+    const story = {
+      wrong_try: `entered a wrong delivery code for ${order} (wrong try ${c.tries} of 5)`,
+      locked: `entered a fifth wrong delivery code for ${order}: the delivery is locked`,
+      unlocked: `unlocked the delivery of ${order} after ${c.tries} wrong ${c.tries === 1 ? 'code' : 'codes'}`,
+      reissued: `${c.count} delivery ${c.count === 1 ? 'code was' : 'codes were'} issued again as 6 digits`,
+    };
+    return [{ key: story[c.event] ?? c.event, old: null, new: null }];
   }
   if (entry.table_name === 'two_step' && entry.changes?.event) {
     const c = entry.changes;

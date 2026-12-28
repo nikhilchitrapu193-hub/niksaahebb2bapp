@@ -142,6 +142,15 @@ Supabase Postgres as the backend (`supabase/`). No framework, no build step, no 
     ended. Do not loosen it to `require_two_step()` (that passes for an account with none), do not add a second
     route (recovery codes, an Edge Function with the admin key, an exception for the owner), and delete from
     `auth.mfa_factors` nowhere else.
+35. **A wrong delivery code is answered, never raised** (ADR 0043). `finish_delivery()` returns `{ok: false, …}`
+    for a wrong code so that its count of wrong tries is kept; `raise exception` there would undo the count and
+    the lock after five would lock nothing. The same goes for anything else that must count failures inside the
+    call that fails. Codes are made only by `new_delivery_code()`, never with `random()`. Nothing may compare a
+    delivery code outside `finish_delivery()`: `complete_delivery()` exists only to tell an old page to reload.
+36. **A caller's address is `cf-connecting-ip` and nothing else** (`request_ip()`, ADR 0043). Never read
+    `x-forwarded-for` or `x-real-ip`: a caller sends those as they please.
+37. **A migration that the live pages cannot work with is released after the pages**, not before, and its header
+    says so. The usual order (database first) holds only while the live pages work with the new database.
 
 ## Where things live
 ```

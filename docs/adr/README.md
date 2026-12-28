@@ -46,3 +46,4 @@ Short notes on *why* we chose something. Add a new numbered file for each signif
 | [0040](0040-copies-of-the-app.md) | Copies of the app: crawler rules, an ownership notice, a record of addresses and tripwires; what cannot be prevented |
 | [0041](0041-daily-summary-email.md) | A daily summary email, so that silence means something |
 | [0042](0042-removing-someone-elses-two-step-login.md) | One super admin can remove another person's two-step login, signed in with their own code; never recovery codes |
+| [0043](0043-delivery-code-lock-and-trusted-address.md) | A delivery code of six digits that locks after five wrong tries, which are answered and not raised; one trusted header for a caller's address |

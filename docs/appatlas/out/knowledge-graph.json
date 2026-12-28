@@ -9,15 +9,15 @@
    "region": "ap-south-1"
   },
   "discovery": {
-   "files": 414,
+   "files": 382,
    "languages": [
     [
      "js",
-     133
+     117
     ],
     [
      "md",
-     119
+     106
     ],
     [
      "yaml",
@@ -25,7 +25,7 @@
     ],
     [
      "sql",
-     52
+     49
     ],
     [
      "html",
@@ -127,7 +127,7 @@
      "admin#dashboard"
     ],
     "admin": {
-     "what_is_this": "The first screen of the admin app: today's headline numbers, customers waiting for approval, money owed (receivables tiles), open support tickets and a 14-day chart of orders and revenue. For anyone who may see the audit log, a \"Needs a look\" card lists security alerts worked out by the database (failed sign-ins, permission changes, a missing safeguard, privacy requests…), with a count on the Dashboard menu item; a super admin can dismiss one (migration 033). Since migration 042 it also lists: many delivery codes looked up by one person, a driver opening many customer numbers, every use of the delete tool, the app being opened from a web address that is not yours, and a stored key being removed.",
+     "what_is_this": "The first screen of the admin app: today's headline numbers, customers waiting for approval, money owed (receivables tiles), open support tickets and a 14-day chart of orders and revenue. For anyone who may see the audit log, a \"Needs a look\" card lists security alerts worked out by the database (failed sign-ins, permission changes, a missing safeguard, privacy requests…), with a count on the Dashboard menu item; a super admin can dismiss one (migration 033). Since migration 042 it also lists: many delivery codes looked up by one person, a driver opening many customer numbers, every use of the delete tool, the app being opened from a web address that is not yours, and a stored key being removed. Since migration 044: a delivery locked after five wrong delivery codes (with the order and the person), many wrong delivery codes by one person, and sign-ins arriving without a network address.",
      "why_it_exists": "One glance each morning shows what needs attention before the day starts: who is waiting to be approved, how much is overdue and whether orders are coming in.",
      "what_if_i_change_it": "Nothing here changes data. The city filter only changes what you are looking at.",
      "what_if_wrong": "It cannot be set up wrongly; if numbers look wrong, the cause is in the screen they come from (Orders, Payments, Customers).",
@@ -778,7 +778,9 @@
     "docs/modules/reports.md"
    ],
    "troubleshooting": [
-    "safeguard-missing"
+    "safeguard-missing",
+    "delivery-locked",
+    "no-network-address"
    ],
    "evidence": {
     "web/js/core/launch.js": "d687cf39fa3c57fa",
@@ -801,7 +803,7 @@
     "function:in_my_scope": "694957ad195a2d4e",
     "function:is_super_admin": "097aa0f273a19323",
     "function:security_alerts": "84e2a1d6bdd389fb",
-    "function:security_alerts_all": "df300d5ba7850cc2",
+    "function:security_alerts_all": "6928ca148324569b",
     "function:security_guard": "1ef947fe11c5038a",
     "function:write_audit_event": "e1578c0ad3916e65",
     "table:access_log": "4b8385792c3a36ea",
@@ -833,7 +835,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "The first screen of the admin app: today's headline numbers, customers waiting for approval, money owed (receivables tiles), open support tickets and a 14-day chart of orders and revenue. For anyone who may see the audit log, a \"Needs a look\" card lists security alerts worked out by the database (failed sign-ins, permission changes, a missing safeguard, privacy requests…), with a count on the Dashboard menu item; a super admin can dismiss one (migration 033). Since migration 042 it also lists: many delivery codes looked up by one person, a driver opening many customer numbers, every use of the delete tool, the app being opened from a web address that is not yours, and a stored key being removed.",
+       "value": "The first screen of the admin app: today's headline numbers, customers waiting for approval, money owed (receivables tiles), open support tickets and a 14-day chart of orders and revenue. For anyone who may see the audit log, a \"Needs a look\" card lists security alerts worked out by the database (failed sign-ins, permission changes, a missing safeguard, privacy requests…), with a count on the Dashboard menu item; a super admin can dismiss one (migration 033). Since migration 042 it also lists: many delivery codes looked up by one person, a driver opening many customer numbers, every use of the delete tool, the app being opened from a web address that is not yours, and a stored key being removed. Since migration 044: a delivery locked after five wrong delivery codes (with the order and the person), many wrong delivery codes by one person, and sign-ins arriving without a network address.",
        "source": "draft"
       }
      ],
@@ -922,6 +924,14 @@
         {
          "symptom": "The dashboard says \"A safeguard is missing\"",
          "solution": "The database checked itself (security_guard) and a rule it relies on is not in place: a table without row security or a policy, a function a visitor can call, a change log that could be rewritten. Treat as urgent. The alert names what and why. Fix it with a migration, or add the exception to security_guard() with the reason."
+        },
+        {
+         "symptom": "A driver cannot finish a delivery: the screen says it is locked after wrong codes",
+         "solution": "Five wrong delivery codes were entered for that order (migration 044). The delivery takes no more codes, the right one included, until office staff unlock it. A wrong code is counted on the order itself, whoever types it. Call the customer: did they receive the goods, and what code does their app show? Then open the order under Orders and press Unlock delivery (needs Orders: Edit or Fulfilment: Edit). The code stays the same and the driver gets five more tries. If the customer has the goods and the code still fails, someone with Orders: Edit can mark the order delivered with the status button."
+        },
+        {
+         "symptom": "The dashboard says sign-ins are arriving without a network address",
+         "solution": "The database trusts one header for a caller's address (cf-connecting-ip, migration 044) and recent sign-in attempts came without it. While that lasts, the wait after wrong passwords does not work and the logs show no address. Tell the developer. Nothing is to be done in the app. Two-step login still protects super admins meanwhile."
         }
        ],
        "source": "troubleshooting"
@@ -987,10 +997,27 @@
       "Open an order and check the lines",
       "Confirm it; after packing, type packed weights for loose items and save",
       "Assign a driver or add it to a trip",
-      "If a customer cannot find their 4-digit delivery code: open the order while it is out for delivery and press Show delivery code. Read it out to the customer, never to the driver. The list shows no codes, and each look-up is recorded with your name (Audit log → Views & exports); five within an hour raises an alert",
+      "If a customer cannot find their 6-digit delivery code: open the order while it is out for delivery and press Show delivery code. Read it out to the customer, never to the driver. The list shows no codes, and each look-up is recorded with your name (Audit log → Views & exports); five within an hour raises an alert",
+      "If a delivery is locked (five wrong delivery codes; the dashboard shows an alert): speak to the customer first, then open the order and press Unlock delivery. Needs Orders: Edit or Fulfilment: Edit. The code stays the same",
       "After delivery, record payment if the customer paid you directly"
      ],
      "common_errors": [
+      {
+       "symptom": "An order that is out for delivery says \"Locked.\"",
+       "solution": "Five wrong delivery codes were entered for it, so the driver cannot finish it. Call the customer: did they receive the goods, and what code do they see? Then press Unlock delivery. If one driver's orders lock more than once, look into it before unlocking."
+      },
+      {
+       "symptom": "\"2 wrong delivery codes entered so far. 3 tries left before the delivery locks.\"",
+       "solution": "Information only. Somebody typed a code that did not match. Nothing to do unless it keeps happening."
+      },
+      {
+       "symptom": "There is no Unlock delivery button on a locked order",
+       "solution": "Your role may view orders but not edit them or deliveries. Ask someone with Orders: Edit or Fulfilment: Edit."
+      },
+      {
+       "symptom": "\"Could not check for wrong delivery codes: …\"",
+       "solution": "The order still works. The count could not be read: note the message and tell the developer."
+      },
       {
        "symptom": "Under the code it says \"Not recorded: the database is one update behind (migration 039)\"",
        "solution": "The pages were released before the database update. The code shown is right. Apply migration 039 so that look-ups are recorded."
@@ -1026,6 +1053,7 @@
    "wrappers": [
     "assignDelivery",
     "deliveryCode",
+    "deliveryCodeState",
     "enableAccessLog",
     "getCustomerReceivables",
     "getOrderHistory",
@@ -1041,18 +1069,21 @@
     "recordPayment",
     "revealDeliveryCode",
     "setOrderStatus",
-    "setPackedQuantities"
+    "setPackedQuantities",
+    "unlockDeliveryCode"
    ],
    "rpcs": [
     "assign_delivery",
     "customer_receivables",
+    "delivery_code_state",
     "list_drivers",
     "log_access",
     "place_order_for",
     "record_payment",
     "reveal_delivery_code",
     "set_order_status",
-    "set_packed_quantities"
+    "set_packed_quantities",
+    "unlock_delivery_code"
    ],
    "directTables": {
     "order_status_history": [
@@ -1097,6 +1128,7 @@
      "customer_credit_limit",
      "customer_price",
      "customer_receivables",
+     "delivery_code_state",
      "delivery_fee_for",
      "effective_pricing_rule",
      "enforce_outlet_hold",
@@ -1106,6 +1138,7 @@
      "list_drivers",
      "log_access",
      "my_restaurant_id",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -1134,6 +1167,8 @@
      "slot_open",
      "stock_mode",
      "sync_order_payment_status",
+     "unlock_delivery_code",
+     "write_audit_event",
      "write_audit_log"
     ],
     "reads": [
@@ -1199,6 +1234,26 @@
     "roles": [],
     "errors": [
      {
+      "text": "Only office staff who may edit orders or deliveries can unlock a delivery",
+      "fn": "unlock_delivery_code"
+     },
+     {
+      "text": "Order not found",
+      "fn": "unlock_delivery_code"
+     },
+     {
+      "text": "Order … is not locked",
+      "fn": "unlock_delivery_code"
+     },
+     {
+      "text": "Order … is …: there is nothing to unlock",
+      "fn": "unlock_delivery_code"
+     },
+     {
+      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+      "fn": "block_audit_log_write"
+     },
+     {
       "text": "\"…\" is not sold by weight: packed quantity cannot exceed the ordered … …",
       "fn": "set_packed_quantities"
      },
@@ -1208,10 +1263,6 @@
      },
      {
       "text": "Nothing to record",
-      "fn": "set_packed_quantities"
-     },
-     {
-      "text": "Order not found",
       "fn": "set_packed_quantities"
      },
      {
@@ -1233,10 +1284,6 @@
      {
       "text": "You do not have permission to pack orders",
       "fn": "set_packed_quantities"
-     },
-     {
-      "text": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
-      "fn": "block_audit_log_write"
      },
      {
       "text": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -1283,7 +1330,7 @@
       "fn": "set_order_status"
      },
      {
-      "text": "Use Complete delivery and enter the 4-digit code the customer gives you",
+      "text": "Use Complete delivery and enter the code the customer gives you",
       "fn": "set_order_status"
      },
      {
@@ -1455,6 +1502,10 @@
       "fn": "list_drivers"
      },
      {
+      "text": "You do not have permission to see this order",
+      "fn": "delivery_code_state"
+     },
+     {
       "text": "You cannot see this account",
       "fn": "customer_receivables"
      },
@@ -1514,6 +1565,7 @@
    ],
    "coreTables": [
     "access_log",
+    "audit_log",
     "categories",
     "cities",
     "company_settings",
@@ -1567,6 +1619,7 @@
     "20261214000004_delivery_code_private.sql",
     "20261214000005_delivery_code_always.sql",
     "20261218000001_two_step_login.sql",
+    "20261223000001_audit_completeness.sql",
     "20261223000002_security_monitoring.sql",
     "20261223000003_order_safeguards.sql",
     "20261223000004_privacy_tools.sql",
@@ -1576,7 +1629,8 @@
     "20261224000001_delivery_code_and_contact_log.sql",
     "20261224000002_retention_tool.sql",
     "20261224000003_site_addresses_and_stored_keys.sql",
-    "20261224000004_daily_summary_and_alerts.sql"
+    "20261224000004_daily_summary_and_alerts.sql",
+    "20261228000001_delivery_code_lock.sql"
    ],
    "policies": {
     "access_log": [
@@ -1589,6 +1643,18 @@
       "using": "(select public.has_permission('audit', 'view'))",
       "check": "",
       "migration": "20261223000005_access_log.sql"
+     }
+    ],
+    "audit_log": [
+     {
+      "kind": "policy",
+      "name": "audit_log_select",
+      "table": "audit_log",
+      "cmd": "select",
+      "to": "authenticated",
+      "using": "(select public.has_permission('audit', 'view'))",
+      "check": "",
+      "migration": "20261015000001_foundation_cities_sectors_roles.sql"
      }
     ],
     "categories": [
@@ -2109,10 +2175,13 @@
     ]
    },
    "live": {
-    "missingFunctions": [],
+    "missingFunctions": [
+     "delivery_code_state",
+     "unlock_delivery_code"
+    ],
     "missingTables": [],
     "missingEdge": [],
-    "ready": true
+    "ready": false
    },
    "pageTests": [
     "admin: orders list opens detail and advances status via set_order_status",
@@ -2124,6 +2193,9 @@
     "admin: a picker with fulfilment:assign gets the driver dropdown from list_drivers (no team:view needed)",
     "admin: without fulfilment:assign the order detail offers no driver dropdown",
     "admin: order staff see a delivery code only when they ask for it, through the recorded look-up (reveal_delivery_code)",
+    "admin: an order shows how many wrong delivery codes were entered; a locked one offers Unlock, asks first, and tells the database",
+    "admin: staff who may only view orders see that a delivery is locked, with no Unlock button",
+    "admin: on a database one update behind (no delivery_code_state) an order that is out for delivery opens as before, with no note",
     "admin: the Orders list prints no delivery codes, and an order that is not out for delivery offers no look-up",
     "admin: when the database refuses a look-up it says why, in its own words, not just ",
     "admin: on a database one update behind (no reveal_delivery_code yet) the button still shows the code and says it was not recorded",
@@ -2293,15 +2365,29 @@
     {
      "id": "T85a",
      "text": "office staff read a delivery code only through the recorded look-up, every look-up leaves a line with who and which order, and it works only while the order is out; another city's staff, the driver and customers are refused (the customer reads their own as before)"
+    },
+    {
+     "id": "T91e",
+     "text": "only office staff who may edit orders or deliveries can unlock a delivery, and see how many wrong tries it has had; the code stays the same and the unlock is on record with their name"
+    },
+    {
+     "id": "T91h",
+     "text": "a locked delivery raises a serious alert naming the order and the person; six wrong codes by one person in an hour raise another"
+    },
+    {
+     "id": "T91i",
+     "text": "the table of codes takes six digits and nothing else; a visitor with no login can call none of the new functions"
     }
    ],
    "tested": true,
    "commits": [
+    "d7be8f5",
     "1cefbbe",
     "3565a7b",
     "7fbd910",
     "d430b93",
     "a7b6e08",
+    "26b2bd2",
     "23ac415",
     "dcd2623",
     "b2cfb31",
@@ -2323,12 +2409,14 @@
     "0014",
     "0016",
     "0022",
-    "0038"
+    "0038",
+    "0043"
    ],
    "docs": [
     "docs/modules/catalogue.md",
     "docs/modules/customer-organisation.md",
     "docs/modules/foundation.md",
+    "docs/modules/fulfilment.md",
     "docs/modules/launch-control.md",
     "docs/modules/notifications.md",
     "docs/modules/orders-plus.md",
@@ -2342,17 +2430,20 @@
     "waiting-approval",
     "dispatch-fails",
     "no-driver-dropdown",
-    "code-not-recorded"
+    "code-not-recorded",
+    "delivery-locked",
+    "delivery-code-wrong"
    ],
    "evidence": {
     "web/js/core/access-log.js": "9bfcf38000c675ab",
     "web/js/core/csv.js": "09c607c379672c1d",
     "web/js/core/notify.js": "af12b6c67b904d8e",
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/admin/orders.js": "320b668e384718c9",
+    "web/js/pages/admin/orders.js": "bdd1b0b88eef082e",
     "web/js/pages/admin/payments.js": "408a0faa8d057fe3",
     "api.js#assignDelivery": "2ede8467ad96e3e8",
     "api.js#deliveryCode": "795339ae5e887e71",
+    "api.js#deliveryCodeState": "4f58cd695df33b5e",
     "api.js#enableAccessLog": "11bc7455f73312d0",
     "api.js#getCustomerReceivables": "946a644f545fb7ae",
     "api.js#getOrderHistory": "10e9e35e75bd9912",
@@ -2369,6 +2460,7 @@
     "api.js#revealDeliveryCode": "d54656dc57011a37",
     "api.js#setOrderStatus": "ea113641427e8bd4",
     "api.js#setPackedQuantities": "83dc3a122c768050",
+    "api.js#unlockDeliveryCode": "91354733734d75ef",
     "function:allocate_customer_credits": "59fff1c012f9eaed",
     "function:allocate_payment": "25c976ca67878b1e",
     "function:allocated_to_debit_note": "d74564b6efa4e568",
@@ -2385,15 +2477,17 @@
     "function:customer_credit_limit": "14ad58940dfded67",
     "function:customer_price": "337ad71389f056f1",
     "function:customer_receivables": "7e9996279dccfe53",
+    "function:delivery_code_state": "75bbfa6f22ea2efd",
     "function:delivery_fee_for": "b2d76eb89d0db3de",
     "function:effective_pricing_rule": "9324f9e798fee9b0",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:list_drivers": "33491de5584b38f1",
     "function:log_access": "c3d74a3bc6f4a499",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -2412,18 +2506,21 @@
     "function:rebuild_order_lines": "06756090fb085133",
     "function:record_payment": "7e9a896cee10df09",
     "function:render_template": "e13acbae78be2259",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:restaurant_for_outlet": "e0a65a81ce213ed5",
     "function:reveal_delivery_code": "f082d772fb06e89a",
     "function:round_price": "835bf3194c139ed3",
-    "function:set_order_status": "ecb7c0407b29ebb6",
+    "function:set_order_status": "4a14cbb144b688a7",
     "function:set_packed_quantities": "db4bc4a6ed4d15c7",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:slot_open": "d7192dafabecd145",
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:unlock_delivery_code": "7009b78ab52e03ed",
+    "function:write_audit_event": "e1578c0ad3916e65",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
+    "table:audit_log": "29dc795724580e5d",
     "table:categories": "12c86e01e7fa12f1",
     "table:cities": "3ee19a36f64aa204",
     "table:company_settings": "fc0a73cde917016b",
@@ -2431,7 +2528,7 @@
     "table:customer_users": "848dd5a0342a64e7",
     "table:debit_notes": "b86ea647a27ce1dc",
     "table:delivery_charge_rules": "726e9cba68566b6f",
-    "table:order_delivery_codes": "2185250817212328",
+    "table:order_delivery_codes": "c7c444e101e5f65b",
     "table:order_items": "189bbf926d8ba51f",
     "table:order_line_costs": "f9423c4ba6601c97",
     "table:order_status_history": "d569dda5c393b0a8",
@@ -2492,7 +2589,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: access log, driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order items, order line costs, order status history, orders, payment allocations, payments (A receipt from a customer), products, rate limit hits, stock movements and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: access log, driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order items, order line costs, order status history, orders, payment allocations, payments (A receipt from a customer), products, rate limit hits, stock movements and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -2537,7 +2634,8 @@
         "Open an order and check the lines",
         "Confirm it; after packing, type packed weights for loose items and save",
         "Assign a driver or add it to a trip",
-        "If a customer cannot find their 4-digit delivery code: open the order while it is out for delivery and press Show delivery code. Read it out to the customer, never to the driver. The list shows no codes, and each look-up is recorded with your name (Audit log → Views & exports); five within an hour raises an alert",
+        "If a customer cannot find their 6-digit delivery code: open the order while it is out for delivery and press Show delivery code. Read it out to the customer, never to the driver. The list shows no codes, and each look-up is recorded with your name (Audit log → Views & exports); five within an hour raises an alert",
+        "If a delivery is locked (five wrong delivery codes; the dashboard shows an alert): speak to the customer first, then open the order and press Unlock delivery. Needs Orders: Edit or Fulfilment: Edit. The code stays the same",
         "After delivery, record payment if the customer paid you directly"
        ],
        "source": "draft"
@@ -2550,6 +2648,22 @@
      "parts": [
       {
        "value": [
+        {
+         "symptom": "An order that is out for delivery says \"Locked.\"",
+         "solution": "Five wrong delivery codes were entered for it, so the driver cannot finish it. Call the customer: did they receive the goods, and what code do they see? Then press Unlock delivery. If one driver's orders lock more than once, look into it before unlocking."
+        },
+        {
+         "symptom": "\"2 wrong delivery codes entered so far. 3 tries left before the delivery locks.\"",
+         "solution": "Information only. Somebody typed a code that did not match. Nothing to do unless it keeps happening."
+        },
+        {
+         "symptom": "There is no Unlock delivery button on a locked order",
+         "solution": "Your role may view orders but not edit them or deliveries. Ask someone with Orders: Edit or Fulfilment: Edit."
+        },
+        {
+         "symptom": "\"Could not check for wrong delivery codes: …\"",
+         "solution": "The order still works. The count could not be read: note the message and tell the developer."
+        },
         {
          "symptom": "Under the code it says \"Not recorded: the database is one update behind (migration 039)\"",
          "solution": "The pages were released before the database update. The code shown is right. Apply migration 039 so that look-ups are recorded."
@@ -2586,12 +2700,40 @@
         {
          "symptom": "Under a delivery code it says \"Not recorded: the database is one update behind\"",
          "solution": "The pages were released before migration 039 was applied to the database, so there is no look-up function to record with yet. The code shown is right. Apply migration 039; from then on each look-up is recorded."
+        },
+        {
+         "symptom": "A driver cannot finish a delivery: the screen says it is locked after wrong codes",
+         "solution": "Five wrong delivery codes were entered for that order (migration 044). The delivery takes no more codes, the right one included, until office staff unlock it. A wrong code is counted on the order itself, whoever types it. Call the customer: did they receive the goods, and what code does their app show? Then open the order under Orders and press Unlock delivery (needs Orders: Edit or Fulfilment: Edit). The code stays the same and the driver gets five more tries. If the customer has the goods and the code still fails, someone with Orders: Edit can mark the order delivered with the status button."
+        },
+        {
+         "symptom": "The driver's screen says the code is not the code for this order",
+         "solution": "The digits typed do not match the order's code. Codes are six digits since migration 044; the customer sees theirs under My orders while the order is out for delivery. Ask the customer to read the code out again from their app. If they cannot find it, they call the office, and staff read it out to the customer (Orders → the order → Show delivery code), never to the driver. Do not guess: the fifth wrong code locks the delivery."
         }
        ],
        "source": "troubleshooting"
       },
       {
        "value": [
+        {
+         "symptom": "Only office staff who may edit orders or deliveries can unlock a delivery",
+         "solution": "Message from the database (unlock_delivery_code). It names what to fix."
+        },
+        {
+         "symptom": "Order not found",
+         "solution": "Message from the database (unlock_delivery_code). It names what to fix."
+        },
+        {
+         "symptom": "Order … is not locked",
+         "solution": "Message from the database (unlock_delivery_code). It names what to fix."
+        },
+        {
+         "symptom": "Order … is …: there is nothing to unlock",
+         "solution": "Message from the database (unlock_delivery_code). It names what to fix."
+        },
+        {
+         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
+         "solution": "Message from the database (block_audit_log_write). It names what to fix."
+        },
         {
          "symptom": "\"…\" is not sold by weight: packed quantity cannot exceed the ordered … …",
          "solution": "Message from the database (set_packed_quantities). It names what to fix."
@@ -2602,10 +2744,6 @@
         },
         {
          "symptom": "Nothing to record",
-         "solution": "Message from the database (set_packed_quantities). It names what to fix."
-        },
-        {
-         "symptom": "Order not found",
          "solution": "Message from the database (set_packed_quantities). It names what to fix."
         },
         {
@@ -2627,10 +2765,6 @@
         {
          "symptom": "You do not have permission to pack orders",
          "solution": "Message from the database (set_packed_quantities). It names what to fix."
-        },
-        {
-         "symptom": "The audit log is a record of what happened: entries cannot be changed or deleted, by anyone.",
-         "solution": "Message from the database (block_audit_log_write). It names what to fix."
         },
         {
          "symptom": "Order … cannot go out: deliveries to … are on hold (…). A super admin releases the hold under Customers -> Account; or take the order off the trip.",
@@ -2677,20 +2811,8 @@
          "solution": "Message from the database (set_order_status). It names what to fix."
         },
         {
-         "symptom": "Use Complete delivery and enter the 4-digit code the customer gives you",
+         "symptom": "Use Complete delivery and enter the code the customer gives you",
          "solution": "Message from the database (set_order_status). It names what to fix."
-        },
-        {
-         "symptom": "You cannot move this order from … to …",
-         "solution": "Message from the database (set_order_status). It names what to fix."
-        },
-        {
-         "symptom": "Order … has no delivery code",
-         "solution": "Message from the database (reveal_delivery_code). It names what to fix."
-        },
-        {
-         "symptom": "Order … is …: a delivery code is only needed while an order is out for delivery",
-         "solution": "Message from the database (reveal_delivery_code). It names what to fix."
         }
        ],
        "source": "database"
@@ -3750,7 +3872,7 @@
     "function:in_my_scope": "694957ad195a2d4e",
     "function:receive_goods": "4d0a5983ac8cffe4",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:goods_receipt_items": "ec4a9989ed2dd715",
     "table:goods_receipts": "1f86f5b60fd36b52",
     "table:orders": "21019e32266533a5",
@@ -4807,7 +4929,7 @@
     "function:queue_notification": "fe0c568c21b91be7",
     "function:rate_limit_ok": "99410bd4f340775b",
     "function:render_template": "e13acbae78be2259",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:require_two_step": "66bb2db44b4fc28b",
     "function:save_outlet": "b1f2ac9f395ffc3a",
     "function:set_customer_document": "be450745871d3a85",
@@ -4821,7 +4943,7 @@
     "function:two_step_required": "b1391f2d16a30b46",
     "function:two_step_verified": "149ac685a7f97a74",
     "function:warehouse_for_pincode": "f2bcdea3360fc459",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
     "table:cities": "3ee19a36f64aa204",
     "table:company_settings": "fc0a73cde917016b",
@@ -5647,7 +5769,7 @@
     "function:is_super_admin": "097aa0f273a19323",
     "function:rate_limit_ok": "99410bd4f340775b",
     "function:remove_two_step_for": "3c90901e55fd2c04",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:require_two_step": "66bb2db44b4fc28b",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:two_step_ok": "a206c0069e4441dc",
@@ -5655,7 +5777,7 @@
     "function:two_step_users": "a84005964c6a0e8f",
     "function:two_step_verified": "149ac685a7f97a74",
     "function:write_audit_event": "e1578c0ad3916e65",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:audit_log": "29dc795724580e5d",
     "table:cities": "3ee19a36f64aa204",
     "table:company_settings": "fc0a73cde917016b",
@@ -6007,6 +6129,7 @@
      "ensure_delivery_code",
      "has_two_step_factor",
      "is_super_admin",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -6760,9 +6883,10 @@
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:credit_notes_apply": "de9c8d69d58b264f",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_two_step_factor": "48c99284eac4dad8",
     "function:is_super_admin": "097aa0f273a19323",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -6782,7 +6906,7 @@
     "function:two_step_required": "b1391f2d16a30b46",
     "function:two_step_status": "04e6e72c5f569d0b",
     "function:two_step_verified": "149ac685a7f97a74",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:audit_log": "29dc795724580e5d",
     "table:cash_settlements": "8ac431c7a8cb0ca7",
     "table:company_settings": "fc0a73cde917016b",
@@ -6853,7 +6977,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: cash settlements, company settings, coupon redemptions, coupons (Discount codes (Settings → Coupons)), credit notes (A credit owed to a customer (from a resolved issue)), debit notes (An extra charge to a customer (crate not returned, late fee…)), delivery returns, driver cash, goods receipt items, goods receipts (One note per delivery), notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order issues, order items, order line costs, order status history, orders, payment allocations, payments (A receipt from a customer), products, purchase order items, purchase orders (draft (buyer builds it) → sent (approved; shown to the supplier) → part_received / closed (by receipts or by hand) · cancelled), quotes, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock batches (Receipts with an expiry date, for FEFO picking and expiry write-off), stock movements, support tickets, ticket messages, trip orders, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: cash settlements, company settings, coupon redemptions, coupons (Discount codes (Settings → Coupons)), credit notes (A credit owed to a customer (from a resolved issue)), debit notes (An extra charge to a customer (crate not returned, late fee…)), delivery returns, driver cash, goods receipt items, goods receipts (One note per delivery), notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order issues, order items, order line costs, order status history, orders, payment allocations, payments (A receipt from a customer), products, purchase order items, purchase orders (draft (buyer builds it) → sent (approved; shown to the supplier) → part_received / closed (by receipts or by hand) · cancelled), quotes, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock batches (Receipts with an expiry date, for FEFO picking and expiry write-off), stock movements, support tickets, ticket messages, trip orders, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -7737,6 +7861,7 @@
      "my_data_export",
      "my_outlet_id",
      "my_restaurant_id",
+     "new_delivery_code",
      "note_site_address",
      "notify_customer_approved",
      "notify_order_status",
@@ -9191,7 +9316,7 @@
     "function:effective_pricing_rule": "9324f9e798fee9b0",
     "function:end_session": "a64897ffec8919fc",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:has_two_step_factor": "48c99284eac4dad8",
     "function:host_is_ours": "c70b670adac20994",
@@ -9201,6 +9326,7 @@
     "function:my_data_export": "0c15e11cace62142",
     "function:my_outlet_id": "c41c0a532c471509",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:note_site_address": "c6fb1648daeba386",
     "function:notify_customer_approved": "e25ff21de157d553",
     "function:notify_order_status": "0d552a14dfc258f9",
@@ -9226,7 +9352,7 @@
     "function:remove_service_credential": "af22cdd57335dd0b",
     "function:render_template": "e13acbae78be2259",
     "function:request_data_action": "f3c682f23a66667c",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:require_two_step": "66bb2db44b4fc28b",
     "function:restaurant_for_outlet": "e0a65a81ce213ed5",
     "function:retention_check": "2270dbff8a4b47e2",
@@ -9240,7 +9366,7 @@
     "function:save_service_credential": "3ec939d5b7454136",
     "function:scheduler_ready": "99317c366c35a06d",
     "function:security_alerts": "84e2a1d6bdd389fb",
-    "function:security_alerts_all": "df300d5ba7850cc2",
+    "function:security_alerts_all": "6928ca148324569b",
     "function:security_guard": "1ef947fe11c5038a",
     "function:send_daily_summary_now": "f407f7e04b9f40f3",
     "function:send_test_alert_email": "216bbd595f2bf5b0",
@@ -9257,7 +9383,7 @@
     "function:two_step_required": "b1391f2d16a30b46",
     "function:two_step_verified": "149ac685a7f97a74",
     "function:write_audit_event": "e1578c0ad3916e65",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
     "table:alert_dismissals": "b9dca60f5d2a5a5f",
     "table:alert_emails": "f3db65c78dcd138c",
@@ -9350,7 +9476,7 @@
        "source": "draft"
       },
       {
-       "value": "Changes: access log, client errors, company settings, consents, driver cash, login attempts, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order items, order line costs, order status history, orders, outlets (Delivery points of a customer account), payment allocations, payments (A receipt from a customer), products, rate limit hits, restaurants (A customer account of any sector (the table name predates sectors)), scheduled jobs, service credentials, site addresses, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements, support tickets, ticket messages, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log). Runs on the server: send-notifications (Edge Function).",
+       "value": "Changes: access log, client errors, company settings, consents, driver cash, login attempts, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order items, order line costs, order status history, orders, outlets (Delivery points of a customer account), payment allocations, payments (A receipt from a customer), products, rate limit hits, restaurants (A customer account of any sector (the table name predates sectors)), scheduled jobs, service credentials, site addresses, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements, support tickets, ticket messages, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log). Runs on the server: send-notifications (Edge Function).",
        "source": "graph"
       }
      ],
@@ -10600,7 +10726,7 @@
      "admin#audit"
     ],
     "admin": {
-     "what_is_this": "Five tabs. Views & exports (since migration 036): which admin screens with people's details each member of staff opened, which orders, tickets, photos, bills and documents, and every export or print-out with its number of rows — recorded by the app as people use it, so someone reading the database with their own tools leaves no line there. Since migration 039 it also holds every delivery code looked up by office staff and every customer number opened by a driver, written by the database itself at the moment it hands them over. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, any safeguard the database finds missing, and since migration 042: many delivery codes looked up, a driver opening many customer numbers, every use of the delete tool, the app being opened from an address that is not yours, and a stored key being removed; since migration 043: a super admin removing someone else's two-step login, with both names. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory.",
+     "what_is_this": "Five tabs. Views & exports (since migration 036): which admin screens with people's details each member of staff opened, which orders, tickets, photos, bills and documents, and every export or print-out with its number of rows — recorded by the app as people use it, so someone reading the database with their own tools leaves no line there. Since migration 039 it also holds every delivery code looked up by office staff and every customer number opened by a driver, written by the database itself at the moment it hands them over. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, any safeguard the database finds missing, and since migration 042: many delivery codes looked up, a driver opening many customer numbers, every use of the delete tool, the app being opened from an address that is not yours, and a stored key being removed; since migration 043: a super admin removing someone else's two-step login, with both names; since migration 044: a delivery locked after five wrong delivery codes, many wrong codes by one person, and sign-ins arriving without a network address. Under Changes, \"Delivery codes: wrong tries and locks\" lists each wrong code, lock and unlock with the person's name and the order, never the code. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory.",
      "why_it_exists": "To answer \"who changed this price?\" or \"who approved this customer?\" without guessing.",
      "what_if_i_change_it": "Nothing can be changed here; the log is written automatically by the database.",
      "what_if_wrong": "It cannot be set up wrongly. If an entry looks missing, check whether the table keeps its own ledger instead (stock, prices, order status). Sign-ins shows only attempts made through this app's pages: someone using the database service directly does not appear there. Views are recorded on their own tab, Views & exports, not among the changes.",
@@ -11105,6 +11231,7 @@
    ],
    "tested": true,
    "commits": [
+    "d7be8f5",
     "d5eb6ef",
     "1cefbbe",
     "3565a7b",
@@ -11144,7 +11271,7 @@
    "evidence": {
     "web/js/core/csv.js": "09c607c379672c1d",
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/admin/audit.js": "875bbb5adf800526",
+    "web/js/pages/admin/audit.js": "97fa61f35f5a600d",
     "web/js/pages/admin/dashboard.js": "73f75b6dcbeee79c",
     "api.js#dismissAlert": "2c4457a35948fbf7",
     "api.js#listAccessLog": "6c3715bb13f890a8",
@@ -11160,7 +11287,7 @@
     "function:host_is_ours": "c70b670adac20994",
     "function:is_super_admin": "097aa0f273a19323",
     "function:security_alerts": "84e2a1d6bdd389fb",
-    "function:security_alerts_all": "df300d5ba7850cc2",
+    "function:security_alerts_all": "6928ca148324569b",
     "function:security_guard": "1ef947fe11c5038a",
     "function:write_audit_event": "e1578c0ad3916e65",
     "table:access_log": "4b8385792c3a36ea",
@@ -11187,7 +11314,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "Five tabs. Views & exports (since migration 036): which admin screens with people's details each member of staff opened, which orders, tickets, photos, bills and documents, and every export or print-out with its number of rows — recorded by the app as people use it, so someone reading the database with their own tools leaves no line there. Since migration 039 it also holds every delivery code looked up by office staff and every customer number opened by a driver, written by the database itself at the moment it hands them over. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, any safeguard the database finds missing, and since migration 042: many delivery codes looked up, a driver opening many customer numbers, every use of the delete tool, the app being opened from an address that is not yours, and a stored key being removed; since migration 043: a super admin removing someone else's two-step login, with both names. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory.",
+       "value": "Five tabs. Views & exports (since migration 036): which admin screens with people's details each member of staff opened, which orders, tickets, photos, bills and documents, and every export or print-out with its number of rows — recorded by the app as people use it, so someone reading the database with their own tools leaves no line there. Since migration 039 it also holds every delivery code looked up by office staff and every customer number opened by a driver, written by the database itself at the moment it hands them over. Changes: who changed what and when — prices, orders and the lines inside them, payments, customers, team members, roles, permissions and settings — with old and new values and the person's name and role as they were at the time, so history stays readable after an account is removed. Entries cannot be changed or deleted by anyone, the service key included, and a delivery code is never copied into them. Alerts: the full list behind the dashboard's \"Needs a look\" — repeated failed sign-ins, a password accepted without its two-step code, permission and access changes, deep price cuts, changes outside working hours, bulk deletions, privacy requests, any safeguard the database finds missing, and since migration 042: many delivery codes looked up, a driver opening many customer numbers, every use of the delete tool, the app being opened from an address that is not yours, and a stored key being removed; since migration 043: a super admin removing someone else's two-step login, with both names; since migration 044: a delivery locked after five wrong delivery codes, many wrong codes by one person, and sign-ins arriving without a network address. Under Changes, \"Delivery codes: wrong tries and locks\" lists each wrong code, lock and unlock with the person's name and the order, never the code. Sign-ins: attempts made through this app's login pages, with the network address. App errors: faults the app reported from people's browsers, including anything the security policy refused. Stock movements have their own ledger under Inventory.",
        "source": "draft"
       }
      ],
@@ -11888,7 +12015,7 @@
     "function:publish_price": "c84470371e4893a1",
     "function:round_price": "835bf3194c139ed3",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:benchmark_sources": "6ce61f1cb8f6d28c",
     "table:categories": "12c86e01e7fa12f1",
     "table:price_history": "49f502a09f2bf4fc",
@@ -13720,7 +13847,7 @@
     "function:in_my_scope": "694957ad195a2d4e",
     "function:preferred_rate": "1124fb52f9660120",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:categories": "12c86e01e7fa12f1",
     "table:order_items": "189bbf926d8ba51f",
     "table:orders": "21019e32266533a5",
@@ -14616,7 +14743,7 @@
     "function:set_purchase_order_status": "191cb7851919e9bd",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:update_purchase_order": "50f8f88ebdf482e8",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:company_settings": "fc0a73cde917016b",
     "table:goods_receipt_items": "ec4a9989ed2dd715",
     "table:goods_receipts": "1f86f5b60fd36b52",
@@ -15430,9 +15557,9 @@
     "function:log_access": "c3d74a3bc6f4a499",
     "function:rate_limit_ok": "99410bd4f340775b",
     "function:receive_goods": "4d0a5983ac8cffe4",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
     "table:goods_receipt_items": "ec4a9989ed2dd715",
     "table:goods_receipts": "1f86f5b60fd36b52",
@@ -16442,7 +16569,7 @@
     "function:in_my_scope": "694957ad195a2d4e",
     "function:pick_list": "df78f8ba75fc4607",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "function:write_off_expired": "6dec0847f5396006",
     "table:categories": "12c86e01e7fa12f1",
     "table:order_items": "189bbf926d8ba51f",
@@ -16625,7 +16752,7 @@
      "admin#trips"
     ],
     "admin": {
-     "what_is_this": "Trip sheets: a driver, a vehicle and a set of confirmed or packed orders. Dispatch sends every packed order out for delivery with a 4-digit delivery code; close the trip when done. Staff can also complete a delivery here when the driver cannot. The code itself is not shown on this screen: the customer has it in their app, and office staff look it up from Orders, where each look-up is recorded (migration 039).",
+     "what_is_this": "Trip sheets: a driver, a vehicle and a set of confirmed or packed orders. Dispatch sends every packed order out for delivery with a 6-digit delivery code; close the trip when done. Staff can also complete a delivery here when the driver cannot. The code itself is not shown on this screen: the customer has it in their app, and office staff look it up from Orders, where each look-up is recorded (migration 039).",
      "why_it_exists": "One van, one route, one driver accountable for the cash and the delivery codes.",
      "what_if_i_change_it": "Dispatch changes every order on the trip to out for delivery and messages the customers. Completing a delivery here needs the photo and code just like the driver app.",
      "what_if_wrong": "Dispatch fails when an order has no driver, or when an order is for a location on a delivery hold (the message names it: release the hold or take the order off the trip). The driver needs a loading photo before starting deliveries on the trip.",
@@ -16707,6 +16834,7 @@
      "in_my_scope",
      "list_drivers",
      "log_access",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -16908,7 +17036,8 @@
     "20261223000003_order_safeguards.sql",
     "20261223000005_access_log.sql",
     "20261223000007_photo_retention.sql",
-    "20261224000001_delivery_code_and_contact_log.sql"
+    "20261224000001_delivery_code_and_contact_log.sql",
+    "20261228000001_delivery_code_lock.sql"
    ],
    "policies": {
     "access_log": [
@@ -17077,6 +17206,7 @@
    ],
    "tested": true,
    "commits": [
+    "d7be8f5",
     "1cefbbe",
     "3565a7b",
     "a7b6e08",
@@ -17093,7 +17223,8 @@
    ],
    "adrs": [
     "0016",
-    "0034"
+    "0034",
+    "0043"
    ],
    "docs": [
     "docs/modules/foundation.md",
@@ -17131,13 +17262,14 @@
     "function:block_audit_log_write": "d461df086cd6e32b",
     "function:create_trip": "590d6199399bd2b6",
     "function:credit_note_unallocated": "916831cfba8145b6",
-    "function:dispatch_trip": "eb6ba37516af5fa6",
+    "function:dispatch_trip": "23b9656dd803640b",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:list_drivers": "33491de5584b38f1",
     "function:log_access": "c3d74a3bc6f4a499",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -17149,13 +17281,13 @@
     "function:queue_notification": "fe0c568c21b91be7",
     "function:rate_limit_ok": "99410bd4f340775b",
     "function:render_template": "e13acbae78be2259",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:set_trip_status": "b6b0de9aefb6bdd6",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
-    "table:order_delivery_codes": "2185250817212328",
+    "table:order_delivery_codes": "c7c444e101e5f65b",
     "table:order_status_history": "d569dda5c393b0a8",
     "table:orders": "21019e32266533a5",
     "table:profiles": "73072533e06cc1bc",
@@ -17171,7 +17303,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "Trip sheets: a driver, a vehicle and a set of confirmed or packed orders. Dispatch sends every packed order out for delivery with a 4-digit delivery code; close the trip when done. Staff can also complete a delivery here when the driver cannot. The code itself is not shown on this screen: the customer has it in their app, and office staff look it up from Orders, where each look-up is recorded (migration 039).",
+       "value": "Trip sheets: a driver, a vehicle and a set of confirmed or packed orders. Dispatch sends every packed order out for delivery with a 6-digit delivery code; close the trip when done. Staff can also complete a delivery here when the driver cannot. The code itself is not shown on this screen: the customer has it in their app, and office staff look it up from Orders, where each look-up is recorded (migration 039).",
        "source": "draft"
       }
      ],
@@ -17201,7 +17333,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: access log, driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order status history, orders, payment allocations, payments (A receipt from a customer), rate limit hits, trip orders and trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot). Every change is recorded in the audit log (Settings → Audit log). Stores files in: trip-photos.",
+       "value": "Changes: access log, driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order status history, orders, payment allocations, payments (A receipt from a customer), rate limit hits, trip orders and trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot). Every change is recorded in the audit log (Settings → Audit log). Stores files in: trip-photos.",
        "source": "graph"
       }
      ],
@@ -17633,7 +17765,7 @@
     "function:driver_cash_summary": "4971bb749648b40d",
     "function:has_permission": "70055d2d5a303c31",
     "function:settle_driver_cash": "c08826f4268c1a3e",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:cash_settlements": "8ac431c7a8cb0ca7",
     "table:driver_cash": "a8448da089d9a568",
     "table:profiles": "73072533e06cc1bc",
@@ -18448,6 +18580,7 @@
      "ensure_delivery_code",
      "has_permission",
      "in_my_scope",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -18693,9 +18826,10 @@
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:credit_notes_apply": "de9c8d69d58b264f",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -18709,7 +18843,7 @@
     "function:resolve_issue": "32734aa4c044eee7",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:order_issues": "952978c9210b685e",
     "table:orders": "21019e32266533a5",
@@ -18753,7 +18887,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: credit notes (A credit owed to a customer (from a resolved issue)), driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order issues, orders, payment allocations and payments (A receipt from a customer). Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: credit notes (A credit owed to a customer (from a resolved issue)), driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order issues, orders, payment allocations and payments (A receipt from a customer). Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -18957,6 +19091,7 @@
      "ensure_delivery_code",
      "has_permission",
      "in_my_scope",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -19461,9 +19596,10 @@
     "function:customer_credit_limit": "14ad58940dfded67",
     "function:customer_receivables": "7e9996279dccfe53",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -19480,7 +19616,7 @@
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:void_payment": "79d9fea71d15472b",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:debit_notes": "b86ea647a27ce1dc",
     "table:orders": "21019e32266533a5",
@@ -19528,7 +19664,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: debit notes (An extra charge to a customer (crate not returned, late fee…)), driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), orders, payment allocations and payments (A receipt from a customer). Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: debit notes (An extra charge to a customer (crate not returned, late fee…)), driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), orders, payment allocations and payments (A receipt from a customer). Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -19816,6 +19952,7 @@
      "ensure_delivery_code",
      "has_permission",
      "in_my_scope",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -20318,9 +20455,10 @@
     "function:customer_credit_limit": "14ad58940dfded67",
     "function:customer_receivables": "7e9996279dccfe53",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -20337,7 +20475,7 @@
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:void_payment": "79d9fea71d15472b",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:debit_notes": "b86ea647a27ce1dc",
     "table:orders": "21019e32266533a5",
@@ -20385,7 +20523,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: debit notes (An extra charge to a customer (crate not returned, late fee…)), driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), orders, payment allocations and payments (A receipt from a customer). Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: debit notes (An extra charge to a customer (crate not returned, late fee…)), driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), orders, payment allocations and payments (A receipt from a customer). Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -20677,6 +20815,7 @@
      "ensure_delivery_code",
      "has_permission",
      "mark_notification",
+     "new_delivery_code",
      "notify_customer_approved",
      "notify_order_status",
      "notify_receipt",
@@ -21642,9 +21781,10 @@
     "function:delivery_photos_removed": "79cdbfe2b7cf2e29",
     "function:effective_pricing_rule": "9324f9e798fee9b0",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:mark_notification": "59c22c3f5b783570",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_customer_approved": "e25ff21de157d553",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
@@ -21675,7 +21815,7 @@
     "function:sync_primary_outlet_from_restaurant": "f6af2252ada584ee",
     "function:sync_restaurant_from_primary_outlet": "892c1f14157eef3d",
     "function:trip_photo_due": "78cb312f4eda99e0",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "fc0a73cde917016b",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -21749,7 +21889,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: company settings, driver cash, notification settings (Which channels each event uses and its wording), notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order items, order line costs, order status history, orders, outlets (Delivery points of a customer account), payment allocations, payments (A receipt from a customer), products, restaurants (A customer account of any sector (the table name predates sectors)), standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log). Runs on the server: send-notifications (Edge Function).",
+       "value": "Changes: company settings, driver cash, notification settings (Which channels each event uses and its wording), notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order items, order line costs, order status history, orders, outlets (Delivery points of a customer account), payment allocations, payments (A receipt from a customer), products, restaurants (A customer account of any sector (the table name predates sectors)), standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log). Runs on the server: send-notifications (Edge Function).",
        "source": "graph"
       }
      ],
@@ -22768,10 +22908,10 @@
     "function:rate_limit_ok": "99410bd4f340775b",
     "function:render_template": "e13acbae78be2259",
     "function:reply_ticket": "e8fd340677c39d1a",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:set_ticket": "311ba88828f42716",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
     "table:company_settings": "fc0a73cde917016b",
     "table:customer_users": "848dd5a0342a64e7",
@@ -24683,7 +24823,7 @@
     "function:set_quote_status": "e7ea89a03f092411",
     "function:set_standing_order_active": "6d9f47892060ccd0",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:customer_users": "848dd5a0342a64e7",
     "table:outlets": "124fef2e7af78df3",
     "table:price_list_items": "704e099776619b8c",
@@ -25557,7 +25697,7 @@
      "restaurant#orders"
     ],
     "admin": {
-     "what_is_this": "The customer's order history and order detail, with edit or cancel inside the sector's edit window, reorder, invoice and report an issue on a delivered order. While an order is out for delivery it shows the 4-digit delivery code the driver will ask for. An edit names the version of the order it was made on; if someone else has changed the order since, the edit is refused with a message to reopen it, instead of overwriting their change (migration 034).",
+     "what_is_this": "The customer's order history and order detail, with edit or cancel inside the sector's edit window, reorder, invoice and report an issue on a delivered order. While an order is out for delivery it shows the 6-digit delivery code the driver will ask for (four digits before migration 044). Five wrong codes typed by the driver lock the delivery until the office unlocks it; the customer's code does not change. An edit names the version of the order it was made on; if someone else has changed the order since, the edit is refused with a message to reopen it, instead of overwriting their change (migration 034).",
      "why_it_exists": "Customers track their orders and fix mistakes themselves within the window.",
      "what_if_i_change_it": "Editing or cancelling inside the window changes the order; after it, the detail says \"Call us to make changes\".",
      "what_if_wrong": "An issue reported on the wrong order goes to the wrong investigation.",
@@ -25640,6 +25780,7 @@
      "in_my_scope",
      "my_customer_role",
      "my_restaurant_id",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -26594,7 +26735,8 @@
    "troubleshooting": [
     "member-sees-no-orders",
     "delivery-code-customer",
-    "order-changed-after-opened"
+    "order-changed-after-opened",
+    "delivery-code-wrong"
    ],
    "evidence": {
     "web/js/pages/restaurant/cart.js": "82f88c234a72354e",
@@ -26626,11 +26768,12 @@
     "function:edit_order_v1_legacy": "e40e1faa800c310d",
     "function:effective_pricing_rule": "9324f9e798fee9b0",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:my_customer_role": "bbf8220e7fb758d3",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -26652,7 +26795,7 @@
     "function:slot_open": "d7192dafabecd145",
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "fc0a73cde917016b",
     "table:coupon_redemptions": "9cdabb27aa1bd822",
@@ -26688,7 +26831,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "The customer's order history and order detail, with edit or cancel inside the sector's edit window, reorder, invoice and report an issue on a delivered order. While an order is out for delivery it shows the 4-digit delivery code the driver will ask for. An edit names the version of the order it was made on; if someone else has changed the order since, the edit is refused with a message to reopen it, instead of overwriting their change (migration 034).",
+       "value": "The customer's order history and order detail, with edit or cancel inside the sector's edit window, reorder, invoice and report an issue on a delivered order. While an order is out for delivery it shows the 6-digit delivery code the driver will ask for (four digits before migration 044). Five wrong codes typed by the driver lock the delivery until the office unlocks it; the customer's code does not change. An edit names the version of the order it was made on; if someone else has changed the order since, the edit is refused with a message to reopen it, instead of overwriting their change (migration 034).",
        "source": "draft"
       }
      ],
@@ -26718,7 +26861,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: coupon redemptions, driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order issues, order items, order line costs, order status history, orders, payment allocations, payments (A receipt from a customer), products, stock movements and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: coupon redemptions, driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order issues, order items, order line costs, order status history, orders, payment allocations, payments (A receipt from a customer), products, stock movements and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -26786,6 +26929,10 @@
         {
          "symptom": "\"This order was changed after you opened it\"",
          "solution": "Someone else changed the order while the edit box was open (migration 034). Close the box, open the order again and make the change on the latest version."
+        },
+        {
+         "symptom": "The driver's screen says the code is not the code for this order",
+         "solution": "The digits typed do not match the order's code. Codes are six digits since migration 044; the customer sees theirs under My orders while the order is out for delivery. Ask the customer to read the code out again from their app. If they cannot find it, they call the office, and staff read it out to the customer (Orders → the order → Show delivery code), never to the driver. Do not guess: the fifth wrong code locks the delivery."
         }
        ],
        "source": "troubleshooting"
@@ -27486,6 +27633,7 @@
      "ensure_delivery_code",
      "my_customer_role",
      "my_restaurant_id",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -27841,9 +27989,10 @@
     "function:check_product_variant": "4465cd26f7d92186",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:my_customer_role": "bbf8220e7fb758d3",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -27856,7 +28005,7 @@
     "function:render_template": "e13acbae78be2259",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:customer_users": "848dd5a0342a64e7",
     "table:order_items": "189bbf926d8ba51f",
     "table:order_status_history": "d569dda5c393b0a8",
@@ -27904,7 +28053,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order status history, orders, payment allocations, payments (A receipt from a customer), products, stock movements and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order status history, orders, payment allocations, payments (A receipt from a customer), products, stock movements and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -28139,6 +28288,7 @@
      "my_outlet_id",
      "my_restaurant_id",
      "my_spend_report",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -29084,13 +29234,14 @@
     "function:delivery_fee_for": "b2d76eb89d0db3de",
     "function:effective_pricing_rule": "9324f9e798fee9b0",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:in_my_scope": "694957ad195a2d4e",
     "function:my_customer_role": "bbf8220e7fb758d3",
     "function:my_outlet_id": "c41c0a532c471509",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
     "function:my_spend_report": "29ef505bb080f527",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -29114,7 +29265,7 @@
     "function:slot_open": "d7192dafabecd145",
     "function:stock_mode": "d0ea71281394e621",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "fc0a73cde917016b",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -29183,7 +29334,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order items, order line costs, order status history, orders, payment allocations, payments (A receipt from a customer), products, quotes, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order items, order line costs, order status history, orders, payment allocations, payments (A receipt from a customer), products, quotes, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -29865,7 +30016,7 @@
     "function:set_ticket": "311ba88828f42716",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:support_channels": "6ff7473637389358",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:company_settings": "fc0a73cde917016b",
     "table:customer_users": "848dd5a0342a64e7",
     "table:help_articles": "e332e6fc98a7cceb",
@@ -30779,7 +30930,7 @@
     "function:queue_notification": "fe0c568c21b91be7",
     "function:rate_limit_ok": "99410bd4f340775b",
     "function:render_template": "e13acbae78be2259",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:save_outlet": "b1f2ac9f395ffc3a",
     "function:set_customer_document": "be450745871d3a85",
     "function:set_customer_user": "18e91e7f06b623d5",
@@ -30791,7 +30942,7 @@
     "function:update_my_profile": "4032b5e7446c7965",
     "function:update_my_restaurant": "53894a01708ed2d5",
     "function:warehouse_for_pincode": "f2bcdea3360fc459",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
     "table:cities": "3ee19a36f64aa204",
     "table:credit_notes": "e37f50f03fb2fe11",
@@ -31060,21 +31211,34 @@
      "delivery#app"
     ],
     "admin": {
-     "what_is_this": "The phone app for drivers: the orders assigned to them, a loading photo before leaving the warehouse, Start delivery, and Complete delivery with a photo, the customer's 4-digit code and any items refused at the door. COD orders show the cash to collect. The 👤 button in the header opens Your account: signed-in devices and a copy of the driver's own data. Since migration 039 the customer's phone number is not on the screen: Call and WhatsApp buttons appear once the order is out for delivery, the number is fetched for that one order at the tap, and each tap is recorded. A delivered order leaves the driver's screen 24 hours after delivery.",
+     "what_is_this": "The phone app for drivers: the orders assigned to them, a loading photo before leaving the warehouse, Start delivery, and Complete delivery with a photo, the customer's 6-digit delivery code and any items refused at the door. Five wrong codes lock the delivery until the office unlocks it (migration 044). COD orders show the cash to collect. The 👤 button in the header opens Your account: signed-in devices and a copy of the driver's own data. Since migration 039 the customer's phone number is not on the screen: Call and WhatsApp buttons appear once the order is out for delivery, the number is fetched for that one order at the tap, and each tap is recorded. A delivered order leaves the driver's screen 24 hours after delivery.",
      "why_it_exists": "Proof of delivery (photo and code) protects both the business and the customer, and records cash collected.",
      "what_if_i_change_it": "Completing a delivery marks it delivered, takes refused items back into stock, lowers the bill, and for COD records the cash receipt in the driver's name.",
-     "what_if_wrong": "Without the loading photo the driver cannot start; without a delivery photo or the right code the delivery cannot be completed.",
+     "what_if_wrong": "Without the loading photo the driver cannot start; without a delivery photo or the right code the delivery cannot be completed. A wrong code is counted: the screen says how many tries are left, and the fifth wrong code locks the delivery, after which only the office can unlock it. Each wrong code is recorded with the driver's name.",
      "prerequisites": "A delivery account added from Team. Orders assigned or dispatched on a trip. Every order out for delivery has a code; the driver's app never shows it.",
      "workflow": [
       "Sign in on the delivery login page",
       "Upload the loading photo before leaving",
       "Start delivery",
-      "At the door: take a photo, ask the customer for their 4-digit code and enter it, note refused items",
+      "At the door: take a photo, ask the customer for their 6-digit code and enter it, note refused items",
+      "If the screen says the code is not right, ask the customer to read it out again. It shows how many tries are left. Do not guess",
       "To reach the customer on the way: tap Call or WhatsApp on the order (shown only once it is out for delivery)",
       "If the customer cannot find the code, they call the office; staff look it up and read it out to the customer, never to the driver",
       "Mark delivered and collect cash for COD"
      ],
      "common_errors": [
+      {
+       "symptom": "\"That is not the code for this order… 3 tries left.\"",
+       "solution": "The digits do not match. Ask the customer to open My orders and read the code again; it has six digits. Do not try numbers until one works: the fifth wrong code locks the delivery."
+      },
+      {
+       "symptom": "\"…this delivery is now locked. Call the office.\"",
+       "solution": "Five wrong codes were entered. Call the office. They speak to the customer and unlock it from Orders; then enter the code again. The code has not changed."
+      },
+      {
+       "symptom": "\"This page is out of date. Close it, open the delivery app again and enter the code once more.\"",
+       "solution": "The app was open from before an update. Close it completely and open it again."
+      },
       {
        "symptom": "No Call or WhatsApp button on an order",
        "solution": "The order is not out for delivery yet. Start the delivery first."
@@ -31088,7 +31252,7 @@
        "solution": "The order was placed without a contact number. Add one under Customers."
       }
      ],
-     "when_to_call_developer": "If photos fail to upload on a good connection, or the code the office reads out is refused."
+     "when_to_call_developer": "If photos fail to upload on a good connection, or the code the office reads out is refused on a delivery that is not locked."
     },
     "file": "appatlas/annotations/delivery-app.yaml"
    },
@@ -31139,6 +31303,7 @@
     "delivery_contact",
     "delivery_pins",
     "end_session",
+    "finish_delivery",
     "my_data_export",
     "record_consent",
     "record_trip_departure",
@@ -31177,6 +31342,7 @@
      "end_session",
      "enforce_outlet_hold",
      "ensure_delivery_code",
+     "finish_delivery",
      "has_permission",
      "has_two_step_factor",
      "in_my_scope",
@@ -31184,6 +31350,7 @@
      "my_data_export",
      "my_outlet_id",
      "my_restaurant_id",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "open_ticket",
@@ -31281,7 +31448,7 @@
       "fn": "set_order_status"
      },
      {
-      "text": "Use Complete delivery and enter the 4-digit code the customer gives you",
+      "text": "Use Complete delivery and enter the code the customer gives you",
       "fn": "set_order_status"
      },
      {
@@ -31393,6 +31560,26 @@
       "fn": "my_data_export"
      },
      {
+      "text": "A return quantity must be more than 0",
+      "fn": "finish_delivery"
+     },
+     {
+      "text": "Cannot return the whole \"…\" at the door — refuse the order instead (support cancels it)",
+      "fn": "finish_delivery"
+     },
+     {
+      "text": "Order … is … — only an out-for-delivery order can be completed",
+      "fn": "finish_delivery"
+     },
+     {
+      "text": "That line is not on this order",
+      "fn": "finish_delivery"
+     },
+     {
+      "text": "You cannot complete this delivery",
+      "fn": "finish_delivery"
+     },
+     {
       "text": "Only a super admin can end someone else's session",
       "fn": "end_session"
      },
@@ -31417,27 +31604,7 @@
       "fn": "delivery_contact"
      },
      {
-      "text": "A return quantity must be more than 0",
-      "fn": "complete_delivery"
-     },
-     {
-      "text": "Cannot return the whole \"…\" at the door — refuse the order instead (support cancels it)",
-      "fn": "complete_delivery"
-     },
-     {
-      "text": "Order … is … — only an out-for-delivery order can be completed",
-      "fn": "complete_delivery"
-     },
-     {
-      "text": "That line is not on this order",
-      "fn": "complete_delivery"
-     },
-     {
-      "text": "The delivery code does not match. Ask the customer for the 4-digit code.",
-      "fn": "complete_delivery"
-     },
-     {
-      "text": "You cannot complete this delivery",
+      "text": "This page is out of date. Close it, open the delivery app again and enter the code once more.",
       "fn": "complete_delivery"
      }
     ]
@@ -31531,7 +31698,8 @@
     "20261224000001_delivery_code_and_contact_log.sql",
     "20261224000002_retention_tool.sql",
     "20261224000003_site_addresses_and_stored_keys.sql",
-    "20261224000004_daily_summary_and_alerts.sql"
+    "20261224000004_daily_summary_and_alerts.sql",
+    "20261228000001_delivery_code_lock.sql"
    ],
    "policies": {
     "access_log": [
@@ -31862,10 +32030,12 @@
     ]
    },
    "live": {
-    "missingFunctions": [],
+    "missingFunctions": [
+     "finish_delivery"
+    ],
     "missingTables": [],
     "missingEdge": [],
-    "ready": true
+    "ready": false
    },
    "pageTests": [
     "guard: unauthenticated visitor to the delivery app goes to the delivery login",
@@ -31874,7 +32044,7 @@
     "delivery: when the database refuses the number, or there is none, the driver is told and no link appears",
     "delivery: on a database one update behind (no delivery_contact yet) Call still works from the order row, as it did before",
     "delivery: driver completes a delivery with the OTP and a doorstep return",
-    "delivery: the driver cannot submit a delivery without a 4-digit code"
+    "delivery: the driver cannot submit a delivery without a code of digits (four to six)"
    ],
    "securityChecks": [
     {
@@ -32000,10 +32170,35 @@
     {
      "id": "T85b",
      "text": "the assigned driver gets the customer's number only while the order is out for delivery, each Call or WhatsApp tap leaves a line, and nobody else can ask"
+    },
+    {
+     "id": "T91b",
+     "text": "a wrong delivery code is answered and counted, not raised: four wrong tries leave four lines, one try left and the order still out for delivery"
+    },
+    {
+     "id": "T91c",
+     "text": "the fifth wrong code locks the delivery: after that the right code is refused like any other, nothing more is counted, and other orders are untouched"
+    },
+    {
+     "id": "T91d",
+     "text": "the old way to finish a delivery finishes nothing and answers the same for a right code, a wrong one and none; and only the assigned driver or office staff reach the new one at all"
+    },
+    {
+     "id": "T91f",
+     "text": "once unlocked, the right code finishes the delivery"
+    },
+    {
+     "id": "T91h",
+     "text": "a locked delivery raises a serious alert naming the order and the person; six wrong codes by one person in an hour raise another"
+    },
+    {
+     "id": "T91i",
+     "text": "the table of codes takes six digits and nothing else; a visitor with no login can call none of the new functions"
     }
    ],
    "tested": true,
    "commits": [
+    "d7be8f5",
     "1cefbbe",
     "3565a7b",
     "7fbd910",
@@ -32028,10 +32223,10 @@
    "adrs": [
     "0016",
     "0034",
+    "0043",
     "0028",
     "0038",
-    "0042",
-    "0001"
+    "0042"
    ],
    "docs": [
     "docs/modules/catalogue.md",
@@ -32052,7 +32247,10 @@
     "pod-photo-required",
     "delivery-code-customer",
     "file-contents-something-else",
-    "driver-no-call-button"
+    "driver-no-call-button",
+    "delivery-locked",
+    "delivery-code-wrong",
+    "delivery-page-out-of-date"
    ],
    "evidence": {
     "web/js/core/account-dialog.js": "4570ef6e2b8a5785",
@@ -32061,9 +32259,9 @@
     "web/js/core/fulfilment.js": "e3dc9d83f5d52c24",
     "web/js/core/notify.js": "af12b6c67b904d8e",
     "web/js/core/permissions.js": "5696faa0d64f1a5b",
-    "web/js/pages/delivery/main.js": "f9a5a0bf2d40d48a",
+    "web/js/pages/delivery/main.js": "a7ddb09fa0762a3f",
     "api.js#assertFileContent": "faea6aae1ab35bb0",
-    "api.js#completeDelivery": "0401dca6d81b8c64",
+    "api.js#completeDelivery": "f8d46ca818ca3f90",
     "api.js#consentStatus": "dc6797c03151fbdc",
     "api.js#deliveryContact": "c15f4a05187d8300",
     "api.js#endSession": "9448f2ce8012d081",
@@ -32088,14 +32286,15 @@
     "function:apply_stock_movement": "e4c716af15be9d20",
     "function:block_audit_log_write": "d461df086cd6e32b",
     "function:check_product_variant": "4465cd26f7d92186",
-    "function:complete_delivery": "9134e6688ccfb895",
+    "function:complete_delivery": "b539e1f9662ca67a",
     "function:consent_status": "940aa5eec4416382",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:delivery_contact": "a9a840da3980b790",
     "function:delivery_pins": "735f9180624497b4",
     "function:end_session": "a64897ffec8919fc",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
+    "function:finish_delivery": "68944aa3baddd4c1",
     "function:has_permission": "70055d2d5a303c31",
     "function:has_two_step_factor": "48c99284eac4dad8",
     "function:in_my_scope": "694957ad195a2d4e",
@@ -32103,6 +32302,7 @@
     "function:my_data_export": "0c15e11cace62142",
     "function:my_outlet_id": "c41c0a532c471509",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:open_ticket": "13bdbf6139a51f0a",
@@ -32118,17 +32318,17 @@
     "function:record_trip_departure": "70175241209cfa2a",
     "function:render_template": "e13acbae78be2259",
     "function:request_data_action": "f3c682f23a66667c",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:require_two_step": "66bb2db44b4fc28b",
     "function:set_marketing_consent": "5bb4c781b19a95ed",
-    "function:set_order_status": "ecb7c0407b29ebb6",
+    "function:set_order_status": "4a14cbb144b688a7",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
     "function:two_step_ok": "a206c0069e4441dc",
     "function:two_step_required": "b1391f2d16a30b46",
     "function:two_step_verified": "149ac685a7f97a74",
     "function:write_audit_event": "e1578c0ad3916e65",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
     "table:audit_log": "29dc795724580e5d",
     "table:company_settings": "fc0a73cde917016b",
@@ -32137,7 +32337,7 @@
     "table:delivery_returns": "4bcb8d43034754ba",
     "table:driver_cash": "a8448da089d9a568",
     "table:login_attempts": "7493150e0169e783",
-    "table:order_delivery_codes": "2185250817212328",
+    "table:order_delivery_codes": "c7c444e101e5f65b",
     "table:order_items": "189bbf926d8ba51f",
     "table:order_status_history": "d569dda5c393b0a8",
     "table:orders": "21019e32266533a5",
@@ -32160,7 +32360,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "The phone app for drivers: the orders assigned to them, a loading photo before leaving the warehouse, Start delivery, and Complete delivery with a photo, the customer's 4-digit code and any items refused at the door. COD orders show the cash to collect. The 👤 button in the header opens Your account: signed-in devices and a copy of the driver's own data. Since migration 039 the customer's phone number is not on the screen: Call and WhatsApp buttons appear once the order is out for delivery, the number is fetched for that one order at the tap, and each tap is recorded. A delivered order leaves the driver's screen 24 hours after delivery.",
+       "value": "The phone app for drivers: the orders assigned to them, a loading photo before leaving the warehouse, Start delivery, and Complete delivery with a photo, the customer's 6-digit delivery code and any items refused at the door. Five wrong codes lock the delivery until the office unlocks it (migration 044). COD orders show the cash to collect. The 👤 button in the header opens Your account: signed-in devices and a copy of the driver's own data. Since migration 039 the customer's phone number is not on the screen: Call and WhatsApp buttons appear once the order is out for delivery, the number is fetched for that one order at the tap, and each tap is recorded. A delivered order leaves the driver's screen 24 hours after delivery.",
        "source": "draft"
       }
      ],
@@ -32190,7 +32390,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: access log, consents, delivery returns, driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order items, order status history, orders, payment allocations, payments (A receipt from a customer), products, rate limit hits, stock movements, support tickets, ticket messages, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log). Stores files in: delivery-pod, trip-photos.",
+       "value": "Changes: access log, consents, delivery returns, driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order items, order status history, orders, payment allocations, payments (A receipt from a customer), products, rate limit hits, stock movements, support tickets, ticket messages, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log). Stores files in: delivery-pod, trip-photos.",
        "source": "graph"
       }
      ],
@@ -32210,7 +32410,7 @@
      "q": "What happens if it is set up wrong?",
      "parts": [
       {
-       "value": "Without the loading photo the driver cannot start; without a delivery photo or the right code the delivery cannot be completed.",
+       "value": "Without the loading photo the driver cannot start; without a delivery photo or the right code the delivery cannot be completed. A wrong code is counted: the screen says how many tries are left, and the fifth wrong code locks the delivery, after which only the office can unlock it. Each wrong code is recorded with the driver's name.",
        "source": "draft"
       }
      ],
@@ -32234,7 +32434,8 @@
         "Sign in on the delivery login page",
         "Upload the loading photo before leaving",
         "Start delivery",
-        "At the door: take a photo, ask the customer for their 4-digit code and enter it, note refused items",
+        "At the door: take a photo, ask the customer for their 6-digit code and enter it, note refused items",
+        "If the screen says the code is not right, ask the customer to read it out again. It shows how many tries are left. Do not guess",
         "To reach the customer on the way: tap Call or WhatsApp on the order (shown only once it is out for delivery)",
         "If the customer cannot find the code, they call the office; staff look it up and read it out to the customer, never to the driver",
         "Mark delivered and collect cash for COD"
@@ -32249,6 +32450,18 @@
      "parts": [
       {
        "value": [
+        {
+         "symptom": "\"That is not the code for this order… 3 tries left.\"",
+         "solution": "The digits do not match. Ask the customer to open My orders and read the code again; it has six digits. Do not try numbers until one works: the fifth wrong code locks the delivery."
+        },
+        {
+         "symptom": "\"…this delivery is now locked. Call the office.\"",
+         "solution": "Five wrong codes were entered. Call the office. They speak to the customer and unlock it from Orders; then enter the code again. The code has not changed."
+        },
+        {
+         "symptom": "\"This page is out of date. Close it, open the delivery app again and enter the code once more.\"",
+         "solution": "The app was open from before an update. Close it completely and open it again."
+        },
         {
          "symptom": "No Call or WhatsApp button on an order",
          "solution": "The order is not out for delivery yet. Start the delivery first."
@@ -32289,6 +32502,18 @@
         {
          "symptom": "The driver sees no Call or WhatsApp button, or is told too many numbers were opened",
          "solution": "The buttons appear only while the order is out for delivery, and a driver can open 60 customer numbers an hour. Start the delivery first. If the limit was reached, the office reads the number from the order."
+        },
+        {
+         "symptom": "A driver cannot finish a delivery: the screen says it is locked after wrong codes",
+         "solution": "Five wrong delivery codes were entered for that order (migration 044). The delivery takes no more codes, the right one included, until office staff unlock it. A wrong code is counted on the order itself, whoever types it. Call the customer: did they receive the goods, and what code does their app show? Then open the order under Orders and press Unlock delivery (needs Orders: Edit or Fulfilment: Edit). The code stays the same and the driver gets five more tries. If the customer has the goods and the code still fails, someone with Orders: Edit can mark the order delivered with the status button."
+        },
+        {
+         "symptom": "The driver's screen says the code is not the code for this order",
+         "solution": "The digits typed do not match the order's code. Codes are six digits since migration 044; the customer sees theirs under My orders while the order is out for delivery. Ask the customer to read the code out again from their app. If they cannot find it, they call the office, and staff read it out to the customer (Orders → the order → Show delivery code), never to the driver. Do not guess: the fifth wrong code locks the delivery."
+        },
+        {
+         "symptom": "\"This page is out of date. Close it, open the delivery app again and enter the code once more.\"",
+         "solution": "The driver app was open from before migration 044 was applied. The old page calls a function that no longer finishes deliveries. Close the app or the browser tab completely and open it again. Nothing was lost; enter the code once more."
         }
        ],
        "source": "troubleshooting"
@@ -32312,7 +32537,7 @@
          "solution": "Message from the database (set_order_status). It names what to fix."
         },
         {
-         "symptom": "Use Complete delivery and enter the 4-digit code the customer gives you",
+         "symptom": "Use Complete delivery and enter the code the customer gives you",
          "solution": "Message from the database (set_order_status). It names what to fix."
         },
         {
@@ -32405,7 +32630,7 @@
      "q": "When should I call a developer?",
      "parts": [
       {
-       "value": "If photos fail to upload on a good connection, or the code the office reads out is refused.",
+       "value": "If photos fail to upload on a good connection, or the code the office reads out is refused on a delivery that is not locked.",
        "source": "draft"
       }
      ],
@@ -32569,6 +32794,7 @@
      "my_price_list",
      "my_restaurant_id",
      "my_spend_report",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "open_ticket",
@@ -33875,7 +34101,7 @@
     "function:effective_pricing_rule": "9324f9e798fee9b0",
     "function:end_session": "a64897ffec8919fc",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:has_permission": "70055d2d5a303c31",
     "function:has_two_step_factor": "48c99284eac4dad8",
     "function:in_my_scope": "694957ad195a2d4e",
@@ -33887,6 +34113,7 @@
     "function:my_price_list": "59bae655c3cfaa1d",
     "function:my_restaurant_id": "05131c5acfdfe6d8",
     "function:my_spend_report": "29ef505bb080f527",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:open_ticket": "13bdbf6139a51f0a",
@@ -33909,7 +34136,7 @@
     "function:record_consent": "912fe2ebf8087bf3",
     "function:render_template": "e13acbae78be2259",
     "function:request_data_action": "f3c682f23a66667c",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:require_two_step": "66bb2db44b4fc28b",
     "function:restaurant_for_outlet": "e0a65a81ce213ed5",
     "function:round_price": "835bf3194c139ed3",
@@ -33925,7 +34152,7 @@
     "function:two_step_verified": "149ac685a7f97a74",
     "function:validate_coupon": "0d562f6ffc24a46b",
     "function:write_audit_event": "e1578c0ad3916e65",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:audit_log": "29dc795724580e5d",
     "table:categories": "12c86e01e7fa12f1",
     "table:company_settings": "fc0a73cde917016b",
@@ -34002,7 +34229,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: consents, coupon redemptions, coupons (Discount codes (Settings → Coupons)), driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order items, order line costs, order status history, order submissions (Which order a \"Place order\" tap produced), orders, payment allocations, payments (A receipt from a customer), products, quotes, rate limit hits, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements, support tickets, ticket messages and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: consents, coupon redemptions, coupons (Discount codes (Settings → Coupons)), driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order items, order line costs, order status history, order submissions (Which order a \"Place order\" tap produced), orders, payment allocations, payments (A receipt from a customer), products, quotes, rate limit hits, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements, support tickets, ticket messages and warehouse stock. Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -34218,7 +34445,7 @@
     ],
     "admin": {
      "who_uses_it": "Everyone who signs in: customers on the customer page, staff on the admin page, drivers on the delivery page.",
-     "what_is_this": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed. An account with two-step login set up is asked for the 6-digit code from its authenticator app after the password, and is not signed in until the code is accepted (migration 031). Five wrong passwords for one account from one network address make that address wait (1, 5, then 15 minutes); every attempt made here is recorded for Audit log → Sign-ins (migration 033), and since migration 041 each attempt also notes the web address of the page it came from, so that a copy of these pages on somebody else's address raises an alert. The admin login also explains when the admin app has signed itself out after 30 idle minutes.",
+     "what_is_this": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed. An account with two-step login set up is asked for the 6-digit code from its authenticator app after the password, and is not signed in until the code is accepted (migration 031). Five wrong passwords for one account from one network address make that address wait (1, 5, then 15 minutes); the address is the one Cloudflare reports, which a caller cannot choose (migration 044: forwarded addresses a caller can send are ignored); every attempt made here is recorded for Audit log → Sign-ins (migration 033), and since migration 041 each attempt also notes the web address of the page it came from, so that a copy of these pages on somebody else's address raises an alert. The admin login also explains when the admin app has signed itself out after 30 idle minutes.",
      "why_it_exists": "Each kind of user has its own door, so a customer never lands in the admin app.",
      "what_if_i_change_it": "Nothing to configure here.",
      "what_if_wrong": "\"Invalid login credentials\" is a wrong password; \"email not confirmed\" needs the confirmation link or staff help under Customers → Access. A code that keeps being refused is usually a phone clock that is not set automatically; a lost authenticator is cleared by the other super admin from Team → Remove two-step (if they have two-step login themselves, migration 043), or else from the Supabase dashboard (docs/runbook.md).",
@@ -34477,7 +34704,8 @@
     "bounced-to-login",
     "too-many-wrong-passwords",
     "signed-out-idle",
-    "lost-authenticator"
+    "lost-authenticator",
+    "no-network-address"
    ],
    "evidence": {
     "web/js/core/geo.js": "f6243a54180c1640",
@@ -34494,7 +34722,7 @@
     "function:default_team_role": "d542cd8712766d69",
     "function:record_two_step_event": "251559f052dc37fe",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:audit_log": "29dc795724580e5d",
     "table:cities": "3ee19a36f64aa204",
     "table:profiles": "73072533e06cc1bc",
@@ -34507,7 +34735,7 @@
      "q": "What is this feature?",
      "parts": [
       {
-       "value": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed. An account with two-step login set up is asked for the 6-digit code from its authenticator app after the password, and is not signed in until the code is accepted (migration 031). Five wrong passwords for one account from one network address make that address wait (1, 5, then 15 minutes); every attempt made here is recorded for Audit log → Sign-ins (migration 033), and since migration 041 each attempt also notes the web address of the page it came from, so that a copy of these pages on somebody else's address raises an alert. The admin login also explains when the admin app has signed itself out after 30 idle minutes.",
+       "value": "The three sign-in pages (customer, admin, delivery). Customers can also register; staff only sign in. Someone signing in on the wrong page is signed out with a hint. A Resend confirmation button appears when the email is not confirmed. An account with two-step login set up is asked for the 6-digit code from its authenticator app after the password, and is not signed in until the code is accepted (migration 031). Five wrong passwords for one account from one network address make that address wait (1, 5, then 15 minutes); the address is the one Cloudflare reports, which a caller cannot choose (migration 044: forwarded addresses a caller can send are ignored); every attempt made here is recorded for Audit log → Sign-ins (migration 033), and since migration 041 each attempt also notes the web address of the page it came from, so that a copy of these pages on somebody else's address raises an alert. The admin login also explains when the admin app has signed itself out after 30 idle minutes.",
        "source": "draft"
       }
      ],
@@ -34620,6 +34848,10 @@
         {
          "symptom": "A super admin has lost the phone with their authenticator app and cannot get past the 6-digit code",
          "solution": "The code is made on the phone. Without that phone, or the spare that scanned the same QR, the code screen cannot be passed. Spare phone first. Otherwise the other super admin opens Team → their row → Remove two-step (they must have two-step login themselves and have signed in with their code). If the phone may be in someone else's hands, Set password first. Then the person signs in with the password and sets two-step login up again under Settings. If the helper has no two-step login, or both phones are lost: Supabase dashboard → Authentication → Users → the person → remove the factor."
+        },
+        {
+         "symptom": "The dashboard says sign-ins are arriving without a network address",
+         "solution": "The database trusts one header for a caller's address (cf-connecting-ip, migration 044) and recent sign-in attempts came without it. While that lasts, the wait after wrong passwords does not work and the logs show no address. Tell the developer. Nothing is to be done in the app. Two-step login still protects super admins meanwhile."
         }
        ],
        "source": "troubleshooting"
@@ -36964,7 +37196,8 @@
     "reset-link-wrong-place",
     "invite-email-missing",
     "login-without-email",
-    "lost-authenticator"
+    "lost-authenticator",
+    "no-network-address"
    ],
    "evidence": {},
    "stale": [],
@@ -37082,6 +37315,10 @@
         {
          "symptom": "A super admin has lost the phone with their authenticator app and cannot get past the 6-digit code",
          "solution": "The code is made on the phone. Without that phone, or the spare that scanned the same QR, the code screen cannot be passed. Spare phone first. Otherwise the other super admin opens Team → their row → Remove two-step (they must have two-step login themselves and have signed in with their code). If the phone may be in someone else's hands, Set password first. Then the person signs in with the password and sets two-step login up again under Settings. If the helper has no two-step login, or both phones are lost: Supabase dashboard → Authentication → Users → the person → remove the factor."
+        },
+        {
+         "symptom": "The dashboard says sign-ins are arriving without a network address",
+         "solution": "The database trusts one header for a caller's address (cf-connecting-ip, migration 044) and recent sign-in attempts came without it. While that lasts, the wait after wrong passwords does not work and the logs show no address. Tell the developer. Nothing is to be done in the app. Two-step login still protects super admins meanwhile."
         }
        ],
        "source": "troubleshooting"
@@ -38320,11 +38557,11 @@
     "function:queue_alert_emails": "3ac2766786481524",
     "function:queue_daily_summary": "b1b0f4640da44143",
     "function:rate_limit_ok": "99410bd4f340775b",
-    "function:request_ip": "0c85f1b36bf85275",
+    "function:request_ip": "7e8db3438cffb44e",
     "function:resolve_job_answers": "12115bf3e86b1b46",
     "function:run_scheduled_job": "0dbc3633608a69b9",
     "function:scheduler_ready": "99317c366c35a06d",
-    "function:security_alerts_all": "df300d5ba7850cc2",
+    "function:security_alerts_all": "6928ca148324569b",
     "function:security_guard": "1ef947fe11c5038a",
     "function:send_daily_summary_now": "f407f7e04b9f40f3",
     "function:send_test_alert_email": "216bbd595f2bf5b0",
@@ -38917,6 +39154,7 @@
      "credit_note_unallocated",
      "enforce_outlet_hold",
      "ensure_delivery_code",
+     "new_delivery_code",
      "notify_order_status",
      "notify_receipt",
      "orders_after_delivered",
@@ -39161,7 +39399,8 @@
     "function:block_audit_log_write": "d461df086cd6e32b",
     "function:credit_note_unallocated": "916831cfba8145b6",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
     "function:orders_after_delivered": "7257d1d32f32e0f1",
@@ -39175,7 +39414,7 @@
     "function:render_template": "e13acbae78be2259",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:sync_order_payment_status": "7f188559daeba711",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:credit_notes": "e37f50f03fb2fe11",
     "table:debit_notes": "b86ea647a27ce1dc",
     "table:orders": "21019e32266533a5",
@@ -39221,7 +39460,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), orders, payment allocations and payments (A receipt from a customer). Every change is recorded in the audit log (Settings → Audit log). Runs on the server: razorpay-webhook (Edge Function).",
+       "value": "Changes: driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), orders, payment allocations and payments (A receipt from a customer). Every change is recorded in the audit log (Settings → Audit log). Runs on the server: razorpay-webhook (Edge Function).",
        "source": "graph"
       }
      ],
@@ -39409,6 +39648,7 @@
      "enforce_outlet_hold",
      "ensure_delivery_code",
      "files_tick",
+     "new_delivery_code",
      "notify_customer_approved",
      "notify_order_status",
      "notify_receipt",
@@ -39712,8 +39952,9 @@
     "function:delivery_photos_due": "8116b715682cda72",
     "function:delivery_photos_removed": "79cdbfe2b7cf2e29",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:files_tick": "9a083e1f92a7e995",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notify_customer_approved": "e25ff21de157d553",
     "function:notify_order_status": "0d552a14dfc258f9",
     "function:notify_receipt": "2eca201c16822fd7",
@@ -39734,7 +39975,7 @@
     "function:sync_primary_outlet_from_restaurant": "f6af2252ada584ee",
     "function:sync_restaurant_from_primary_outlet": "892c1f14157eef3d",
     "function:trip_photo_due": "78cb312f4eda99e0",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:company_settings": "fc0a73cde917016b",
     "table:order_issues": "952978c9210b685e",
     "table:orders": "21019e32266533a5",
@@ -39784,7 +40025,7 @@
        "source": "draft"
       },
       {
-       "value": "Changes: driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), orders, outlets (Delivery points of a customer account), payment allocations, payments (A receipt from a customer), restaurants (A customer account of any sector (the table name predates sectors)), scheduled jobs and trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot). Every change is recorded in the audit log (Settings → Audit log).",
+       "value": "Changes: driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), orders, outlets (Delivery points of a customer account), payment allocations, payments (A receipt from a customer), restaurants (A customer account of any sector (the table name predates sectors)), scheduled jobs and trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot). Every change is recorded in the audit log (Settings → Audit log).",
        "source": "graph"
       }
      ],
@@ -40126,7 +40367,7 @@
     "function:publish_due_prices": "93e10d37fee5d1f2",
     "function:publish_price": "c84470371e4893a1",
     "function:set_updated_at": "c64cd9cc61d0e6df",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:price_history": "49f502a09f2bf4fc",
     "table:products": "c154212383db4e50",
     "table:profiles": "73072533e06cc1bc",
@@ -40370,6 +40611,7 @@
      "ensure_delivery_code",
      "host_is_ours",
      "mark_notification",
+     "new_delivery_code",
      "notifications_tick",
      "notify_customer_approved",
      "notify_order_status",
@@ -41483,9 +41725,10 @@
     "function:delivery_photos_removed": "79cdbfe2b7cf2e29",
     "function:effective_pricing_rule": "9324f9e798fee9b0",
     "function:enforce_outlet_hold": "4cfb72d983d2c21d",
-    "function:ensure_delivery_code": "ff93da28e3fcbdd5",
+    "function:ensure_delivery_code": "85c222841a8cf901",
     "function:host_is_ours": "c70b670adac20994",
     "function:mark_notification": "59c22c3f5b783570",
+    "function:new_delivery_code": "d6272221c71e5fd2",
     "function:notifications_tick": "075c6f1256368a4a",
     "function:notify_customer_approved": "e25ff21de157d553",
     "function:notify_order_status": "0d552a14dfc258f9",
@@ -41514,7 +41757,7 @@
     "function:run_scheduled_job": "0dbc3633608a69b9",
     "function:run_standing_orders": "da6a8c3ccc2c9607",
     "function:scheduler_ready": "99317c366c35a06d",
-    "function:security_alerts_all": "df300d5ba7850cc2",
+    "function:security_alerts_all": "6928ca148324569b",
     "function:security_guard": "1ef947fe11c5038a",
     "function:set_updated_at": "c64cd9cc61d0e6df",
     "function:slot_open": "d7192dafabecd145",
@@ -41523,7 +41766,7 @@
     "function:sync_primary_outlet_from_restaurant": "f6af2252ada584ee",
     "function:sync_restaurant_from_primary_outlet": "892c1f14157eef3d",
     "function:trip_photo_due": "78cb312f4eda99e0",
-    "function:write_audit_log": "32bf356043aaffab",
+    "function:write_audit_log": "5ac9e572c82fb410",
     "table:access_log": "4b8385792c3a36ea",
     "table:alert_dismissals": "b9dca60f5d2a5a5f",
     "table:alert_emails": "f3db65c78dcd138c",
@@ -41604,7 +41847,7 @@
      "q": "What does it affect?",
      "parts": [
       {
-       "value": "Changes: alert emails, driver cash, notifications (Every message the app wants to send), order delivery codes (The 4-digit code a customer gives the driver on delivery), order items, order line costs, order status history, orders, outlets (Delivery points of a customer account), payment allocations, payments (A receipt from a customer), products, restaurants (A customer account of any sector (the table name predates sectors)), scheduled jobs, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log). Runs on the server: send-notifications (Edge Function).",
+       "value": "Changes: alert emails, driver cash, notifications (Every message the app wants to send), order delivery codes (The 6-digit code a customer gives the driver on delivery, with the count of wrong tries), order items, order line costs, order status history, orders, outlets (Delivery points of a customer account), payment allocations, payments (A receipt from a customer), products, restaurants (A customer account of any sector (the table name predates sectors)), scheduled jobs, standing orders (Baskets that place themselves: run_standing_orders() places tomorrow's deliveries once a day (the scheduler calls it through send-notifications)), stock movements, trips (A trip sheet: a driver + vehicle delivering a set of orders on one date/slot) and warehouse stock. Every change is recorded in the audit log (Settings → Audit log). Runs on the server: send-notifications (Edge Function).",
        "source": "graph"
       }
      ],
@@ -42926,6 +43169,7 @@
    "write_audit_event": [
     "admin-audit",
     "admin-dashboard",
+    "admin-orders",
     "admin-security",
     "admin-team",
     "delivery-app",
@@ -43108,6 +43352,9 @@
     "admin-payments-receipts",
     "restaurant-payments"
    ],
+   "delivery_code_state": [
+    "admin-orders"
+   ],
    "delivery_fee_for": [
     "admin-notifications",
     "admin-orders",
@@ -43186,6 +43433,24 @@
     "restaurant-approvals",
     "restaurant-cart",
     "restaurant-help",
+    "restaurant-orders",
+    "restaurant-plus"
+   ],
+   "new_delivery_code": [
+    "admin-issues",
+    "admin-notifications",
+    "admin-orders",
+    "admin-payments",
+    "admin-payments-receipts",
+    "admin-security",
+    "admin-settings",
+    "admin-trips",
+    "delivery-app",
+    "job-online-payment-webhook",
+    "job-photo-removal",
+    "job-send-notifications",
+    "restaurant-approvals",
+    "restaurant-cart",
     "restaurant-orders",
     "restaurant-plus"
    ],
@@ -43561,6 +43826,9 @@
     "restaurant-cart",
     "restaurant-orders",
     "restaurant-plus"
+   ],
+   "unlock_delivery_code": [
+    "admin-orders"
    ],
    "write_audit_log": [
     "admin-customers",
@@ -44092,6 +44360,9 @@
    "delivery_pins": [
     "delivery-app"
    ],
+   "finish_delivery": [
+    "delivery-app"
+   ],
    "record_trip_departure": [
     "delivery-app"
    ],
@@ -44573,6 +44844,9 @@
     "admin-orders",
     "restaurant-orders"
    ],
+   "deliveryCodeState": [
+    "admin-orders"
+   ],
    "enableAccessLog": [
     "admin-orders",
     "admin-tickets"
@@ -44638,6 +44912,9 @@
     "delivery-app"
    ],
    "setPackedQuantities": [
+    "admin-orders"
+   ],
+   "unlockDeliveryCode": [
     "admin-orders"
    ],
    "assertFileContent": [
@@ -45477,6 +45754,7 @@
    "apiCalls": [
     "assignDelivery",
     "deliveryCode",
+    "deliveryCodeState",
     "enableAccessLog",
     "getCustomerReceivables",
     "getOrderHistory",
@@ -45492,7 +45770,8 @@
     "recordPayment",
     "revealDeliveryCode",
     "setOrderStatus",
-    "setPackedQuantities"
+    "setPackedQuantities",
+    "unlockDeliveryCode"
    ],
    "summary": "all orders in the caller's scope: filter by status, city and sector; open detail; advance status; assign driver; record a receipt against a delivered order (payments.js receiptDialog, migration 015); export."
   },
@@ -48934,20 +49213,47 @@
   },
   "completeDelivery": {
    "name": "completeDelivery",
-   "line": 985,
+   "line": 992,
    "rpcs": [
-    "complete_delivery"
+    "complete_delivery",
+    "finish_delivery"
    ],
    "tables": {},
    "storage": [],
    "edge": [],
    "auth": false,
    "calls": [],
-   "hash": "0401dca6d81b8c64"
+   "hash": "f8d46ca818ca3f90"
+  },
+  "deliveryCodeState": {
+   "name": "deliveryCodeState",
+   "line": 1010,
+   "rpcs": [
+    "delivery_code_state"
+   ],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": false,
+   "calls": [],
+   "hash": "4f58cd695df33b5e"
+  },
+  "unlockDeliveryCode": {
+   "name": "unlockDeliveryCode",
+   "line": 1020,
+   "rpcs": [
+    "unlock_delivery_code"
+   ],
+   "tables": {},
+   "storage": [],
+   "edge": [],
+   "auth": false,
+   "calls": [],
+   "hash": "91354733734d75ef"
   },
   "getDriverCashSummary": {
    "name": "getDriverCashSummary",
-   "line": 992,
+   "line": 1025,
    "rpcs": [
     "driver_cash_summary"
    ],
@@ -48960,7 +49266,7 @@
   },
   "settleDriverCash": {
    "name": "settleDriverCash",
-   "line": 995,
+   "line": 1028,
    "rpcs": [
     "settle_driver_cash"
    ],
@@ -48973,7 +49279,7 @@
   },
   "listDeliveryCharges": {
    "name": "listDeliveryCharges",
-   "line": 999,
+   "line": 1032,
    "rpcs": [],
    "tables": {
     "delivery_charge_rules": [
@@ -48988,7 +49294,7 @@
   },
   "saveDeliveryCharge": {
    "name": "saveDeliveryCharge",
-   "line": 1002,
+   "line": 1035,
    "rpcs": [],
    "tables": {
     "delivery_charge_rules": [
@@ -49004,7 +49310,7 @@
   },
   "deleteDeliveryCharge": {
    "name": "deleteDeliveryCharge",
-   "line": 1009,
+   "line": 1042,
    "rpcs": [],
    "tables": {
     "delivery_charge_rules": [
@@ -49019,7 +49325,7 @@
   },
   "uploadPodPhoto": {
    "name": "uploadPodPhoto",
-   "line": 1014,
+   "line": 1047,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -49034,7 +49340,7 @@
   },
   "podPhotoUrl": {
    "name": "podPhotoUrl",
-   "line": 1023,
+   "line": 1056,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -49049,7 +49355,7 @@
   },
   "uploadTripPhoto": {
    "name": "uploadTripPhoto",
-   "line": 1033,
+   "line": 1066,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -49064,7 +49370,7 @@
   },
   "recordTripDeparture": {
    "name": "recordTripDeparture",
-   "line": 1044,
+   "line": 1077,
    "rpcs": [
     "record_trip_departure"
    ],
@@ -49077,7 +49383,7 @@
   },
   "tripPhotoUrl": {
    "name": "tripPhotoUrl",
-   "line": 1052,
+   "line": 1085,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -49092,7 +49398,7 @@
   },
   "placeOrderFor": {
    "name": "placeOrderFor",
-   "line": 1061,
+   "line": 1094,
    "rpcs": [
     "place_order_for"
    ],
@@ -49105,7 +49411,7 @@
   },
   "editOrder": {
    "name": "editOrder",
-   "line": 1074,
+   "line": 1107,
    "rpcs": [
     "edit_order"
    ],
@@ -49118,7 +49424,7 @@
   },
   "cancelOrder": {
    "name": "cancelOrder",
-   "line": 1085,
+   "line": 1118,
    "rpcs": [
     "cancel_order"
    ],
@@ -49131,7 +49437,7 @@
   },
   "slotOpen": {
    "name": "slotOpen",
-   "line": 1089,
+   "line": 1122,
    "rpcs": [
     "slot_open"
    ],
@@ -49144,7 +49450,7 @@
   },
   "reportIssue": {
    "name": "reportIssue",
-   "line": 1093,
+   "line": 1126,
    "rpcs": [
     "report_issue"
    ],
@@ -49157,7 +49463,7 @@
   },
   "resolveIssue": {
    "name": "resolveIssue",
-   "line": 1097,
+   "line": 1130,
    "rpcs": [
     "resolve_issue"
    ],
@@ -49170,7 +49476,7 @@
   },
   "listOrderIssues": {
    "name": "listOrderIssues",
-   "line": 1101,
+   "line": 1134,
    "rpcs": [],
    "tables": {
     "order_issues": [
@@ -49185,7 +49491,7 @@
   },
   "listCreditNotes": {
    "name": "listCreditNotes",
-   "line": 1107,
+   "line": 1140,
    "rpcs": [],
    "tables": {
     "credit_notes": [
@@ -49200,7 +49506,7 @@
   },
   "listSlotConfig": {
    "name": "listSlotConfig",
-   "line": 1113,
+   "line": 1146,
    "rpcs": [],
    "tables": {
     "slot_config": [
@@ -49215,7 +49521,7 @@
   },
   "saveSlotConfig": {
    "name": "saveSlotConfig",
-   "line": 1116,
+   "line": 1149,
    "rpcs": [],
    "tables": {
     "slot_config": [
@@ -49231,7 +49537,7 @@
   },
   "deleteSlotConfig": {
    "name": "deleteSlotConfig",
-   "line": 1123,
+   "line": 1156,
    "rpcs": [],
    "tables": {
     "slot_config": [
@@ -49246,7 +49552,7 @@
   },
   "getReceivablesSummary": {
    "name": "getReceivablesSummary",
-   "line": 1134,
+   "line": 1167,
    "rpcs": [
     "receivables_summary"
    ],
@@ -49259,7 +49565,7 @@
   },
   "getCustomerReceivables": {
    "name": "getCustomerReceivables",
-   "line": 1139,
+   "line": 1172,
    "rpcs": [
     "customer_receivables"
    ],
@@ -49272,7 +49578,7 @@
   },
   "getCustomerStatement": {
    "name": "getCustomerStatement",
-   "line": 1144,
+   "line": 1177,
    "rpcs": [
     "customer_statement"
    ],
@@ -49285,7 +49591,7 @@
   },
   "recordPayment": {
    "name": "recordPayment",
-   "line": 1152,
+   "line": 1185,
    "rpcs": [
     "record_payment"
    ],
@@ -49298,7 +49604,7 @@
   },
   "allocatePayment": {
    "name": "allocatePayment",
-   "line": 1160,
+   "line": 1193,
    "rpcs": [
     "allocate_payment"
    ],
@@ -49311,7 +49617,7 @@
   },
   "voidPayment": {
    "name": "voidPayment",
-   "line": 1165,
+   "line": 1198,
    "rpcs": [
     "void_payment"
    ],
@@ -49324,7 +49630,7 @@
   },
   "raiseDebitNote": {
    "name": "raiseDebitNote",
-   "line": 1170,
+   "line": 1203,
    "rpcs": [
     "raise_debit_note"
    ],
@@ -49337,7 +49643,7 @@
   },
   "listPayments": {
    "name": "listPayments",
-   "line": 1177,
+   "line": 1210,
    "rpcs": [],
    "tables": {
     "payments": [
@@ -49352,7 +49658,7 @@
   },
   "listDebitNotes": {
    "name": "listDebitNotes",
-   "line": 1183,
+   "line": 1216,
    "rpcs": [],
    "tables": {
     "debit_notes": [
@@ -49367,7 +49673,7 @@
   },
   "listPaymentAllocations": {
    "name": "listPaymentAllocations",
-   "line": 1190,
+   "line": 1223,
    "rpcs": [],
    "tables": {
     "payment_allocations": [
@@ -49382,7 +49688,7 @@
   },
   "createOnlinePaymentOrder": {
    "name": "createOnlinePaymentOrder",
-   "line": 1203,
+   "line": 1236,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49395,7 +49701,7 @@
   },
   "listNotificationSettings": {
    "name": "listNotificationSettings",
-   "line": 1227,
+   "line": 1260,
    "rpcs": [],
    "tables": {
     "notification_settings": [
@@ -49410,7 +49716,7 @@
   },
   "saveNotificationSetting": {
    "name": "saveNotificationSetting",
-   "line": 1233,
+   "line": 1266,
    "rpcs": [],
    "tables": {
     "notification_settings": [
@@ -49427,7 +49733,7 @@
   },
   "deleteNotificationSetting": {
    "name": "deleteNotificationSetting",
-   "line": 1241,
+   "line": 1274,
    "rpcs": [],
    "tables": {
     "notification_settings": [
@@ -49442,7 +49748,7 @@
   },
   "listNotifications": {
    "name": "listNotifications",
-   "line": 1246,
+   "line": 1279,
    "rpcs": [],
    "tables": {
     "notifications": [
@@ -49457,7 +49763,7 @@
   },
   "retryNotification": {
    "name": "retryNotification",
-   "line": 1256,
+   "line": 1289,
    "rpcs": [
     "retry_notification"
    ],
@@ -49470,7 +49776,7 @@
   },
   "sendNotificationsNow": {
    "name": "sendNotificationsNow",
-   "line": 1265,
+   "line": 1298,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49483,7 +49789,7 @@
   },
   "getSupportChannels": {
    "name": "getSupportChannels",
-   "line": 1277,
+   "line": 1310,
    "rpcs": [
     "support_channels"
    ],
@@ -49496,7 +49802,7 @@
   },
   "listTickets": {
    "name": "listTickets",
-   "line": 1284,
+   "line": 1317,
    "rpcs": [],
    "tables": {
     "support_tickets": [
@@ -49511,7 +49817,7 @@
   },
   "listTicketMessages": {
    "name": "listTicketMessages",
-   "line": 1292,
+   "line": 1325,
    "rpcs": [],
    "tables": {
     "ticket_messages": [
@@ -49526,7 +49832,7 @@
   },
   "openTicket": {
    "name": "openTicket",
-   "line": 1297,
+   "line": 1330,
    "rpcs": [
     "open_ticket"
    ],
@@ -49539,7 +49845,7 @@
   },
   "replyTicket": {
    "name": "replyTicket",
-   "line": 1301,
+   "line": 1334,
    "rpcs": [
     "reply_ticket"
    ],
@@ -49552,7 +49858,7 @@
   },
   "setTicket": {
    "name": "setTicket",
-   "line": 1306,
+   "line": 1339,
    "rpcs": [
     "set_ticket"
    ],
@@ -49565,7 +49871,7 @@
   },
   "listHelpArticles": {
    "name": "listHelpArticles",
-   "line": 1313,
+   "line": 1346,
    "rpcs": [],
    "tables": {
     "help_articles": [
@@ -49580,7 +49886,7 @@
   },
   "saveHelpArticle": {
    "name": "saveHelpArticle",
-   "line": 1319,
+   "line": 1352,
    "rpcs": [],
    "tables": {
     "help_articles": [
@@ -49597,7 +49903,7 @@
   },
   "deleteHelpArticle": {
    "name": "deleteHelpArticle",
-   "line": 1326,
+   "line": 1359,
    "rpcs": [],
    "tables": {
     "help_articles": [
@@ -49612,7 +49918,7 @@
   },
   "getDeliveryPins": {
    "name": "getDeliveryPins",
-   "line": 1333,
+   "line": 1366,
    "rpcs": [
     "delivery_pins"
    ],
@@ -49625,7 +49931,7 @@
   },
   "updateMyLocation": {
    "name": "updateMyLocation",
-   "line": 1339,
+   "line": 1372,
    "rpcs": [
     "update_my_location"
    ],
@@ -49638,7 +49944,7 @@
   },
   "getSalesReport": {
    "name": "getSalesReport",
-   "line": 1346,
+   "line": 1379,
    "rpcs": [
     "sales_report"
    ],
@@ -49651,7 +49957,7 @@
   },
   "getReceivablesTrend": {
    "name": "getReceivablesTrend",
-   "line": 1351,
+   "line": 1384,
    "rpcs": [
     "receivables_trend"
    ],
@@ -49664,7 +49970,7 @@
   },
   "uploadCustomerDocument": {
    "name": "uploadCustomerDocument",
-   "line": 1359,
+   "line": 1392,
    "rpcs": [
     "set_customer_document"
    ],
@@ -49681,7 +49987,7 @@
   },
   "customerDocumentUrl": {
    "name": "customerDocumentUrl",
-   "line": 1370,
+   "line": 1403,
    "rpcs": [],
    "tables": {},
    "storage": [
@@ -49696,7 +50002,7 @@
   },
   "listContentPages": {
    "name": "listContentPages",
-   "line": 1377,
+   "line": 1410,
    "rpcs": [],
    "tables": {
     "content_pages": [
@@ -49711,7 +50017,7 @@
   },
   "getContentPage": {
    "name": "getContentPage",
-   "line": 1381,
+   "line": 1414,
    "rpcs": [],
    "tables": {
     "content_pages": [
@@ -49726,7 +50032,7 @@
   },
   "saveContentPage": {
    "name": "saveContentPage",
-   "line": 1386,
+   "line": 1419,
    "rpcs": [],
    "tables": {
     "content_pages": [
@@ -49742,7 +50048,7 @@
   },
   "deleteContentPage": {
    "name": "deleteContentPage",
-   "line": 1392,
+   "line": 1425,
    "rpcs": [],
    "tables": {
     "content_pages": [
@@ -49757,7 +50063,7 @@
   },
   "listOutlets": {
    "name": "listOutlets",
-   "line": 1399,
+   "line": 1432,
    "rpcs": [],
    "tables": {
     "outlets": [
@@ -49772,7 +50078,7 @@
   },
   "saveOutlet": {
    "name": "saveOutlet",
-   "line": 1406,
+   "line": 1439,
    "rpcs": [
     "save_outlet"
    ],
@@ -49785,7 +50091,7 @@
   },
   "listMyCustomerUsers": {
    "name": "listMyCustomerUsers",
-   "line": 1415,
+   "line": 1448,
    "rpcs": [
     "my_customer_users"
    ],
@@ -49798,7 +50104,7 @@
   },
   "listCustomerUsersOf": {
    "name": "listCustomerUsersOf",
-   "line": 1420,
+   "line": 1453,
    "rpcs": [
     "customer_users_of"
    ],
@@ -49811,7 +50117,7 @@
   },
   "setOutletHold": {
    "name": "setOutletHold",
-   "line": 1426,
+   "line": 1459,
    "rpcs": [
     "set_outlet_hold"
    ],
@@ -49824,7 +50130,7 @@
   },
   "setCustomerUser": {
    "name": "setCustomerUser",
-   "line": 1432,
+   "line": 1465,
    "rpcs": [
     "set_customer_user"
    ],
@@ -49837,7 +50143,7 @@
   },
   "inviteCustomerUser": {
    "name": "inviteCustomerUser",
-   "line": 1437,
+   "line": 1470,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -49850,7 +50156,7 @@
   },
   "approveOrder": {
    "name": "approveOrder",
-   "line": 1451,
+   "line": 1484,
    "rpcs": [
     "approve_order"
    ],
@@ -49863,7 +50169,7 @@
   },
   "validateCoupon": {
    "name": "validateCoupon",
-   "line": 1458,
+   "line": 1491,
    "rpcs": [
     "validate_coupon"
    ],
@@ -49876,7 +50182,7 @@
   },
   "listCoupons": {
    "name": "listCoupons",
-   "line": 1463,
+   "line": 1496,
    "rpcs": [],
    "tables": {
     "coupons": [
@@ -49891,7 +50197,7 @@
   },
   "saveCoupon": {
    "name": "saveCoupon",
-   "line": 1466,
+   "line": 1499,
    "rpcs": [],
    "tables": {
     "coupons": [
@@ -49908,7 +50214,7 @@
   },
   "listCouponRedemptions": {
    "name": "listCouponRedemptions",
-   "line": 1474,
+   "line": 1507,
    "rpcs": [],
    "tables": {
     "coupon_redemptions": [
@@ -49923,7 +50229,7 @@
   },
   "listStandingOrders": {
    "name": "listStandingOrders",
-   "line": 1479,
+   "line": 1512,
    "rpcs": [],
    "tables": {
     "standing_orders": [
@@ -49938,7 +50244,7 @@
   },
   "saveStandingOrder": {
    "name": "saveStandingOrder",
-   "line": 1485,
+   "line": 1518,
    "rpcs": [
     "save_standing_order"
    ],
@@ -49951,7 +50257,7 @@
   },
   "setStandingOrderActive": {
    "name": "setStandingOrderActive",
-   "line": 1489,
+   "line": 1522,
    "rpcs": [
     "set_standing_order_active"
    ],
@@ -49964,7 +50270,7 @@
   },
   "listQuotes": {
    "name": "listQuotes",
-   "line": 1494,
+   "line": 1527,
    "rpcs": [],
    "tables": {
     "quotes": [
@@ -49979,7 +50285,7 @@
   },
   "saveQuote": {
    "name": "saveQuote",
-   "line": 1501,
+   "line": 1534,
    "rpcs": [
     "save_quote"
    ],
@@ -49992,7 +50298,7 @@
   },
   "setQuoteStatus": {
    "name": "setQuoteStatus",
-   "line": 1504,
+   "line": 1537,
    "rpcs": [
     "set_quote_status"
    ],
@@ -50005,7 +50311,7 @@
   },
   "acceptQuote": {
    "name": "acceptQuote",
-   "line": 1508,
+   "line": 1541,
    "rpcs": [
     "accept_quote"
    ],
@@ -50018,7 +50324,7 @@
   },
   "declineQuote": {
    "name": "declineQuote",
-   "line": 1511,
+   "line": 1544,
    "rpcs": [
     "decline_quote"
    ],
@@ -50031,7 +50337,7 @@
   },
   "getMySpendReport": {
    "name": "getMySpendReport",
-   "line": 1516,
+   "line": 1549,
    "rpcs": [
     "my_spend_report"
    ],
@@ -50044,7 +50350,7 @@
   },
   "getAtlasData": {
    "name": "getAtlasData",
-   "line": 1530,
+   "line": 1563,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50055,7 +50361,7 @@
   },
   "getAtlasPageUrl": {
    "name": "getAtlasPageUrl",
-   "line": 1539,
+   "line": 1572,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50066,7 +50372,7 @@
   },
   "resetTestData": {
    "name": "resetTestData",
-   "line": 1561,
+   "line": 1594,
    "rpcs": [
     "reset_test_data"
    ],
@@ -50079,7 +50385,7 @@
   },
   "twoStepStatus": {
    "name": "twoStepStatus",
-   "line": 1576,
+   "line": 1609,
    "rpcs": [
     "two_step_status"
    ],
@@ -50092,7 +50398,7 @@
   },
   "recordTwoStepEvent": {
    "name": "recordTwoStepEvent",
-   "line": 1581,
+   "line": 1614,
    "rpcs": [
     "record_two_step_event"
    ],
@@ -50105,7 +50411,7 @@
   },
   "listTwoStepFactors": {
    "name": "listTwoStepFactors",
-   "line": 1586,
+   "line": 1619,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50116,7 +50422,7 @@
   },
   "startTwoStepEnrolment": {
    "name": "startTwoStepEnrolment",
-   "line": 1593,
+   "line": 1626,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50127,7 +50433,7 @@
   },
   "confirmTwoStepCode": {
    "name": "confirmTwoStepCode",
-   "line": 1603,
+   "line": 1636,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50138,7 +50444,7 @@
   },
   "removeTwoStep": {
    "name": "removeTwoStep",
-   "line": 1617,
+   "line": 1650,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50152,7 +50458,7 @@
   },
   "listSecurityAlerts": {
    "name": "listSecurityAlerts",
-   "line": 1638,
+   "line": 1671,
    "rpcs": [
     "security_alerts"
    ],
@@ -50165,7 +50471,7 @@
   },
   "dismissAlert": {
    "name": "dismissAlert",
-   "line": 1643,
+   "line": 1676,
    "rpcs": [
     "dismiss_alert"
    ],
@@ -50178,7 +50484,7 @@
   },
   "listSignIns": {
    "name": "listSignIns",
-   "line": 1648,
+   "line": 1681,
    "rpcs": [],
    "tables": {
     "login_attempts": [
@@ -50193,7 +50499,7 @@
   },
   "listClientErrors": {
    "name": "listClientErrors",
-   "line": 1653,
+   "line": 1686,
    "rpcs": [],
    "tables": {
     "client_errors": [
@@ -50208,7 +50514,7 @@
   },
   "logClientError": {
    "name": "logClientError",
-   "line": 1658,
+   "line": 1691,
    "rpcs": [
     "log_client_error"
    ],
@@ -50221,7 +50527,7 @@
   },
   "listActiveSessions": {
    "name": "listActiveSessions",
-   "line": 1665,
+   "line": 1698,
    "rpcs": [
     "active_sessions"
    ],
@@ -50234,7 +50540,7 @@
   },
   "endSession": {
    "name": "endSession",
-   "line": 1674,
+   "line": 1707,
    "rpcs": [
     "end_session"
    ],
@@ -50247,7 +50553,7 @@
   },
   "signOutOtherSessions": {
    "name": "signOutOtherSessions",
-   "line": 1679,
+   "line": 1712,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50258,7 +50564,7 @@
   },
   "consentStatus": {
    "name": "consentStatus",
-   "line": 1689,
+   "line": 1722,
    "rpcs": [
     "consent_status"
    ],
@@ -50271,7 +50577,7 @@
   },
   "recordConsent": {
    "name": "recordConsent",
-   "line": 1697,
+   "line": 1730,
    "rpcs": [
     "record_consent"
    ],
@@ -50284,7 +50590,7 @@
   },
   "setMarketingConsent": {
    "name": "setMarketingConsent",
-   "line": 1702,
+   "line": 1735,
    "rpcs": [
     "set_marketing_consent"
    ],
@@ -50297,7 +50603,7 @@
   },
   "myDataExport": {
    "name": "myDataExport",
-   "line": 1707,
+   "line": 1740,
    "rpcs": [
     "my_data_export"
    ],
@@ -50310,7 +50616,7 @@
   },
   "requestDataAction": {
    "name": "requestDataAction",
-   "line": 1712,
+   "line": 1745,
    "rpcs": [
     "request_data_action"
    ],
@@ -50323,7 +50629,7 @@
   },
   "getRestaurantTaxIds": {
    "name": "getRestaurantTaxIds",
-   "line": 1717,
+   "line": 1750,
    "rpcs": [],
    "tables": {
     "restaurants": [
@@ -50338,7 +50644,7 @@
   },
   "enableAccessLog": {
    "name": "enableAccessLog",
-   "line": 1727,
+   "line": 1760,
    "rpcs": [],
    "tables": {},
    "storage": [],
@@ -50349,7 +50655,7 @@
   },
   "logAccess": {
    "name": "logAccess",
-   "line": 1734,
+   "line": 1767,
    "rpcs": [
     "log_access"
    ],
@@ -50362,7 +50668,7 @@
   },
   "listAccessLog": {
    "name": "listAccessLog",
-   "line": 1743,
+   "line": 1776,
    "rpcs": [],
    "tables": {
     "access_log": [
@@ -50377,7 +50683,7 @@
   },
   "alertEmailStatus": {
    "name": "alertEmailStatus",
-   "line": 1748,
+   "line": 1781,
    "rpcs": [
     "alert_email_status"
    ],
@@ -50390,7 +50696,7 @@
   },
   "queueTestAlertEmail": {
    "name": "queueTestAlertEmail",
-   "line": 1753,
+   "line": 1786,
    "rpcs": [
     "send_test_alert_email"
    ],
@@ -50403,7 +50709,7 @@
   },
   "revealDeliveryCode": {
    "name": "revealDeliveryCode",
-   "line": 1773,
+   "line": 1806,
    "rpcs": [
     "reveal_delivery_code"
    ],
@@ -50418,7 +50724,7 @@
   },
   "deliveryContact": {
    "name": "deliveryContact",
-   "line": 1784,
+   "line": 1817,
    "rpcs": [
     "delivery_contact"
    ],
@@ -50431,7 +50737,7 @@
   },
   "noteSiteAddress": {
    "name": "noteSiteAddress",
-   "line": 1794,
+   "line": 1827,
    "rpcs": [
     "note_site_address"
    ],
@@ -50444,7 +50750,7 @@
   },
   "listSiteAddresses": {
    "name": "listSiteAddresses",
-   "line": 1805,
+   "line": 1838,
    "rpcs": [],
    "tables": {
     "site_addresses": [
@@ -50459,7 +50765,7 @@
   },
   "retentionPreview": {
    "name": "retentionPreview",
-   "line": 1810,
+   "line": 1843,
    "rpcs": [
     "retention_preview"
    ],
@@ -50472,7 +50778,7 @@
   },
   "retentionDelete": {
    "name": "retentionDelete",
-   "line": 1815,
+   "line": 1848,
    "rpcs": [
     "retention_delete"
    ],
@@ -50485,7 +50791,7 @@
   },
   "listRetentionRuns": {
    "name": "listRetentionRuns",
-   "line": 1820,
+   "line": 1853,
    "rpcs": [],
    "tables": {
     "audit_log": [
@@ -50500,7 +50806,7 @@
   },
   "listTripwires": {
    "name": "listTripwires",
-   "line": 1826,
+   "line": 1859,
    "rpcs": [
     "service_credential_list"
    ],
@@ -50513,7 +50819,7 @@
   },
   "saveTripwire": {
    "name": "saveTripwire",
-   "line": 1831,
+   "line": 1864,
    "rpcs": [
     "save_service_credential"
    ],
@@ -50526,7 +50832,7 @@
   },
   "removeTripwire": {
    "name": "removeTripwire",
-   "line": 1836,
+   "line": 1869,
    "rpcs": [
     "remove_service_credential"
    ],
@@ -50539,7 +50845,7 @@
   },
   "dailySummaryPreview": {
    "name": "dailySummaryPreview",
-   "line": 1841,
+   "line": 1874,
    "rpcs": [
     "daily_summary_preview"
    ],
@@ -50552,7 +50858,7 @@
   },
   "queueDailySummaryNow": {
    "name": "queueDailySummaryNow",
-   "line": 1846,
+   "line": 1879,
    "rpcs": [
     "send_daily_summary_now"
    ],
@@ -50702,6 +51008,7 @@
     "deleteSlotConfig",
     "deleteSupplierProduct",
     "deliveryCode",
+    "deliveryCodeState",
     "deliveryContact",
     "dismissAlert",
     "dispatchTrip",
@@ -50885,6 +51192,7 @@
     "startTwoStepEnrolment",
     "tripPhotoUrl",
     "twoStepStatus",
+    "unlockDeliveryCode",
     "updateMyDeliveryArea",
     "updateMyLocation",
     "updateMyProfile",
@@ -50902,8 +51210,8 @@
     "writeOffExpired"
    ],
    "summary": "every call the app makes to the backend, in one place.",
-   "lines": 1849,
-   "hash": "68fa49c60521d04f",
+   "lines": 1882,
+   "hash": "60b05a3d84ed2edf",
    "hasHeader": true
   },
   "web/js/core/auth.js": {
@@ -51558,8 +51866,8 @@
     "renderAudit"
    ],
    "summary": "who changed what and when, and what deserves a second look.",
-   "lines": 276,
-   "hash": "875bbb5adf800526",
+   "lines": 288,
+   "hash": "97fa61f35f5a600d",
    "hasHeader": true
   },
   "web/js/pages/admin/benchmarks.js": {
@@ -52801,7 +53109,9 @@
       "placeOrderFor",
       "listRestaurants",
       "listProducts",
-      "revealDeliveryCode"
+      "revealDeliveryCode",
+      "deliveryCodeState",
+      "unlockDeliveryCode"
      ]
     },
     {
@@ -52853,8 +53163,8 @@
     "renderOrders"
    ],
    "summary": "all orders in the caller's scope: filter by status, city and sector; open detail; advance status; assign driver; record a receipt against a delivered order (payments.js receiptDialog, migration 015); export.",
-   "lines": 273,
-   "hash": "320b668e384718c9",
+   "lines": 305,
+   "hash": "bdd1b0b88eef082e",
    "hasHeader": true
   },
   "web/js/pages/admin/payments.js": {
@@ -54116,8 +54426,8 @@
     "contactLink"
    ],
    "summary": "delivery app.",
-   "lines": 234,
-   "hash": "f9a5a0bf2d40d48a",
+   "lines": 243,
+   "hash": "a7ddb09fa0762a3f",
    "hasHeader": true
   },
   "web/js/pages/invoice.js": {
@@ -56778,13 +57088,16 @@
     "columns": [
      "code",
      "created_at",
-     "order_id"
+     "locked_at",
+     "order_id",
+     "wrong_tries"
     ],
-    "comment": "The 4-digit code a customer gives the driver on delivery. Written by dispatch_trip(), checked by complete_delivery(). Never readable by delivery staff.",
+    "comment": "The 6-digit code a customer gives the driver on delivery, with the count of wrong tries. Written by ensure_delivery_code() and dispatch_trip(), checked by finish_delivery(), which locks it after five wrong codes. Never readable by delivery staff.",
     "columnComments": {},
     "migrations": [
      "20261214000004_delivery_code_private.sql",
-     "20261224000001_delivery_code_and_contact_log.sql"
+     "20261224000001_delivery_code_and_contact_log.sql",
+     "20261228000001_delivery_code_lock.sql"
     ],
     "createdIn": "20261214000004_delivery_code_private.sql",
     "rlsInRepo": true
@@ -57110,7 +57423,7 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": false,
-    "bodyHash": "ecb7c0407b29ebb6",
+    "bodyHash": "4a14cbb144b688a7",
     "reads": [
      "order_delivery_codes",
      "order_items",
@@ -57136,7 +57449,7 @@
      "Not authenticated",
      "Order not found",
      "This order is waiting for the customer's approval; it can be confirmed once they approve it.",
-     "Use Complete delivery and enter the 4-digit code the customer gives you",
+     "Use Complete delivery and enter the code the customer gives you",
      "You cannot move this order from … to …"
     ],
     "usesAuthUid": true,
@@ -57145,9 +57458,10 @@
      "20261005000004_inventory_and_checkout.sql",
      "20261015000001_foundation_cities_sectors_roles.sql",
      "20261028000001_customer_organisation.sql",
-     "20261214000005_delivery_code_always.sql"
+     "20261214000005_delivery_code_always.sql",
+     "20261228000001_delivery_code_lock.sql"
     ],
-    "definedIn": "20261214000005_delivery_code_always.sql",
+    "definedIn": "20261228000001_delivery_code_lock.sql",
     "createdIn": "20261005000003_functions_and_storage.sql",
     "comment": ""
    },
@@ -57501,7 +57815,7 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": true,
-    "bodyHash": "32bf356043aaffab",
+    "bodyHash": "5ac9e572c82fb410",
     "reads": [
      "profiles"
     ],
@@ -57518,9 +57832,10 @@
      "20261015000004_pricing_engine.sql",
      "20261015000005_catalogue_plus.sql",
      "20261223000001_audit_completeness.sql",
-     "20261224000002_retention_tool.sql"
+     "20261224000002_retention_tool.sql",
+     "20261228000001_delivery_code_lock.sql"
     ],
-    "definedIn": "20261224000002_retention_tool.sql",
+    "definedIn": "20261228000001_delivery_code_lock.sql",
     "createdIn": "20261015000001_foundation_cities_sectors_roles.sql",
     "comment": ""
    },
@@ -59536,7 +59851,7 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": false,
-    "bodyHash": "eb6ba37516af5fa6",
+    "bodyHash": "23b9656dd803640b",
     "reads": [
      "orders",
      "trip_orders",
@@ -59550,7 +59865,8 @@
     ],
     "calls": [
      "has_permission",
-     "in_my_scope"
+     "in_my_scope",
+     "new_delivery_code"
     ],
     "permissions": [
      "fulfilment:edit"
@@ -59568,9 +59884,10 @@
     "usesAuthUid": true,
     "migrations": [
      "20261015000007_fulfilment.sql",
-     "20261214000004_delivery_code_private.sql"
+     "20261214000004_delivery_code_private.sql",
+     "20261228000001_delivery_code_lock.sql"
     ],
-    "definedIn": "20261214000004_delivery_code_private.sql",
+    "definedIn": "20261228000001_delivery_code_lock.sql",
     "createdIn": "20261015000007_fulfilment.sql",
     "comment": ""
    },
@@ -59630,44 +59947,22 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": false,
-    "bodyHash": "9134e6688ccfb895",
-    "reads": [
-     "order_delivery_codes",
-     "order_items",
-     "orders"
-    ],
-    "writes": [
-     "delivery_returns",
-     "driver_cash",
-     "order_items",
-     "order_status_history",
-     "orders"
-    ],
-    "calls": [
-     "app_role",
-     "apply_stock_movement",
-     "has_permission",
-     "in_my_scope"
-    ],
-    "permissions": [
-     "fulfilment:edit"
-    ],
+    "bodyHash": "b539e1f9662ca67a",
+    "reads": [],
+    "writes": [],
+    "calls": [],
+    "permissions": [],
     "roles": [],
     "errors": [
-     "A return quantity must be more than 0",
-     "Cannot return the whole \"…\" at the door — refuse the order instead (support cancels it)",
-     "Order not found",
-     "Order … is … — only an out-for-delivery order can be completed",
-     "That line is not on this order",
-     "The delivery code does not match. Ask the customer for the 4-digit code.",
-     "You cannot complete this delivery"
+     "This page is out of date. Close it, open the delivery app again and enter the code once more."
     ],
-    "usesAuthUid": true,
+    "usesAuthUid": false,
     "migrations": [
      "20261015000007_fulfilment.sql",
-     "20261214000004_delivery_code_private.sql"
+     "20261214000004_delivery_code_private.sql",
+     "20261228000001_delivery_code_lock.sql"
     ],
-    "definedIn": "20261214000004_delivery_code_private.sql",
+    "definedIn": "20261228000001_delivery_code_lock.sql",
     "createdIn": "20261015000007_fulfilment.sql",
     "comment": ""
    },
@@ -62906,20 +63201,23 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": true,
-    "bodyHash": "ff93da28e3fcbdd5",
+    "bodyHash": "85c222841a8cf901",
     "reads": [],
     "writes": [
      "order_delivery_codes"
     ],
-    "calls": [],
+    "calls": [
+     "new_delivery_code"
+    ],
     "permissions": [],
     "roles": [],
     "errors": [],
     "usesAuthUid": false,
     "migrations": [
-     "20261214000005_delivery_code_always.sql"
+     "20261214000005_delivery_code_always.sql",
+     "20261228000001_delivery_code_lock.sql"
     ],
-    "definedIn": "20261214000005_delivery_code_always.sql",
+    "definedIn": "20261228000001_delivery_code_lock.sql",
     "createdIn": "20261214000005_delivery_code_always.sql",
     "comment": ""
    },
@@ -63196,7 +63494,7 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": false,
-    "bodyHash": "0c85f1b36bf85275",
+    "bodyHash": "7e8db3438cffb44e",
     "reads": [],
     "writes": [],
     "calls": [],
@@ -63205,9 +63503,10 @@
     "errors": [],
     "usesAuthUid": false,
     "migrations": [
-     "20261223000002_security_monitoring.sql"
+     "20261223000002_security_monitoring.sql",
+     "20261228000001_delivery_code_lock.sql"
     ],
-    "definedIn": "20261223000002_security_monitoring.sql",
+    "definedIn": "20261228000001_delivery_code_lock.sql",
     "createdIn": "20261223000002_security_monitoring.sql",
     "comment": ""
    },
@@ -64131,7 +64430,7 @@
     "securityDefiner": true,
     "searchPathSet": true,
     "trigger": false,
-    "bodyHash": "df300d5ba7850cc2",
+    "bodyHash": "6928ca148324569b",
     "reads": [
      "access_log",
      "alert_dismissals",
@@ -64161,9 +64460,10 @@
     "migrations": [
      "20261223000006_alert_emails.sql",
      "20261224000004_daily_summary_and_alerts.sql",
-     "20261225000001_two_step_recovery.sql"
+     "20261225000001_two_step_recovery.sql",
+     "20261228000001_delivery_code_lock.sql"
     ],
-    "definedIn": "20261225000001_two_step_recovery.sql",
+    "definedIn": "20261228000001_delivery_code_lock.sql",
     "createdIn": "20261223000006_alert_emails.sql",
     "comment": ""
    },
@@ -65134,6 +65434,162 @@
     ],
     "definedIn": "20261225000001_two_step_recovery.sql",
     "createdIn": "20261225000001_two_step_recovery.sql",
+    "comment": ""
+   },
+   "new_delivery_code": {
+    "kind": "function",
+    "name": "new_delivery_code",
+    "args": [],
+    "returns": "text",
+    "securityDefiner": false,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "d6272221c71e5fd2",
+    "reads": [],
+    "writes": [],
+    "calls": [],
+    "permissions": [],
+    "roles": [],
+    "errors": [],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261228000001_delivery_code_lock.sql"
+    ],
+    "definedIn": "20261228000001_delivery_code_lock.sql",
+    "createdIn": "20261228000001_delivery_code_lock.sql",
+    "comment": ""
+   },
+   "finish_delivery": {
+    "kind": "function",
+    "name": "finish_delivery",
+    "args": [
+     "p_order_id",
+     "p_code",
+     "p_photo_path",
+     "p_note",
+     "p_returns"
+    ],
+    "returns": "jsonb",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "68944aa3baddd4c1",
+    "reads": [
+     "order_delivery_codes",
+     "order_items",
+     "orders"
+    ],
+    "writes": [
+     "delivery_returns",
+     "driver_cash",
+     "order_delivery_codes",
+     "order_items",
+     "order_status_history",
+     "orders"
+    ],
+    "calls": [
+     "app_role",
+     "apply_stock_movement",
+     "has_permission",
+     "in_my_scope",
+     "write_audit_event"
+    ],
+    "permissions": [
+     "fulfilment:edit"
+    ],
+    "roles": [],
+    "errors": [
+     "A return quantity must be more than 0",
+     "Cannot return the whole \"…\" at the door — refuse the order instead (support cancels it)",
+     "Order not found",
+     "Order … is … — only an out-for-delivery order can be completed",
+     "That line is not on this order",
+     "You cannot complete this delivery"
+    ],
+    "usesAuthUid": true,
+    "migrations": [
+     "20261228000001_delivery_code_lock.sql"
+    ],
+    "definedIn": "20261228000001_delivery_code_lock.sql",
+    "createdIn": "20261228000001_delivery_code_lock.sql",
+    "comment": ""
+   },
+   "unlock_delivery_code": {
+    "kind": "function",
+    "name": "unlock_delivery_code",
+    "args": [
+     "p_order_id"
+    ],
+    "returns": "jsonb",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "7009b78ab52e03ed",
+    "reads": [
+     "order_delivery_codes",
+     "orders"
+    ],
+    "writes": [
+     "order_delivery_codes"
+    ],
+    "calls": [
+     "has_permission",
+     "in_my_scope",
+     "write_audit_event"
+    ],
+    "permissions": [
+     "fulfilment:edit",
+     "orders:edit"
+    ],
+    "roles": [],
+    "errors": [
+     "Only office staff who may edit orders or deliveries can unlock a delivery",
+     "Order not found",
+     "Order … is not locked",
+     "Order … is …: there is nothing to unlock"
+    ],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261228000001_delivery_code_lock.sql"
+    ],
+    "definedIn": "20261228000001_delivery_code_lock.sql",
+    "createdIn": "20261228000001_delivery_code_lock.sql",
+    "comment": ""
+   },
+   "delivery_code_state": {
+    "kind": "function",
+    "name": "delivery_code_state",
+    "args": [
+     "p_order_id"
+    ],
+    "returns": "jsonb",
+    "securityDefiner": true,
+    "searchPathSet": true,
+    "trigger": false,
+    "bodyHash": "75bbfa6f22ea2efd",
+    "reads": [
+     "order_delivery_codes",
+     "orders"
+    ],
+    "writes": [],
+    "calls": [
+     "has_permission",
+     "in_my_scope"
+    ],
+    "permissions": [
+     "orders:view"
+    ],
+    "roles": [],
+    "errors": [
+     "Order not found",
+     "You do not have permission to see this order"
+    ],
+    "usesAuthUid": false,
+    "migrations": [
+     "20261228000001_delivery_code_lock.sql"
+    ],
+    "definedIn": "20261228000001_delivery_code_lock.sql",
+    "createdIn": "20261228000001_delivery_code_lock.sql",
     "comment": ""
    }
   },
@@ -67852,6 +68308,26 @@
     "created": [
      "function:two_step_users",
      "function:remove_two_step_for",
+     "function:security_alerts_all"
+    ]
+   },
+   {
+    "file": "20261228000001_delivery_code_lock.sql",
+    "path": "/home/claude/audit/src/fresh-supply/supabase/migrations/20261228000001_delivery_code_lock.sql",
+    "name": "delivery_code_lock",
+    "version": "20261228000001",
+    "hash": "107353d2d8c80352",
+    "created": [
+     "function:request_ip",
+     "function:write_audit_log",
+     "function:new_delivery_code",
+     "function:ensure_delivery_code",
+     "function:dispatch_trip",
+     "function:set_order_status",
+     "function:finish_delivery",
+     "function:complete_delivery",
+     "function:unlock_delivery_code",
+     "function:delivery_code_state",
      "function:security_alerts_all"
     ]
    }
@@ -72514,6 +72990,27 @@
      ],
      "live": "applied",
      "liveVersion": "20261224202123"
+    },
+    {
+     "file": "20261228000001_delivery_code_lock.sql",
+     "path": "/home/claude/audit/src/fresh-supply/supabase/migrations/20261228000001_delivery_code_lock.sql",
+     "name": "delivery_code_lock",
+     "version": "20261228000001",
+     "hash": "107353d2d8c80352",
+     "created": [
+      "function:request_ip",
+      "function:write_audit_log",
+      "function:new_delivery_code",
+      "function:ensure_delivery_code",
+      "function:dispatch_trip",
+      "function:set_order_status",
+      "function:finish_delivery",
+      "function:complete_delivery",
+      "function:unlock_delivery_code",
+      "function:delivery_code_state",
+      "function:security_alerts_all"
+     ],
+     "live": "not-applied"
     }
    ],
    "liveOnly": [
@@ -72523,7 +73020,12 @@
     }
    ]
   },
-  "functionsNotLive": [],
+  "functionsNotLive": [
+   "new_delivery_code",
+   "finish_delivery",
+   "unlock_delivery_code",
+   "delivery_code_state"
+  ],
   "functionsLiveOnly": [],
   "tablesNotLive": [],
   "tablesLiveOnly": [
@@ -72531,7 +73033,11 @@
   ],
   "tablesWithoutRls": [],
   "definerWithoutSearchPath": [],
-  "rpcCalledButNotLive": [],
+  "rpcCalledButNotLive": [
+   "delivery_code_state",
+   "finish_delivery",
+   "unlock_delivery_code"
+  ],
   "edge": [
    {
     "name": "customer-access",
@@ -72924,9 +73430,9 @@
    "title": "Batches are an expiry overlay, trips carry the POD, cash is tracked per driver",
    "status": "Accepted",
    "context": "Batch 5 adds the order's journey after packing: expiry management, pick lists, trip sheets,\nproof of delivery, doorstep returns and COD cash. The hard questions were how to track expiry without\nrewriting the stock ledger, how an order moves to \"out for delivery\" as part of a trip, and where the cash a\ndriver collects lives.",
-   "decision": "1. **Stock batches are an expiry overlay, not a second ledger.** `warehouse_stock.qty` stays the single\n   authoritative quantity (ADR 0007). An accepted receipt line also opens a `stock_batches` row with its\n   expiry; `expiring_batches()` and the pick screen read these, and `write_off_expired()` posts a normal\n   `wastage` movement (which reduces `warehouse_stock`) and zeroes the batch, so the two stay in step on the\n   path that matters. Orders do **not** consume specific batches — per-order batch tracking is Phase 2. This\n   keeps the 205 existing stock invariants intact while giving the team FEFO visibility and an expiry write-off.\n2. **A trip is how orders go out for delivery.** `dispatch_trip()` takes a draft trip (a driver, a vehicle and\n   a set of **packed** orders) and, in one transaction, assigns the driver and moves each order to\n   `out_for_delivery` with a 4-digit POD OTP. The older per-order `set_order_status(…, 'out_for_delivery')`\n   still works for a driver without a trip; trips are the bulk, auditable path.\n3. **Proof of delivery closes the order.** `complete_delivery()` — run by the assigned driver or by\n   fulfilment:edit staff — checks the OTP (when the trip set one), records a photo and note, processes\n   doorstep returns (reduce the billed line, restock, re-total), marks the order delivered, and for a COD order\n   records the collected cash against the driver and marks it paid. A doorstep return must be **less** than the\n   whole line; refusing a whole order is a cancellation.\n4. **Driver cash is tracked, then settled.** Each COD delivery writes one `driver_cash` row; `settle_driver_cash()`\n   (fulfilment:approve or payments:edit) records cash handed back; `driver_cash_summary()` shows collected vs\n   in hand. Online-payment reconciliation is batch 7.\n5. **Receiving stays inventory; planning and settlement are a new `fulfilment` module**, with a\n   `logistics_partner` role scoped to one city. Delivery-charge rules live here but take effect through\n   `place_order` in batch 6 (shipped alongside).",
+   "decision": "1. **Stock batches are an expiry overlay, not a second ledger.** `warehouse_stock.qty` stays the single\n   authoritative quantity (ADR 0007). An accepted receipt line also opens a `stock_batches` row with its\n   expiry; `expiring_batches()` and the pick screen read these, and `write_off_expired()` posts a normal\n   `wastage` movement (which reduces `warehouse_stock`) and zeroes the batch, so the two stay in step on the\n   path that matters. Orders do **not** consume specific batches — per-order batch tracking is Phase 2. This\n   keeps the 205 existing stock invariants intact while giving the team FEFO visibility and an expiry write-off.\n2. **A trip is how orders go out for delivery.** `dispatch_trip()` takes a draft trip (a driver, a vehicle and\n   a set of **packed** orders) and, in one transaction, assigns the driver and moves each order to\n   `out_for_delivery` with a 4-digit POD OTP (six digits, and locked after five wrong tries, since ADR 0043). The older per-order `set_order_status(…, 'out_for_delivery')`\n   still works for a driver without a trip; trips are the bulk, auditable path.\n3. **Proof of delivery closes the order.** `complete_delivery()` — run by the assigned driver or by\n   fulfilment:edit staff — checks the OTP (when the trip set one), records a photo and note, processes\n   doorstep returns (reduce the billed line, restock, re-total), marks the order delivered, and for a COD order\n   records the collected cash against the driver and marks it paid. A doorstep return must be **less** than the\n   whole line; refusing a whole order is a cancellation.\n4. **Driver cash is tracked, then settled.** Each COD delivery writes one `driver_cash` row; `settle_driver_cash()`\n   (fulfilment:approve or payments:edit) records cash handed back; `driver_cash_summary()` shows collected vs\n   in hand. Online-payment reconciliation is batch 7.\n5. **Receiving stays inventory; planning and settlement are a new `fulfilment` module**, with a\n   `logistics_partner` role scoped to one city. Delivery-charge rules live here but take effect through\n   `place_order` in batch 6 (shipped alongside).",
    "consequences": "+ No change to the stock ledger's guarantees; expiry and FEFO are additive.\n+ Trips give dispatch an auditable, bulk operation and a natural home for the POD OTP and the driver's run.\n+ Cash is auditable end to end: collected on delivery, settled by finance.\n− Batches can drift from `warehouse_stock` between a sale and the next write-off (a sold-but-not-yet-expired\n  unit); the write-off caps the wastage at the live quantity so it never drives stock negative, and the ADR\n  records that batches are advisory for everything except the expiry write-off.\n− An order can sit on at most one trip (`trip_orders` is unique on the order); re-planning means removing it\n  from the draft first.",
-   "hash": "7595e805db4ce0e4"
+   "hash": "63c0eeed7486e1b5"
   },
   {
    "id": "0017",
@@ -73146,7 +73652,7 @@
    "context": "",
    "decision": "",
    "consequences": "",
-   "hash": "a353a7a2a567f984"
+   "hash": "da3e40a3c8ac85a6"
   },
   {
    "id": "0039",
@@ -73187,6 +73693,16 @@
    "decision": "",
    "consequences": "",
    "hash": "d357e6f7892bc5f5"
+  },
+  {
+   "id": "0043",
+   "file": "docs/adr/0043-delivery-code-lock-and-trusted-address.md",
+   "title": "ADR 0043 — A delivery code that cannot be guessed, and one trusted header for the address",
+   "status": "accepted · **Migration:** 044",
+   "context": "",
+   "decision": "",
+   "consequences": "",
+   "hash": "894aa21903f7fcc6"
   }
  ],
  "moduleDocs": [
@@ -73381,6 +73897,11 @@
    "file": "docs/patches/2026-12-25-remove-two-step.md",
    "title": "Patch — 25 December 2026 — One super admin can remove another person's two-step login",
    "summary": "Asked for on 25 December (\"if one super admin loses access, can another super admin help him gain access?\"). Decision record: ADR 0042."
+  },
+  {
+   "file": "docs/patches/2026-12-28-delivery-code-lock.md",
+   "title": "Patch — 28 December 2026 — A delivery code that cannot be guessed, and one trusted address",
+   "summary": "Asked for on 28 December (\"build it\"), from two findings of the desk audit of 25 December (H2 and M1). Decision record: ADR 0043."
   },
   {
    "file": "docs/patches/patch-2026-10-15-procurement-batch.md",
@@ -73764,17 +74285,21 @@
    "id": "T72b",
    "text": "a delivery without the customer's code is refused",
    "functions": [
-    "complete_delivery"
+    "finish_delivery"
    ],
-   "tables": []
+   "tables": [
+    "orders"
+   ]
   },
   {
    "id": "T13d",
    "text": "driver marked delivered",
    "functions": [
-    "complete_delivery"
+    "finish_delivery"
    ],
-   "tables": []
+   "tables": [
+    "orders"
+   ]
   },
   {
    "id": "T14",
@@ -75054,7 +75579,7 @@
    "id": "T51b",
    "text": "a wrong POD OTP is refused",
    "functions": [
-    "complete_delivery"
+    "finish_delivery"
    ],
    "tables": []
   },
@@ -75062,7 +75587,7 @@
    "id": "T51c",
    "text": "delivered with a 2-unit doorstep return at the list price 19: 289 → 251, cash 251",
    "functions": [
-    "complete_delivery"
+    "finish_delivery"
    ],
    "tables": [
     "order_items"
@@ -76506,10 +77031,11 @@
   },
   {
    "id": "T74c",
-   "text": "a delivery code is never copied into the log",
+   "text": "a delivery code is never copied into the log: a code row is named there by its order (",
    "functions": [],
    "tables": [
-    "audit_log"
+    "audit_log",
+    "order_delivery_codes"
    ]
   },
   {
@@ -77295,13 +77821,154 @@
    ]
   },
   {
+   "id": "T91a",
+   "text": "a delivery code is six digits from the strong random source, made in one place that no signed-in person can call",
+   "functions": [
+    "ensure_delivery_code",
+    "new_delivery_code",
+    "order_delivery_codes"
+   ],
+   "tables": [
+    "audit_log",
+    "order_delivery_codes",
+    "orders",
+    "profiles",
+    "rate_limit_hits"
+   ]
+  },
+  {
+   "id": "T91b",
+   "text": "a wrong delivery code is answered and counted, not raised: four wrong tries leave four lines, one try left and the order still out for delivery",
+   "functions": [
+    "finish_delivery"
+   ],
+   "tables": [
+    "audit_log",
+    "order_delivery_codes",
+    "orders"
+   ]
+  },
+  {
+   "id": "T91c",
+   "text": "the fifth wrong code locks the delivery: after that the right code is refused like any other, nothing more is counted, and other orders are untouched",
+   "functions": [
+    "finish_delivery"
+   ],
+   "tables": [
+    "audit_log",
+    "order_delivery_codes",
+    "orders"
+   ]
+  },
+  {
+   "id": "T91d",
+   "text": "the old way to finish a delivery finishes nothing and answers the same for a right code, a wrong one and none; and only the assigned driver or office staff reach the new one at all",
+   "functions": [
+    "complete_delivery",
+    "finish_delivery"
+   ],
+   "tables": [
+    "order_delivery_codes",
+    "orders"
+   ]
+  },
+  {
+   "id": "T91e",
+   "text": "only office staff who may edit orders or deliveries can unlock a delivery, and see how many wrong tries it has had; the code stays the same and the unlock is on record with their name",
+   "functions": [
+    "delivery_code_state",
+    "unlock_delivery_code"
+   ],
+   "tables": [
+    "audit_log",
+    "order_delivery_codes",
+    "orders"
+   ]
+  },
+  {
+   "id": "T91f",
+   "text": "once unlocked, the right code finishes the delivery",
+   "functions": [
+    "finish_delivery"
+   ],
+   "tables": [
+    "orders"
+   ]
+  },
+  {
+   "id": "T91g",
+   "text": "the lines the log keeps for wrong tries, the lock and the unlock name the order and the person, never a code",
+   "functions": [],
+   "tables": [
+    "audit_log"
+   ]
+  },
+  {
+   "id": "T91h",
+   "text": "a locked delivery raises a serious alert naming the order and the person; six wrong codes by one person in an hour raise another",
+   "functions": [
+    "finish_delivery",
+    "security_alerts_all",
+    "unlock_delivery_code"
+   ],
+   "tables": [
+    "orders",
+    "profiles"
+   ]
+  },
+  {
+   "id": "T91i",
+   "text": "the table of codes takes six digits and nothing else; a visitor with no login can call none of the new functions",
+   "functions": [
+    "delivery_code_state",
+    "finish_delivery",
+    "order_delivery_codes",
+    "unlock_delivery_code"
+   ],
+   "tables": [
+    "order_delivery_codes"
+   ]
+  },
+  {
+   "id": "T92a",
+   "text": "a caller's network address comes from the one header a caller cannot forge; forwarded headers they can send are ignored",
+   "functions": [
+    "request_ip"
+   ],
+   "tables": [
+    "order_delivery_codes"
+   ]
+  },
+  {
+   "id": "T92b",
+   "text": "five wrong passwords from one address still bring the wait, whatever forwarded address is sent along; another address is not held up",
+   "functions": [
+    "login_gate",
+    "record_login_attempt"
+   ],
+   "tables": [
+    "login_attempts"
+   ]
+  },
+  {
+   "id": "T92c",
+   "text": "when sign-ins arrive with no network address an alert says the wait after wrong passwords is not working; one sign-in with an address clears it",
+   "functions": [
+    "record_login_attempt",
+    "security_alerts_all"
+   ],
+   "tables": [
+    "login_attempts"
+   ]
+  },
+  {
    "id": "T81a",
    "text": "every table has row security, a policy and a change log (or a written exception); no function is open that should not be",
    "functions": [
     "security_guard"
    ],
    "tables": [
-    "rate_limit_hits",
+    "login_attempts",
     "security_guard"
    ]
   },
@@ -77993,7 +78660,7 @@
    ],
    "routes": [],
    "rpcs": [
-    "complete_delivery"
+    "finish_delivery"
    ]
   },
   {
@@ -78657,6 +79324,47 @@
    ]
   },
   {
+   "name": "admin: an order shows how many wrong delivery codes were entered; a locked one offers Unlock, asks first, and tells the database",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#orders"
+   ],
+   "rpcs": [
+    "delivery_code_state",
+    "log_access",
+    "unlock_delivery_code"
+   ]
+  },
+  {
+   "name": "admin: staff who may only view orders see that a delivery is locked, with no Unlock button",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#orders"
+   ],
+   "rpcs": [
+    "delivery_code_state",
+    "log_access"
+   ]
+  },
+  {
+   "name": "admin: on a database one update behind (no delivery_code_state) an order that is out for delivery opens as before, with no note",
+   "mains": [
+    "web/js/pages/admin/main.js"
+   ],
+   "routes": [
+    "#orders"
+   ],
+   "rpcs": [
+    "delivery_code_state",
+    "log_access",
+    "reveal_delivery_code"
+   ]
+  },
+  {
    "name": "admin: the Orders list prints no delivery codes, and an order that is not out for delivery offers no look-up",
    "mains": [
     "web/js/pages/admin/main.js"
@@ -78694,13 +79402,40 @@
    ]
   },
   {
-   "name": "delivery: the driver cannot submit a delivery without a 4-digit code",
+   "name": "delivery: the driver cannot submit a delivery without a code of digits (four to six)",
    "mains": [
     "web/js/pages/delivery/main.js"
    ],
    "routes": [],
    "rpcs": [
-    "complete_delivery"
+    "complete_delivery",
+    "finish_delivery"
+   ]
+  },
+  {
+   "name": "delivery: a wrong code is not a success: the driver sees how many tries are left and types again; the fifth locks the sheet",
+   "mains": [],
+   "routes": [],
+   "rpcs": [
+    "finish_delivery"
+   ]
+  },
+  {
+   "name": "delivery: on a database one update behind (no finish_delivery) the driver app finishes through complete_delivery, four digits and all",
+   "mains": [],
+   "routes": [],
+   "rpcs": [
+    "complete_delivery",
+    "finish_delivery"
+   ]
+  },
+  {
+   "name": "delivery: the old database refusing a wrong code (it raises) still reads as a refusal",
+   "mains": [],
+   "routes": [],
+   "rpcs": [
+    "complete_delivery",
+    "finish_delivery"
    ]
   },
   {
@@ -79086,6 +79821,146 @@
   }
  ],
  "commits": [
+  {
+   "hash": "50256feef989bab0c088bb6e7505b326d458ac08",
+   "short": "50256fe",
+   "author": "Claude",
+   "date": "2026-12-28T19:19:39+05:30",
+   "subject": "docs: patch guide — what was read from live, the open question on the address header, the fault list",
+   "files": [
+    "docs/patches/2026-12-28-delivery-code-lock.md"
+   ]
+  },
+  {
+   "hash": "bf50a8fb7f05446ac0be4b6b7c8b2cf2a039e321",
+   "short": "bf50a8f",
+   "author": "Claude",
+   "date": "2026-12-28T19:14:47+05:30",
+   "subject": "docs: Knowledge Base rebuilt",
+   "files": [
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json"
+   ]
+  },
+  {
+   "hash": "9c5582bedc41d38c4afbc333b30006ca626828d1",
+   "short": "9c5582b",
+   "author": "Claude",
+   "date": "2026-12-28T19:14:46+05:30",
+   "subject": "docs: counts in the patch guide",
+   "files": [
+    "docs/patches/2026-12-28-delivery-code-lock.md",
+    "docs/testing.md"
+   ]
+  },
+  {
+   "hash": "e907eec55b574f4c0b2ef815c71bb44d0be8bb61",
+   "short": "e907eec",
+   "author": "Claude",
+   "date": "2026-12-28T19:14:27+05:30",
+   "subject": "docs: Knowledge Base rebuilt",
+   "files": [
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json"
+   ]
+  },
+  {
+   "hash": "d7be8f5c5138715387dfa724e142f90e01f4131d",
+   "short": "d7be8f5",
+   "author": "Claude",
+   "date": "2026-12-28T19:14:26+05:30",
+   "subject": "feat: six-digit delivery codes that lock after five wrong tries (044, NOT yet live; pages first); request_ip trusts cf-connecting-ip only; the change log names a code row by its order; tests, docs, Knowledge Base",
+   "files": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "appatlas/annotations/admin-audit.yaml",
+    "appatlas/annotations/admin-dashboard.yaml",
+    "appatlas/annotations/admin-orders.yaml",
+    "appatlas/annotations/admin-trips.yaml",
+    "appatlas/annotations/delivery-app.yaml",
+    "appatlas/annotations/page-login.yaml",
+    "appatlas/annotations/restaurant-orders.yaml",
+    "appatlas/troubleshooting.yaml",
+    "docs/adr/0016-fulfilment-batches-trips-pod.md",
+    "docs/adr/0038-delivery-code-lookups-and-driver-calls.md",
+    "docs/adr/0043-delivery-code-lock-and-trusted-address.md",
+    "docs/adr/README.md",
+    "docs/api.md",
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json",
+    "docs/modules/fulfilment.md",
+    "docs/modules/payments.md",
+    "docs/patches/2026-12-28-delivery-code-lock.md",
+    "docs/roles.md",
+    "docs/runbook.md",
+    "docs/testing.md",
+    "supabase/migrations/20261228000001_delivery_code_lock.sql",
+    "supabase/tests/security_test.sql",
+    "tests/fixtures/live-schema.json",
+    "tests/pages.test.js",
+    "tests/unit.test.js",
+    "web/js/core/api.js",
+    "web/js/pages/admin/audit.js",
+    "web/js/pages/admin/orders.js",
+    "web/js/pages/delivery/main.js"
+   ]
+  },
+  {
+   "hash": "cf833e914fd9996cbe9efe49eedb447678ea7249",
+   "short": "cf833e9",
+   "author": "Claude",
+   "date": "2026-12-28T18:47:50+05:30",
+   "subject": "chore: stray copies under tests removed (as pushed by the owner on 28 Dec)",
+   "files": [
+    "tests/AGENTS.md",
+    "tests/CLAUDE.md",
+    "tests/docs/adr/0016-fulfilment-batches-trips-pod.md",
+    "tests/docs/adr/0017-order-edit-slots-credit-notes.md",
+    "tests/docs/adr/README.md",
+    "tests/docs/api.md",
+    "tests/docs/build-roadmap.md",
+    "tests/docs/deployment.md",
+    "tests/docs/hyperpure-feature-map.md",
+    "tests/docs/modules/fulfilment.md",
+    "tests/docs/modules/orders-plus.md",
+    "tests/docs/patches/2026-10-16-fulfilment-orders-batch.md",
+    "tests/docs/roles.md",
+    "tests/docs/runbook.md",
+    "tests/docs/testing.md",
+    "tests/supabase/migrations/20261015000007_fulfilment.sql",
+    "tests/supabase/migrations/20261015000008_orders_plus.sql",
+    "tests/supabase/seed.sql",
+    "tests/supabase/tests/security_test.sql",
+    "tests/tests/pages.test.js",
+    "tests/tests/unit.test.js",
+    "tests/web/js/core/api.js",
+    "tests/web/js/core/config.js",
+    "tests/web/js/core/fulfilment.js",
+    "tests/web/js/pages/admin/delivery-charges.js",
+    "tests/web/js/pages/admin/driver-cash.js",
+    "tests/web/js/pages/admin/fulfilment.js",
+    "tests/web/js/pages/admin/issues.js",
+    "tests/web/js/pages/admin/main.js",
+    "tests/web/js/pages/admin/orders.js",
+    "tests/web/js/pages/admin/settings.js",
+    "tests/web/js/pages/admin/slots.js",
+    "tests/web/js/pages/admin/trips.js",
+    "tests/web/js/pages/delivery/main.js",
+    "tests/web/js/pages/restaurant/orders.js"
+   ]
+  },
+  {
+   "hash": "1c8d2162cba196df083e35bc12c5d9cee53f19d7",
+   "short": "1c8d216",
+   "author": "Claude",
+   "date": "2026-12-25T01:56:46+05:30",
+   "subject": "docs: Knowledge Base rebuilt",
+   "files": [
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json"
+   ]
+  },
   {
    "hash": "c1ae50453b52cc823ac275626159a709b51e31d3",
    "short": "c1ae504",
@@ -81947,6 +82822,71 @@
    "cause": "The database allows it only to a super admin who has two-step login, signed in with the code, on a session that has not been ended; never on your own account; five an hour. The button shows only on another person's row and only when that person has two-step login on.",
    "fix": "Set up two-step login under Settings, sign out and sign in again with the code, then try again. Your own is removed under Settings → Two-step login. If no row says \"two-step login on\", apply migration 043.",
    "source": "docs/runbook.md#a-lost-authenticator-the-recovery-route"
+  },
+  {
+   "features": [
+    "admin-orders",
+    "delivery-app",
+    "admin-dashboard"
+   ],
+   "match": [
+    "this delivery is now locked",
+    "This delivery is locked after",
+    "A delivery was locked after wrong delivery codes",
+    "Locked."
+   ],
+   "id": "delivery-locked",
+   "symptom": "A driver cannot finish a delivery: the screen says it is locked after wrong codes",
+   "cause": "Five wrong delivery codes were entered for that order (migration 044). The delivery takes no more codes, the right one included, until office staff unlock it. A wrong code is counted on the order itself, whoever types it.",
+   "fix": "Call the customer: did they receive the goods, and what code does their app show? Then open the order under Orders and press Unlock delivery (needs Orders: Edit or Fulfilment: Edit). The code stays the same and the driver gets five more tries. If the customer has the goods and the code still fails, someone with Orders: Edit can mark the order delivered with the status button.",
+   "source": "docs/runbook.md#when-a-delivery-is-locked-orders"
+  },
+  {
+   "features": [
+    "delivery-app",
+    "restaurant-orders",
+    "admin-orders"
+   ],
+   "match": [
+    "That is not the code for this order",
+    "tries left",
+    "One try left",
+    "Enter the delivery code the customer gives you: digits only"
+   ],
+   "id": "delivery-code-wrong",
+   "symptom": "The driver's screen says the code is not the code for this order",
+   "cause": "The digits typed do not match the order's code. Codes are six digits since migration 044; the customer sees theirs under My orders while the order is out for delivery.",
+   "fix": "Ask the customer to read the code out again from their app. If they cannot find it, they call the office, and staff read it out to the customer (Orders → the order → Show delivery code), never to the driver. Do not guess: the fifth wrong code locks the delivery.",
+   "source": "docs/runbook.md#when-a-delivery-is-locked-orders"
+  },
+  {
+   "features": [
+    "delivery-app"
+   ],
+   "match": [
+    "This page is out of date"
+   ],
+   "id": "delivery-page-out-of-date",
+   "symptom": "\"This page is out of date. Close it, open the delivery app again and enter the code once more.\"",
+   "cause": "The driver app was open from before migration 044 was applied. The old page calls a function that no longer finishes deliveries.",
+   "fix": "Close the app or the browser tab completely and open it again. Nothing was lost; enter the code once more.",
+   "source": "docs/runbook.md#when-a-delivery-is-locked-orders"
+  },
+  {
+   "features": [
+    "admin-dashboard",
+    "page-login",
+    "infra-supabase-auth"
+   ],
+   "match": [
+    "Sign-ins are arriving without a network address",
+    "carry no address"
+   ],
+   "id": "no-network-address",
+   "symptom": "The dashboard says sign-ins are arriving without a network address",
+   "cause": "The database trusts one header for a caller's address (cf-connecting-ip, migration 044) and recent sign-in attempts came without it. While that lasts, the wait after wrong passwords does not work and the logs show no address.",
+   "fix": "Tell the developer. Nothing is to be done in the app. Two-step login still protects super admins meanwhile.",
+   "source": "docs/adr/0043-delivery-code-lock-and-trusted-address.md"
   }
  ],
  "health": {
@@ -81964,7 +82904,9 @@
    "page-reset"
   ],
   "notReadyLive": [
+   "admin-orders",
    "restaurant-payments",
+   "delivery-app",
    "job-online-payment-webhook"
   ],
   "annotationErrors": [],
@@ -82296,7 +83238,7 @@
   "largeScreens": [
    {
     "file": "web/js/pages/admin/audit.js",
-    "lines": 276
+    "lines": 288
    },
    {
     "file": "web/js/pages/admin/customers.js",
@@ -82304,7 +83246,7 @@
    },
    {
     "file": "web/js/pages/admin/orders.js",
-    "lines": 273
+    "lines": 305
    },
    {
     "file": "web/js/pages/admin/payments.js",
@@ -82606,7 +83548,6 @@
     "receive_goods",
     "create_trip",
     "dispatch_trip",
-    "complete_delivery",
     "settle_driver_cash",
     "cancel_order",
     "report_issue",
@@ -82655,7 +83596,8 @@
     "delivery_contact",
     "save_service_credential",
     "send_daily_summary_now",
-    "remove_two_step_for"
+    "remove_two_step_for",
+    "finish_delivery"
    ],
    "edgeFunctions": [
     "customer-access",
@@ -82666,11 +83608,11 @@
   },
   "postgres": {
    "tables": 73,
-   "functions": 226,
-   "definer": 212,
+   "functions": 230,
+   "definer": 215,
    "policies": 111,
    "triggers": 98,
-   "migrations": 43
+   "migrations": 44
   },
   "storage": {
    "buckets": [

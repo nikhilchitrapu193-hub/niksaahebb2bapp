@@ -116,6 +116,17 @@ test('orderPreview: below the minimum the delivery fee applies; with no fee the 
   cart.clearCart();
 });
 
+test('describeChanges: wrong delivery codes, the lock and the unlock read as sentences, and never show a code', () => {
+  const line = (changes) => describeChanges({ table_name: 'delivery_code', action: 'update', row_id: '0f8c…', changes })[0].key;
+  assert.equal(line({ event: 'wrong_try', order: 'ORD-1069', tries: 2 }), 'entered a wrong delivery code for ORD-1069 (wrong try 2 of 5)');
+  assert.equal(line({ event: 'locked', order: 'ORD-1069', tries: 5 }), 'entered a fifth wrong delivery code for ORD-1069: the delivery is locked');
+  assert.equal(line({ event: 'unlocked', order: 'ORD-1069', tries: 5 }), 'unlocked the delivery of ORD-1069 after 5 wrong codes');
+  assert.equal(line({ event: 'unlocked', order: 'ORD-1069', tries: 1 }), 'unlocked the delivery of ORD-1069 after 1 wrong code');
+  assert.equal(line({ event: 'reissued', count: 2, reason: 'Delivery codes are 6 digits from migration 044' }), '2 delivery codes were issued again as 6 digits');
+  assert.equal(line({ event: 'reissued', count: 1 }), '1 delivery code was issued again as 6 digits');
+  assert.equal(line({ event: 'wrong_try', tries: 1 }), 'entered a wrong delivery code for an order (wrong try 1 of 5)');
+});
+
 test('describeChanges: a two-step event tells its own short story, and one removed for someone else names them', () => {
   const line = (changes, action = 'insert') => describeChanges({ table_name: 'two_step', action, changes })[0].key;
   assert.equal(line({ event: 'enrolled' }), 'set up two-step login');

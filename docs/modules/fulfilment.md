@@ -8,7 +8,7 @@ Goods received with an expiry date become **stock batches**; the pick list and t
 panel read them, and `write_off_expired()` posts wastage for anything past its date. For a delivery day the
 **pick list** aggregates what to pick across confirmed orders. The team builds a **trip sheet** — a driver,
 a vehicle and a set of confirmed/packed orders — and **dispatches** it: every packed order goes out for
-delivery under that driver with a 4-digit **POD OTP**. At the door the driver **completes** the delivery with
+delivery under that driver with a 6-digit **delivery code** (migration 044; four digits before). At the door the driver **completes** the delivery with
 a photo and the code; items refused at the door are **doorstep returns** that reduce the billed lines and go
 back to stock, and a COD order's cash is recorded against the driver. Finance **settles** that cash.
 **Delivery-charge rules** (per city / slot, with a free-above threshold) feed the order's delivery fee
@@ -37,7 +37,7 @@ back to stock, and a COD order's cash is recorded against the driver. Finance **
 | `cash_settlements` | cash handed back / banked, by driver |
 | `delivery_charge_rules` | per city + slot: a fee and a free-above threshold; most specific active rule wins |
 | orders (new columns) | `delivered_at`, `pod_photo_path`, `pod_note`, `return_total` (the delivery code moved to `order_delivery_codes` in migration 029; `pod_otp` is gone) |
-| order_delivery_codes (029) | `order_id`, `code`: the 4-digit code the customer gives the driver. Readable by the customer's account and by staff with orders:view in scope; never by drivers |
+| order_delivery_codes (029, 044) | `order_id`, `code`: the 6-digit code the customer gives the driver; `wrong_tries`, `locked_at`: five wrong codes lock the delivery. Readable by the customer's own account only (039); office staff look a code up through `reveal_delivery_code()`, which records it; never by drivers |
 | Storage | private bucket `delivery-pod` (JPEG/PNG/WebP, 8 MB): staff with fulfilment:view read via signed links; the driver app uploads |
 
 ## Functions
@@ -49,7 +49,7 @@ back to stock, and a COD order's cash is recorded against the driver. Finance **
 | `create_trip` / `update_trip` | fulfilment:edit, in scope | build / change a draft trip from confirmed or packed orders of one warehouse |
 | `dispatch_trip(trip)` | fulfilment:edit, in scope | every **packed** order goes out for delivery under the driver, each with a POD OTP |
 | `set_trip_status(trip, 'closed'/'cancelled')` | fulfilment:edit | close a dispatched trip, or cancel a draft |
-| `complete_delivery(order, otp?, photo?, note?, returns)` | the assigned driver, or fulfilment:edit in scope | marks delivered with POD; doorstep returns reduce the billed lines and restock; a COD order's cash is recorded and the order marked paid |
+| `finish_delivery(order, code?, photo?, note?, returns)` (044; `complete_delivery` before) | the assigned driver, or fulfilment:edit in scope | a wrong code is answered `{ok: false, …}` and counted, never raised; five lock the delivery until office staff call `unlock_delivery_code(order)`. Otherwise marks delivered with POD; doorstep returns reduce the billed lines and restock; a COD order's cash is recorded and the order marked paid |
 | `settle_driver_cash(driver, amount, note)` | fulfilment:approve or payments:edit | records cash handed back |
 | `driver_cash_summary()` | fulfilment:view or payments:view | per driver: collected, settled, in hand |
 | `delivery_fee_for(city, slot, subtotal, sector_mov, sector_fee)` | internal | the delivery fee for an order (rule, else the sector fee) — called by `place_order` (013) |
@@ -62,8 +62,8 @@ batch number and expiry the receiver typed; `goods_receipt_items` gains `batch_n
 |---|---|
 | warehouse_stock is the authoritative total; batches are the expiry overlay reconciled by the write-off | ADR 0016; `write_off_expired()` posts the wastage movement |
 | a trip only dispatches **packed** orders; confirmed-but-unpacked are refused | `dispatch_trip()` |
-| the POD OTP must match at the door (when the trip set one) | `complete_delivery()` |
-| a doorstep return must be less than the whole line (a full refusal is a cancellation) | `complete_delivery()`, `buildReturns()` |
+| the delivery code must match at the door; five wrong codes lock the delivery | `finish_delivery()` |
+| a doorstep return must be less than the whole line (a full refusal is a cancellation) | `finish_delivery()`, `buildReturns()` |
 | receiving stays an **inventory** permission; planning, trips and settlement are **fulfilment** | the permission seeds |
 
 ## Not in this batch

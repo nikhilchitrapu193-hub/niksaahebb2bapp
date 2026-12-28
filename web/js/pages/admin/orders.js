@@ -14,7 +14,7 @@
 import { html, mount, on, $, formatINR, formatQty, withBusy, formatDateTime, formatDate, statusBadge, openModal,
          confirmDialog, reportError, toast, STATUS_LABELS } from '../../core/ui.js';
 import { listOrders, getOrderHistory, setOrderStatus, assignDelivery, listDrivers, listCities, listSectors, setPackedQuantities,
-         placeOrderFor, listRestaurants, listProducts, revealDeliveryCode } from '../../core/api.js';
+         placeOrderFor, listRestaurants, listProducts, revealDeliveryCode, deliveryCodeState, unlockDeliveryCode } from '../../core/api.js';
 import { receiptDialog } from './payments.js';
 import { DELIVERY_SLOTS, PAYMENT_METHODS, webRoot } from '../../core/config.js';
 import { can } from '../../core/permissions.js';
@@ -187,9 +187,10 @@ async function showOrder(order, drivers, me, refresh) {
     mount(el, html`
       <div class="spread">${statusBadge(order.status)}<span class="muted small">${formatDateTime(order.created_at)}</span></div>
       ${order.status === 'out_for_delivery' ? html`<div class="banner info" style="margin-top:var(--space-3)" data-code-box>
-        The customer has a 4-digit delivery code in their app. If they cannot find it, you can read it out to them. Never give it to the driver.
+        The customer has a delivery code in their app. If they cannot find it, you can read it out to them. Never give it to the driver.
         <div style="margin-top:var(--space-2)"><button class="btn small" type="button" data-show-code>Show delivery code</button>
-          <span class="muted tiny">Each look-up is recorded with your name.</span></div></div>` : ''}
+          <span class="muted tiny">Each look-up is recorded with your name.</span></div></div>
+        <div data-code-state></div>` : ''}
       ${order.approval_status === 'pending' ? html`<div class="banner warn" style="margin-top:var(--space-3)">Awaiting the customer's approval (their owner / approver signs off in their app). It can be cancelled but not confirmed until then.</div>` : ''}
       ${order.approval_status === 'rejected' ? html`<div class="banner info" style="margin-top:var(--space-3)">Rejected by the customer's approver.</div>` : ''}
       <dl class="kv" style="margin:var(--space-4) 0">
@@ -244,6 +245,37 @@ async function showOrder(order, drivers, me, refresh) {
       if (!driverSelect.value) return;
       assignDelivery(order.id, driverSelect.value).then(() => { order.assigned_to = driverSelect.value; toast('Driver assigned', 'success'); }).catch(reportError);
     };
+    // How the code stands (migration 044): the wrong tries so far, and Unlock once five wrong codes have locked the
+    // delivery. Asked for after the order is on screen, so a slow or missing answer holds nothing up; a database
+    // one update behind has no count and shows nothing.
+    const stateBox = $('[data-code-state]', el);
+    const showCodeState = (state) => {
+      if (!stateBox) return;
+      if (!state?.has_code || !state.wrong_tries) { mount(stateBox, html``); return; }
+      const mayUnlock = canEdit || can(me, 'fulfilment', 'edit');
+      mount(stateBox, state.locked
+        ? html`<div class="banner warn" style="margin-top:var(--space-3)" data-code-locked>
+            <strong>Locked.</strong> Five wrong delivery codes were entered for this order, so the driver cannot finish it.
+            Speak to the customer first. Then unlock it and the driver can enter the code; the code stays the same.
+            ${mayUnlock
+              ? html`<div style="margin-top:var(--space-2)"><button class="btn small" type="button" data-unlock-code>Unlock delivery</button>
+                  <span class="muted tiny">Recorded with your name.</span></div>`
+              : html`<div class="muted tiny" style="margin-top:var(--space-2)">Someone who may edit orders or deliveries can unlock it.</div>`}</div>`
+        : html`<p class="muted small" style="margin-top:var(--space-2)" data-code-tries>${state.wrong_tries} wrong delivery ${state.wrong_tries === 1 ? 'code' : 'codes'} entered so far.
+            ${state.tries_left} ${state.tries_left === 1 ? 'try' : 'tries'} left before the delivery locks.</p>`);
+    };
+    if (stateBox) {
+      deliveryCodeState(order.id).then(showCodeState)
+        .catch((error) => mount(stateBox, html`<p class="muted small" style="margin-top:var(--space-2)">Could not check for wrong delivery codes: ${error.message}</p>`));
+    }
+    on(el, 'click', '[data-unlock-code]', async (_e, b) => {
+      if (!(await confirmDialog('Unlock this delivery? Do it once you have spoken to the customer. The driver gets five more tries with the same code.', { confirmText: 'Unlock' }))) return;
+      try {
+        const done = await withBusy(b, () => unlockDeliveryCode(order.id));
+        toast(`${done?.order_number ?? order.order_number} unlocked. The driver can enter the code again.`, 'success');
+        showCodeState({ has_code: true, wrong_tries: 0 });
+      } catch (error) { reportError(error); }
+    });
     // Fetched only when asked for, through the one database function that writes the look-up down.
     on(el, 'click', '[data-show-code]', async (_e, b) => {
       try {

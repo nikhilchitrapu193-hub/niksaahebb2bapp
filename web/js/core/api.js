@@ -65,7 +65,7 @@ export function photoUrl(path) {
 // account and to order staff only, so for a driver it is simply absent.
 const ORDER_SELECT = '*, order_items(*), outlets(name), order_delivery_codes(code)';
 
-/** The 4-digit delivery code of an order row loaded with ORDER_SELECT, or null (not dispatched yet, or not yours to see). */
+/** The delivery code of an order row loaded with ORDER_SELECT, or null (not dispatched yet, or not yours to see). */
 export function deliveryCode(order) {
   const row = order?.order_delivery_codes;
   return (Array.isArray(row) ? row[0]?.code : row?.code) ?? null;
@@ -981,11 +981,44 @@ export async function setTripStatus(id, status) {
 /**
  * Mark an out-for-delivery order delivered (the assigned driver, or fulfilment:edit staff).
  * returns: [{ order_item_id, qty, reason }] are doorstep refusals. Returns { total_amount, returned, cash_collected }.
+ *
+ * A wrong code throws, with what to tell the driver as the message, and on the error object `reason`
+ * ('wrong_code' | 'locked') and `triesLeft`. Since migration 044 the database answers a wrong code and does not raise
+ * it: raising would undo its own count of wrong tries, and five wrong tries lock the delivery (ADR 0043). So the
+ * answer is turned into the error here, and no screen has to know the difference.
+ *
+ * A database from before migration 044 has no finish_delivery(); its complete_delivery() is used, as before.
  */
 export async function completeDelivery(orderId, { otp, photoPath, note, returns = [] } = {}) {
-  return unwrap(await supabase.rpc('complete_delivery', {
-    p_order_id: orderId, p_otp: otp || null, p_photo_path: photoPath || null, p_note: note || null, p_returns: returns,
-  }));
+  const rest = { p_order_id: orderId, p_photo_path: photoPath || null, p_note: note || null, p_returns: returns };
+  const { data, error } = await supabase.rpc('finish_delivery', { ...rest, p_code: otp || null });
+  if (error && missingFunction(error)) return unwrap(await supabase.rpc('complete_delivery', { ...rest, p_otp: otp || null }));
+  const result = unwrap({ data, error });
+  if (result?.ok === false) {
+    const refusal = new Error(result.message || 'That is not the code for this order.');
+    refusal.reason = result.reason ?? 'wrong_code';
+    refusal.triesLeft = result.tries_left ?? null;
+    throw refusal;
+  }
+  return result;
+}
+
+/**
+ * How a delivery code stands, for the office: { has_code, wrong_tries, tries_left, locked }. Never the code.
+ * Needs orders:view in scope. null on a database from before migration 044 (there is no count to show).
+ */
+export async function deliveryCodeState(orderId) {
+  const { data, error } = await supabase.rpc('delivery_code_state', { p_order_id: orderId });
+  if (error && missingFunction(error)) return null;
+  return unwrap({ data, error });
+}
+
+/**
+ * Unlock a delivery that five wrong codes locked. Office staff with orders:edit or fulfilment:edit, in scope.
+ * The code stays the same. Recorded with who did it. Returns { order_number, tries_cleared }.
+ */
+export async function unlockDeliveryCode(orderId) {
+  return unwrap(await supabase.rpc('unlock_delivery_code', { p_order_id: orderId }));
 }
 
 /** Per-driver cash collected vs settled. */
@@ -1763,7 +1796,7 @@ function missingFunction(error) {
 }
 
 /**
- * The 4-digit delivery code of an order that is out for delivery, for office staff to read out to a customer who
+ * The delivery code of an order that is out for delivery, for office staff to read out to a customer who
  * cannot find it. Every call is recorded with who asked and for which order (Audit log → Views & exports), so
  * call it only when someone presses the button. Needs orders:view in scope. Returns { code, recorded }.
  *

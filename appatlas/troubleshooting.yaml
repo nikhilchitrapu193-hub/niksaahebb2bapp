@@ -781,3 +781,52 @@ entries:
     features:
       - "admin-team"
     source: "docs/runbook.md#a-lost-authenticator-the-recovery-route"
+  - id: "delivery-locked"
+    symptom: "A driver cannot finish a delivery: the screen says it is locked after wrong codes"
+    match:
+      - "this delivery is now locked"
+      - "This delivery is locked after"
+      - "A delivery was locked after wrong delivery codes"
+      - "Locked."
+    cause: "Five wrong delivery codes were entered for that order (migration 044). The delivery takes no more codes, the right one included, until office staff unlock it. A wrong code is counted on the order itself, whoever types it."
+    fix: "Call the customer: did they receive the goods, and what code does their app show? Then open the order under Orders and press Unlock delivery (needs Orders: Edit or Fulfilment: Edit). The code stays the same and the driver gets five more tries. If the customer has the goods and the code still fails, someone with Orders: Edit can mark the order delivered with the status button."
+    features:
+      - "admin-orders"
+      - "delivery-app"
+      - "admin-dashboard"
+    source: "docs/runbook.md#when-a-delivery-is-locked-orders"
+  - id: "delivery-code-wrong"
+    symptom: "The driver's screen says the code is not the code for this order"
+    match:
+      - "That is not the code for this order"
+      - "tries left"
+      - "One try left"
+      - "Enter the delivery code the customer gives you: digits only"
+    cause: "The digits typed do not match the order's code. Codes are six digits since migration 044; the customer sees theirs under My orders while the order is out for delivery."
+    fix: "Ask the customer to read the code out again from their app. If they cannot find it, they call the office, and staff read it out to the customer (Orders → the order → Show delivery code), never to the driver. Do not guess: the fifth wrong code locks the delivery."
+    features:
+      - "delivery-app"
+      - "restaurant-orders"
+      - "admin-orders"
+    source: "docs/runbook.md#when-a-delivery-is-locked-orders"
+  - id: "delivery-page-out-of-date"
+    symptom: "\"This page is out of date. Close it, open the delivery app again and enter the code once more.\""
+    match:
+      - "This page is out of date"
+    cause: "The driver app was open from before migration 044 was applied. The old page calls a function that no longer finishes deliveries."
+    fix: "Close the app or the browser tab completely and open it again. Nothing was lost; enter the code once more."
+    features:
+      - "delivery-app"
+    source: "docs/runbook.md#when-a-delivery-is-locked-orders"
+  - id: "no-network-address"
+    symptom: "The dashboard says sign-ins are arriving without a network address"
+    match:
+      - "Sign-ins are arriving without a network address"
+      - "carry no address"
+    cause: "The database trusts one header for a caller's address (cf-connecting-ip, migration 044) and recent sign-in attempts came without it. While that lasts, the wait after wrong passwords does not work and the logs show no address."
+    fix: "Tell the developer. Nothing is to be done in the app. Two-step login still protects super admins meanwhile."
+    features:
+      - "admin-dashboard"
+      - "page-login"
+      - "infra-supabase-auth"
+    source: "docs/adr/0043-delivery-code-lock-and-trusted-address.md"

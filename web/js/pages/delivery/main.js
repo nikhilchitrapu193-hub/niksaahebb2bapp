@@ -158,10 +158,12 @@ function start() {
   });
   on(view, 'click', '#refresh', () => refresh());
 
-  // The delivery sheet: a required POD photo, the customer's 4-digit OTP, and any items
-  // refused at the door. complete_delivery re-totals, takes the stock back and
+  // The delivery sheet: a required POD photo, the customer's delivery code, and any items
+  // refused at the door. The database re-totals, takes the stock back and
   // records COD cash. Every order out for delivery has a code (migration 030); this app never receives
   // the code (migration 029): the driver types what the customer says and the database compares.
+  // Five wrong codes lock the delivery until the office unlocks it (migration 044). The code is six digits;
+  // four are still accepted here, because a database one update behind still issues four.
   function completeSheet(order) {
     if (!order) return;
     const lines = order.order_items.map((i) => ({ ...i, ret: 0 }));
@@ -169,8 +171,8 @@ function start() {
     const { el, close } = openModal(html`
       <form id="pod" class="stack" novalidate>
         <div><strong>${order.order_number}</strong> · ${order.restaurant_name}</div>
-        <label class="field"><span class="label">Delivery code (ask the customer)</span><input class="input" name="otp" inputmode="numeric" maxlength="4" placeholder="4 digits" required pattern="[0-9]{4}">
-          <span class="hint">The customer sees it in their app under My orders. If they cannot find it, they can call us and we read it out.</span></label>
+        <label class="field"><span class="label">Delivery code (ask the customer)</span><input class="input" name="otp" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="The digits they read out" required pattern="[0-9 ]{4,7}">
+          <span class="hint">The customer sees it in their app under My orders. If they cannot find it, they can call us and we read it out. Five wrong codes lock the delivery.</span></label>
         <div class="field">
           <span class="label">Photo of delivered items <span class="muted">(required)</span></span>
           <div class="row" style="gap:var(--space-2);align-items:center">
@@ -209,16 +211,23 @@ function start() {
 
     $('#pod', el).onsubmit = async (event) => {
       event.preventDefault();
-      if (!/^[0-9]{4}$/.test(event.target.elements.otp.value.trim())) { $('#pod-error', el).textContent = 'Enter the 4-digit delivery code the customer gives you.'; return; }
+      const code = event.target.elements.otp.value.replace(/\s+/g, '');
+      if (!/^[0-9]{4,6}$/.test(code)) { $('#pod-error', el).textContent = 'Enter the delivery code the customer gives you: digits only.'; return; }
       if (!photoPath) { $('#pod-error', el).textContent = 'Please take a photo of the delivered items first.'; return; }
       const picks = new Map(lines.filter((l) => Number(l.ret) > 0).map((l) => [l.id, l.ret]));
       const { lines: returns, error } = buildReturns(order.order_items, picks);
       if (error) { $('#pod-error', el).textContent = error; return; }
       try {
-        const r = await withBusy($('button[type="submit"]', event.target), () => completeDelivery(order.id, { otp: event.target.elements.otp.value.trim() || null, photoPath, note: event.target.elements.note.value, returns }));
+        const r = await withBusy($('button[type="submit"]', event.target), () => completeDelivery(order.id, { otp: code, photoPath, note: event.target.elements.note.value, returns }));
         toast(r.cash_collected > 0 ? `Delivered · collect ${formatINR(r.cash_collected)}` : 'Delivered', 'success');
         close(); await refresh();
-      } catch (error2) { $('#pod-error', el).textContent = error2.message; }
+      } catch (error2) {
+        $('#pod-error', el).textContent = error2.message;
+        // A wrong code leaves the sheet open for another try, with the old digits cleared. A locked delivery has no
+        // next try from here: the office has to unlock it.
+        if (error2.reason === 'wrong_code') { event.target.elements.otp.value = ''; event.target.elements.otp.focus(); }
+        if (error2.reason === 'locked') { event.target.elements.otp.disabled = true; $('button[type="submit"]', event.target).disabled = true; }
+      }
     };
   }
 
