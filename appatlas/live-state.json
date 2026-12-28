@@ -2990,9 +2990,21 @@
         "overloads": 1,
         "search_path_set": true,
         "security_definer": true
+      },
+      "remove_two_step_for": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
+      },
+      "two_step_users": {
+        "trigger": false,
+        "overloads": 1,
+        "search_path_set": true,
+        "security_definer": true
       }
     },
-    "generated": "2026-12-24",
+    "generated": "2026-12-25",
     "migrations": [
       {
         "name": "core_schema",
@@ -3161,6 +3173,10 @@
       {
         "name": "daily_summary_and_alerts",
         "version": "20261224181416"
+      },
+      {
+        "name": "two_step_recovery",
+        "version": "20261224202123"
       }
     ],
     "team_roles": [
@@ -3800,5 +3816,5 @@
       "verify_jwt": true
     }
   ],
-  "edge_functions_checked": "2026-12-24"
+  "edge_functions_checked": "2026-12-25"
 }

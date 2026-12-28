@@ -5532,13 +5532,10 @@
     ]
    },
    "live": {
-    "missingFunctions": [
-     "remove_two_step_for",
-     "two_step_users"
-    ],
+    "missingFunctions": [],
     "missingTables": [],
     "missingEdge": [],
-    "ready": false
+    "ready": true
    },
    "pageTests": [
     "admin: team page sends an invite through the invite-staff function",
@@ -70852,9 +70849,21 @@
      "overloads": 1,
      "search_path_set": true,
      "security_definer": true
+    },
+    "remove_two_step_for": {
+     "trigger": false,
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true
+    },
+    "two_step_users": {
+     "trigger": false,
+     "overloads": 1,
+     "search_path_set": true,
+     "security_definer": true
     }
    },
-   "generated": "2026-12-24",
+   "generated": "2026-12-25",
    "migrations": [
     {
      "name": "core_schema",
@@ -71023,6 +71032,10 @@
     {
      "name": "daily_summary_and_alerts",
      "version": "20261224181416"
+    },
+    {
+     "name": "two_step_recovery",
+     "version": "20261224202123"
     }
    ],
    "team_roles": [
@@ -71662,7 +71675,7 @@
     "verify_jwt": true
    }
   ],
-  "edge_functions_checked": "2026-12-24"
+  "edge_functions_checked": "2026-12-25"
  },
  "repoVsLive": {
   "migrations": {
@@ -72499,7 +72512,8 @@
       "function:remove_two_step_for",
       "function:security_alerts_all"
      ],
-     "live": "not-applied"
+     "live": "applied",
+     "liveVersion": "20261224202123"
     }
    ],
    "liveOnly": [
@@ -72509,10 +72523,7 @@
     }
    ]
   },
-  "functionsNotLive": [
-   "two_step_users",
-   "remove_two_step_for"
-  ],
+  "functionsNotLive": [],
   "functionsLiveOnly": [],
   "tablesNotLive": [],
   "tablesLiveOnly": [
@@ -72520,10 +72531,7 @@
   ],
   "tablesWithoutRls": [],
   "definerWithoutSearchPath": [],
-  "rpcCalledButNotLive": [
-   "remove_two_step_for",
-   "two_step_users"
-  ],
+  "rpcCalledButNotLive": [],
   "edge": [
    {
     "name": "customer-access",
@@ -72563,8 +72571,8 @@
   ],
   "edgeLiveOnly": [],
   "bucketsNotLive": [],
-  "liveGenerated": "2026-12-24",
-  "edgeChecked": "2026-12-24"
+  "liveGenerated": "2026-12-25",
+  "edgeChecked": "2026-12-25"
  },
  "edge": {
   "customer-access": {
@@ -79079,6 +79087,74 @@
  ],
  "commits": [
   {
+   "hash": "c1ae50453b52cc823ac275626159a709b51e31d3",
+   "short": "c1ae504",
+   "author": "Claude",
+   "date": "2026-12-25T01:56:45+05:30",
+   "subject": "docs: patch guide, push commands",
+   "files": [
+    "docs/patches/2026-12-25-remove-two-step.md"
+   ]
+  },
+  {
+   "hash": "de374477d44e3a081526506bf7e5b121f67ba091",
+   "short": "de37447",
+   "author": "Claude",
+   "date": "2026-12-25T01:55:31+05:30",
+   "subject": "docs: Knowledge Base rebuilt",
+   "files": [
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json"
+   ]
+  },
+  {
+   "hash": "fa8fa9cca65abe74ef78cc270bd20396c91a3e2c",
+   "short": "fa8fa9c",
+   "author": "Claude",
+   "date": "2026-12-25T01:55:30+05:30",
+   "subject": "043 is live: schema record comment, project notes and the snapshot query's India date (skipped by the last commit)",
+   "files": [
+    "CLAUDE.md",
+    "supabase/tests/appatlas_snapshot.sql",
+    "tests/fixtures/live-schema.json"
+   ]
+  },
+  {
+   "hash": "d9a93c1aa606f1e9fc1e24e98bf5aed390193da7",
+   "short": "d9a93c1",
+   "author": "Claude",
+   "date": "2026-12-25T01:54:50+05:30",
+   "subject": "docs: Knowledge Base rebuilt",
+   "files": [
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json"
+   ]
+  },
+  {
+   "hash": "87afdb1bf44a2d426ee9e311bf6b6cccc262623c",
+   "short": "87afdb1",
+   "author": "Claude",
+   "date": "2026-12-25T01:54:49+05:30",
+   "subject": "043 is live (25 Dec 2026): live-state record refreshed and checked against the live database; snapshot query dates in India time; notes and patch guide updated",
+   "files": [
+    "appatlas/live-state.json",
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json",
+    "docs/patches/2026-12-25-remove-two-step.md"
+   ]
+  },
+  {
+   "hash": "6b8899c80642bb58b3976527e3ac03e47526ccf7",
+   "short": "6b8899c",
+   "author": "Claude",
+   "date": "2026-12-25T01:43:39+05:30",
+   "subject": "docs: Knowledge Base rebuilt",
+   "files": [
+    "docs/appatlas/out/index.html",
+    "docs/appatlas/out/knowledge-graph.json"
+   ]
+  },
+  {
    "hash": "d5eb6ef29bb7b51e16f98a4bb650b51375673ccb",
    "short": "d5eb6ef",
    "author": "Claude",
@@ -81888,7 +81964,6 @@
    "page-reset"
   ],
   "notReadyLive": [
-   "admin-team",
    "restaurant-payments",
    "job-online-payment-webhook"
   ],

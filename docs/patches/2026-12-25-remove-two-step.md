@@ -3,24 +3,21 @@
 Asked for on 25 December ("if one super admin loses access, can another super admin help him gain access?").
 Decision record: ADR 0042.
 
-## Where things stand (25 Dec, 02:00 India time)
+## Where things stand (25 Dec, 02:05 India time)
 | | State |
 |---|---|
-| Migration 043 (this patch) | **Not live.** Written, tested and rehearsed on a copy of the live database. Two attempts to apply it on 25 Dec did not run. The first was stopped by the assistant's own safety check, because the request had not itself asked for a database change. The second was asked for ("apply"), but Supabase's confirmation question could not be shown in the phone app and was cancelled. The live database was checked after each: unchanged, 42 migrations, 225 functions |
-| The front end in this zip | Not pushed. Safe against the database as it is: the Team screen shows no new button until 043 is applied, and nothing else changes |
-| GitHub | `preview` is `b5a1c49` (25 Dec, 01:03) |
-| `npm run check:security` | **Red until 043 is live, by design**: it reports "migration not applied: two_step_recovery". Everything else is green |
+| Migration 043 (this patch) | **Live.** Applied on 25 Dec at 01:51 India time, on the third attempt. The first was stopped by the assistant's own safety check, because the request had not itself asked for a database change. The second was asked for ("apply"), but Supabase's confirmation could not be shown in the phone app and was cancelled; nothing ran. After the third, the live database matches the tested copy on every fingerprint (functions, policy rules, columns, grants, triggers, row security); 43 migrations, 72 tables, 227 functions; its own safeguards check reports nothing |
+| The front end | **Pushed** on 25 Dec at 01:48 (`889769e`, merged to `main` as `16c51ad`), three minutes before the database update. Every file on GitHub equals the tested one |
+| GitHub's check on that push | **Expected red on the security check.** At 01:48 the files said, correctly, that 043 was not live. The record files in the follow-up zip say it is, and turn it green |
+| Still to push | The follow-up zip `fresh-supply-remove-two-step-records.zip`: the record of the live database, the schema record, `CLAUDE.md`, the snapshot query, this guide and the rebuilt Knowledge Base. No screen or database change |
 
 ## To finish
-1. **Apply migration 043.** Either write "apply" to the assistant from a computer, where the confirmation can be
-   shown, or paste the whole of `supabase/migrations/20261225000001_two_step_recovery.sql` into Supabase → SQL
-   editor → Run. It adds two functions and re-declares the alerts function. No table, no data and no login is
-   touched.
-2. **The record files are refreshed** (`appatlas/live-state.json`, `tests/fixtures/live-schema.json`, `CLAUDE.md`,
-   the Knowledge Base) and the zip re-sent under the same name.
-3. **Push** (commands at the end).
+**Unzip the follow-up zip over the project and push** (commands at the end). That is all.
 
-Pushing before step 1 does no harm to the site. It leaves that one check red on GitHub.
+## What to expect in the app
+Nothing new shows yet, and that is correct. **Remove two-step** appears only on the row of another person who has
+two-step login, and today only your own account has it. Your own row on the Team screen now reads "two-step
+login on". The button appears on Saaheb's row once he has set his up, and on yours when he looks.
 
 ## What was built
 **Team → a person's row → Remove two-step.** For someone who has lost the phone with their authenticator app.
@@ -59,6 +56,7 @@ session ended with **End session** could still have done this for the rest of th
 | Database test T83c failed when the suite was run between 11 pm and 6 am India time | The exports it creates also counted as "outside working hours", so two alerts were held back where it expected one. The test now sets the hours it needs. Not a fault in the app |
 | Database test T84b failed about one run in three | Which five orders it picked varied from run to run, and one could already have a photo change on record. It now counts before and after. Not a fault in the app |
 | The runbook said `npm test` runs 244 tests | It runs 306 |
+| The query that takes the record of the live database dated it by the database's clock, which is UTC | Taken between midnight and 5:30 am India time it carried yesterday's date, and `npm run check:security` would then call a fresh record stale. It now uses the India date, like the migration file names |
 
 Both test faults were mine, from 23 December. Anyone who pasted the suite into the SQL editor at night would have
 seen a red line with nothing wrong behind it.
@@ -71,7 +69,9 @@ web/js/core/api.js                                            listTwoStepUsers()
 web/js/pages/admin/team.js                                    the note, the button, the dialog
 web/js/pages/admin/audit.js                                   change-log wording for two-step events
 tests/pages.test.js, tests/unit.test.js                       5 new tests (306)
-tests/fixtures/live-schema.json                               built from migrations 001–043; says 043 is not live
+tests/fixtures/live-schema.json                               built from migrations 001–043; the live database matches it
+appatlas/live-state.json                                      the record of the live database, refreshed after 043
+supabase/tests/appatlas_snapshot.sql                          dates the record in India time
 docs/adr/0042-removing-someone-elses-two-step-login.md        new, and the index
 docs/runbook.md, docs/api.md, docs/roles.md, docs/testing.md  the recovery route, the alert, the calls, who may, the tests
 README.md, AGENTS.md, CLAUDE.md                               counts, rule 34, build state
@@ -91,22 +91,33 @@ docs/patches/2026-12-25-remove-two-step.md                    this file
   tests caught every one. Four deliberate faults in the Team screen: caught.
 * `npm test` 306 pass · Knowledge Base check OK (64 guides) · 0 known vulnerabilities · 56 pages and screens in a
   real browser under the security policy: 0 violations, 0 script errors.
+* After the apply, read from the live database: the function fingerprint equals the from-scratch build's
+  (`3962d35f…`, 227); policy rules, columns, grants, triggers and row security equal as well; a visitor with no
+  login can call neither new function; the alerts list still answers (the same five alerts as before); the timed
+  jobs ran at 01:50 and succeeded; the five server functions are unchanged.
+* What was pushed at 01:48, fetched from GitHub and compared file by file with the tested version: identical
+  (two older files differ in line endings only, as before).
 
 ## Not verified
 * **No person has pressed the button.** The removal has run only in tests: database tests against a stand-in for
   Supabase's own login tables, screen tests against a fake client. Supabase's tables were inspected on the live
   database (what references a factor, who may delete), but the first real use is the real test. A two-minute
   drill once Saaheb has enrolled: Nikhil removes Saaheb's, Saaheb sets it up again.
-* GitHub's own check results cannot be read from here.
+* GitHub's own check results cannot be read from here. Nor can the live pages: the site's robots.txt turns the
+  assistant's reader away, as asked. Cloudflare normally publishes a push within a minute or two.
 
-## Push
+## Push (the follow-up zip)
 ```
 git checkout preview
+git rm -r tests/web tests/docs tests/supabase tests/tests tests/AGENTS.md tests/CLAUDE.md
 git add -A
-git commit -m "feat: a super admin can remove another person's two-step login (043); two unsteady tests fixed"
+git commit -m "docs: migration 043 is live; records refreshed; stray copies under tests removed"
 git push origin preview
 git checkout main
 git merge preview --no-edit
 git push origin main
 git checkout preview
 ```
+The second line removes 35 stray files under `tests/`, left from a patch once unzipped into the wrong folder
+(open since 24 December). Tried on a copy of exactly this push: all 306 tests and every check pass without them.
+Leave that line out to keep them.
