@@ -39,7 +39,8 @@ const TEAM_ROLES = [
 const PICKER = { id: 'u-pick', role: 'admin', team_role: 'picker', full_name: 'Pavan Picker', is_active: true };
 const PICKER_PERMISSIONS = [{ team_role: 'picker', module: 'orders', action: 'view' }, { team_role: 'picker', module: 'orders', action: 'edit' }];
 const RESTAURANT = { id: 'r1', owner_id: 'u-r', name: 'Spice Hut', status: 'approved', sector_code: 'restaurant', city_id: 'city-vz', warehouse_id: 'wh-1', pincode: '530001' };
-const ADMIN_RPC = { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [ADMIN], list_drivers: () => [] };
+const ADMIN_RPC = { admin_dashboard_stats: () => ({ pending_restaurants: 0 }), admin_list_users: () => [ADMIN], list_drivers: () => [],
+  delivery_code_state: () => ({ has_code: true, wrong_tries: 0, tries_left: 5, locked: false, locked_at: null }) };
 // Migration 009 fixtures: HSN codes, one global + one category rule, two benchmark sources, and
 // what price_board() returns for tomato (inputs + computed result, as the database builds it).
 const HSN = [{ code: '0702', description: 'Tomatoes, fresh', default_gst_rate: 0 }, { code: '0406', description: 'Paneer', default_gst_rate: 5 }];
@@ -1385,19 +1386,19 @@ test('delivery: driver completes a delivery with the OTP and a doorstep return',
   const { document, fake } = setup({
     session: { user: { id: 'u-d', email: 'd@x.com' } }, profile: DRIVER,
     tables: { orders: [order] },
-    rpc: { complete_delivery: () => ({ total_amount: 251, returned: 64, cash_collected: 251 }) },
+    rpc: { finish_delivery: () => ({ ok: true, total_amount: 251, returned: 64, cash_collected: 251 }) },
   });
   await importFresh('web/js/pages/delivery/main.js');
   await waitFor(() => document.querySelector('[data-done="od1"]'));
   document.querySelector('[data-done="od1"]').click();
   const form = await waitFor(() => document.querySelector('#pod'));
-  form.querySelector('[name=otp]').value = '1234';
+  form.querySelector('[name=otp]').value = '123 456';
   form.querySelector('[data-ret="oi1"]').value = '2';
   form.querySelector('[data-ret="oi1"]').dispatchEvent(new document.defaultView.Event('input', { bubbles: true }));
   // Migration 023: a delivery cannot be marked done without a POD photo.
   form.dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
   await waitFor(() => /photo of the delivered items/.test(document.querySelector('#pod-error').textContent));
-  assert.ok(!fake.calls.some((c) => c.name === 'complete_delivery'), 'refused without a photo');
+  assert.ok(!fake.calls.some((c) => c.name === 'finish_delivery'), 'refused without a photo');
   const photo = document.querySelector('#pod-photo');
   // The first bytes of a real JPEG: uploads now check what a file is, not what it is called.
   Object.defineProperty(photo, 'files', { value: [new document.defaultView.File([new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1])], 'pod.jpg', { type: 'image/jpeg' })] });
@@ -1405,11 +1406,13 @@ test('delivery: driver completes a delivery with the OTP and a doorstep return',
   await waitFor(() => fake.calls.some((c) => c.type === 'upload'));
   await waitFor(() => /Photo attached/.test(document.querySelector('#pod-preview').textContent));
   form.dispatchEvent(new document.defaultView.Event('submit', { bubbles: true, cancelable: true }));
-  await waitFor(() => fake.calls.some((c) => c.name === 'complete_delivery'));
-  const call = fake.calls.find((c) => c.name === 'complete_delivery').args;
-  assert.equal(call.p_otp, '1234');
+  await waitFor(() => fake.calls.some((c) => c.name === 'finish_delivery'));
+  const call = fake.calls.find((c) => c.name === 'finish_delivery').args;
+  assert.equal(call.p_code, '123456', 'the six digits, without the space people leave when reading a code out');
   assert.match(call.p_photo_path ?? '', /\.jpg$/);
   assert.deepEqual(call.p_returns, [{ order_item_id: 'oi1', qty: 2 }]);
+  assert.ok(!fake.calls.some((c) => c.name === 'complete_delivery'), 'the old function is not used when the new one answers');
+  await waitFor(() => /Delivered · collect/.test(document.body.textContent));
 });
 
 test('customer: within the 15-minute window the buttons show with "X min left"; edit calls edit_order', async () => {
@@ -2616,6 +2619,73 @@ test('admin: order staff see a delivery code only when they ask for it, through 
   assert.deepEqual(fake.calls.filter((c) => c.name === 'reveal_delivery_code').map((c) => c.args), [{ p_order_id: 'o1' }]);
 });
 
+test('admin: an order shows how many wrong delivery codes were entered; a locked one offers Unlock, asks first, and tells the database', async () => {
+  const out = { ...ORDER, status: 'out_for_delivery' };
+  let state = { has_code: true, wrong_tries: 2, tries_left: 3, locked: false, locked_at: null };
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { orders: [out], order_status_history: [] },
+    rpc: { ...ADMIN_RPC, log_access: () => null, delivery_code_state: () => state,
+      unlock_delivery_code: () => { state = { has_code: true, wrong_tries: 0, tries_left: 5, locked: false, locked_at: null }; return { order_number: 'ORD-1001', tries_cleared: 5 }; } },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  const tries = await waitFor(() => document.querySelector('[data-code-tries]'));
+  assert.match(tries.textContent.replace(/\s+/g, ' '), /2 wrong delivery codes entered so far\. 3 tries left before the delivery locks/);
+  assert.equal(document.querySelector('[data-unlock-code]'), null, 'nothing to unlock yet');
+  assert.equal(document.querySelector('[data-delivery-code]'), null, 'the count never brings the code with it');
+  document.querySelector('.overlay [data-close], .overlay .modal-close, [data-close]')?.click();
+
+  // The same order, now locked.
+  state = { has_code: true, wrong_tries: 5, tries_left: 0, locked: true, locked_at: '2026-12-28T13:00:00Z' };
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  const locked = await waitFor(() => document.querySelector('[data-code-locked]'));
+  assert.match(locked.textContent, /Locked\..*Speak to the customer first.*the code stays the same/s);
+  document.querySelector('[data-unlock-code]').click();
+  const yes = await waitFor(() => document.querySelector('[data-yes]'));
+  assert.equal(fake.calls.some((c) => c.name === 'unlock_delivery_code'), false, 'asking is not unlocking');
+  yes.click();
+  await waitFor(() => fake.calls.some((c) => c.name === 'unlock_delivery_code'));
+  assert.deepEqual(fake.calls.find((c) => c.name === 'unlock_delivery_code').args, { p_order_id: 'o1' });
+  await waitFor(() => /ORD-1001 unlocked\. The driver can enter the code again/.test(document.body.textContent));
+  await waitFor(() => document.querySelector('[data-code-locked]') === null);
+});
+
+test('admin: staff who may only view orders see that a delivery is locked, with no Unlock button', async () => {
+  const out = { ...ORDER, status: 'out_for_delivery' };
+  const { document, location } = setup({
+    session: { user: { id: 'u-fin', email: 'f@x.com' } }, profile: { id: 'u-fin', role: 'admin', team_role: 'finance', full_name: 'Farah Finance', is_active: true },
+    tables: { orders: [out], order_status_history: [], role_permissions: [{ team_role: 'finance', module: 'orders', action: 'view' }] },
+    rpc: { ...ADMIN_RPC, log_access: () => null, delivery_code_state: () => ({ has_code: true, wrong_tries: 5, tries_left: 0, locked: true, locked_at: '2026-12-28T13:00:00Z' }) },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  const locked = await waitFor(() => document.querySelector('[data-code-locked]'));
+  assert.equal(document.querySelector('[data-unlock-code]'), null);
+  assert.match(locked.textContent, /Someone who may edit orders or deliveries can unlock it/);
+});
+
+test('admin: on a database one update behind (no delivery_code_state) an order that is out for delivery opens as before, with no note', async () => {
+  const out = { ...ORDER, status: 'out_for_delivery' };
+  const { document, location, fake } = setup({
+    session: { user: { id: 'u-admin', email: 'a@x.com' } }, profile: ADMIN,
+    tables: { orders: [out], order_status_history: [] },
+    rpc: { ...ADMIN_RPC, log_access: () => null, reveal_delivery_code: () => '7310',
+      delivery_code_state: () => { throw { pgError: { code: 'PGRST202', message: 'Could not find the function public.delivery_code_state(p_order_id) in the schema cache' } }; } },
+  });
+  location.hash = '#orders';
+  await importFresh('web/js/pages/admin/main.js');
+  (await waitFor(() => document.querySelector('[data-order="o1"]'))).click();
+  const show = await waitFor(() => document.querySelector('[data-show-code]'));
+  await waitFor(() => fake.calls.some((c) => c.name === 'delivery_code_state'));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(document.querySelector('[data-code-state]').textContent.trim(), '', 'no count, no error, nothing in the way');
+  show.click();
+  assert.equal((await waitFor(() => document.querySelector('[data-delivery-code]'))).textContent, '7310');
+});
+
 test('admin: the Orders list prints no delivery codes, and an order that is not out for delivery offers no look-up', async () => {
   // Even if a code came back with the rows (an older database), the list must not show it.
   const { document, location } = setup({
@@ -2666,20 +2736,88 @@ test('admin: on a database one update behind (no reveal_delivery_code yet) the b
   assert.equal(/This look-up was recorded/.test(document.querySelector('[data-code-box]').textContent), false);
 });
 
-test('delivery: the driver cannot submit a delivery without a 4-digit code', async () => {
+test('delivery: the driver cannot submit a delivery without a code of digits (four to six)', async () => {
   const order = { ...ORDER, id: 'od9', order_number: 'ORD-2009', status: 'out_for_delivery', assigned_to: 'u-d',
     order_items: [{ id: 'oi1', product_id: 'p1', product_name: 'Tomato', unit: 'kg', unit_price: 32, quantity: 10, line_total: 320 }] };
   const { document, fake } = setup({
     session: { user: { id: 'u-d', email: 'd@x.com' } }, profile: DRIVER, tables: { orders: [order] },
-    rpc: { complete_delivery: () => { throw new Error('must not be called'); } },
+    rpc: { finish_delivery: () => { throw new Error('must not be called'); }, complete_delivery: () => { throw new Error('must not be called'); } },
   });
   await importFresh('web/js/pages/delivery/main.js');
   (await waitFor(() => document.querySelector('[data-done="od9"]'))).click();
   const form = await waitFor(() => document.querySelector('#pod'));
-  form.querySelector('[name=otp]').value = '12';
-  form.onsubmit({ preventDefault() {}, target: form });
-  assert.match(document.querySelector('#pod-error').textContent, /4-digit delivery code/);
+  for (const typed of ['', '12', '1234567', '12a456', 'abcdef']) {
+    form.querySelector('[name=otp]').value = typed;
+    document.querySelector('#pod-error').textContent = '';
+    form.onsubmit({ preventDefault() {}, target: form });
+    assert.match(document.querySelector('#pod-error').textContent, /delivery code the customer gives you: digits only/, `"${typed}" is refused`);
+  }
+  assert.ok(!fake.calls.some((c) => c.name === 'finish_delivery' || c.name === 'complete_delivery'), 'nothing was sent to the database');
+  assert.doesNotMatch(form.textContent, /4-digit|4 digits/, 'the sheet names no length: a database one update behind still issues four digits');
+});
+
+// ---- Migration 044: wrong codes are answered and counted; five lock the delivery ----------------------------
+// Opens the driver's sheet for one order and attaches a photo, so a test can go straight to the code.
+async function openDeliverySheet(orderId, rpc) {
+  const order = { ...ORDER, id: orderId, order_number: 'ORD-2044', status: 'out_for_delivery', assigned_to: 'u-d',
+    order_items: [{ id: 'oi1', product_id: 'p1', product_name: 'Tomato', unit: 'kg', unit_price: 32, quantity: 10, line_total: 320 }] };
+  const ctx = setup({ session: { user: { id: 'u-d', email: 'd@x.com' } }, profile: DRIVER, tables: { orders: [order] }, rpc });
+  await importFresh('web/js/pages/delivery/main.js');
+  (await waitFor(() => ctx.document.querySelector(`[data-done="${orderId}"]`))).click();
+  const form = await waitFor(() => ctx.document.querySelector('#pod'));
+  const photo = ctx.document.querySelector('#pod-photo');
+  Object.defineProperty(photo, 'files', { value: [new ctx.document.defaultView.File([new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1])], 'pod.jpg', { type: 'image/jpeg' })] });
+  photo.dispatchEvent(new ctx.document.defaultView.Event('change'));
+  await waitFor(() => /Photo attached/.test(ctx.document.querySelector('#pod-preview').textContent));
+  const submit = (code) => { form.querySelector('[name=otp]').value = code; form.dispatchEvent(new ctx.document.defaultView.Event('submit', { bubbles: true, cancelable: true })); };
+  return { ...ctx, form, submit };
+}
+
+test('delivery: a wrong code is not a success: the driver sees how many tries are left and types again; the fifth locks the sheet', async () => {
+  const answers = [
+    { ok: false, reason: 'wrong_code', tries_left: 4, message: 'That is not the code for this order. Ask the customer to read it out again. 4 tries left.' },
+    { ok: false, reason: 'locked', tries_left: 0, message: '5 wrong codes: this delivery is now locked. Call the office. They can unlock it once they have spoken to the customer.' },
+  ];
+  const { document, fake, form, submit } = await openDeliverySheet('od44', { finish_delivery: () => answers.shift() });
+  const error = document.querySelector('#pod-error');
+  submit('111111');
+  await waitFor(() => /4 tries left/.test(error.textContent));
+  assert.ok(document.querySelector('#pod'), 'the sheet stays open');
+  assert.equal(form.querySelector('[name=otp]').value, '', 'the wrong digits are cleared for the next try');
+  assert.equal(form.querySelector('[name=otp]').disabled, false);
+  assert.doesNotMatch(document.body.textContent, /Delivered/, 'an answer that says "not ok" is never shown as a delivery');
+  submit('222222');
+  await waitFor(() => /now locked\. Call the office/.test(error.textContent));
+  assert.equal(form.querySelector('[name=otp]').disabled, true, 'a locked delivery takes no more codes from this sheet');
+  assert.equal(form.querySelector('button[type="submit"]').disabled, true);
+  assert.equal(fake.calls.filter((c) => c.name === 'finish_delivery').length, 2);
   assert.ok(!fake.calls.some((c) => c.name === 'complete_delivery'));
+  assert.doesNotMatch(document.body.textContent, /Delivered/);
+});
+
+test('delivery: on a database one update behind (no finish_delivery) the driver app finishes through complete_delivery, four digits and all', async () => {
+  const { document, fake, submit } = await openDeliverySheet('od45', {
+    finish_delivery: () => { throw { pgError: { code: 'PGRST202', message: 'Could not find the function public.finish_delivery(p_code, p_note, p_order_id, p_photo_path, p_returns) in the schema cache' } }; },
+    complete_delivery: () => ({ total_amount: 320, returned: 0, cash_collected: 0 }),
+  });
+  submit('4821');
+  await waitFor(() => fake.calls.some((c) => c.name === 'complete_delivery'));
+  const call = fake.calls.find((c) => c.name === 'complete_delivery').args;
+  assert.equal(call.p_otp, '4821');
+  assert.equal('p_code' in call, false, 'the old function is called with its own argument names');
+  assert.match(call.p_photo_path ?? '', /\.jpg$/);
+  await waitFor(() => /Delivered/.test(document.body.textContent));
+  await waitFor(() => document.querySelector('#pod') === null);
+});
+
+test('delivery: the old database refusing a wrong code (it raises) still reads as a refusal', async () => {
+  const { document, submit } = await openDeliverySheet('od46', {
+    finish_delivery: () => { throw { pgError: { code: 'PGRST202', message: 'Could not find the function public.finish_delivery in the schema cache' } }; },
+    complete_delivery: () => { throw { pgError: { code: 'P0001', message: 'The delivery code does not match. Ask the customer for the 4-digit code.' } }; },
+  });
+  submit('0000');
+  await waitFor(() => /does not match/.test(document.querySelector('#pod-error').textContent));
+  assert.ok(document.querySelector('#pod'), 'the sheet stays open');
 });
 
 // =============================================================================

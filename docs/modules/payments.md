@@ -9,7 +9,7 @@ from **receipts** (cash, UPI, bank transfer, cheque, online, other) and **credit
 **allocations**. Balances are always computed from those rows, never stored, so they cannot drift. Receipts and credit
 notes apply themselves **oldest-due-first** to pay-later invoices; finance can also apply by hand (that is how an advance is
 applied to a cash-on-delivery invoice). **Every paid order has a receipt**: when the driver collects COD cash
-(`complete_delivery`, migration 012) a trigger writes the receipt. Each sector and each customer can carry a **credit
+(`finish_delivery`, migration 044; `complete_delivery` before) a trigger writes the receipt. Each sector and each customer can carry a **credit
 limit** (NULL = no limit); an order gets a **due date** at delivery (delivered date + credit days for pay-later, the
 delivered date for COD); a pay-later order is refused while an invoice is **overdue** (if the sector blocks it) or when it
 would exceed the limit. Reports: the **ageing** table (current / 1–30 / 31–60 / 61–90 / 90+), one customer's **account**,

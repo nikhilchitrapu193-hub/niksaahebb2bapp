@@ -3,7 +3,7 @@
 **Date:** 24 December 2026 · **Status:** accepted · **Migration:** 039
 
 ## Context
-The 4-digit delivery code proves a delivery reached the customer. Migration 029 kept it away from drivers, but
+The 4-digit delivery code (six digits since ADR 0043) proves a delivery reached the customer. Migration 029 kept it away from drivers, but
 every office user with `orders:view` could read every code in their scope straight off the Orders list, and nothing
 recorded that they had. A code read by the wrong person and passed to a driver defeats the check.
 

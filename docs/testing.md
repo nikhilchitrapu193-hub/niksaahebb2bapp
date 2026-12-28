@@ -11,7 +11,7 @@ npm test
 | Static | `tests/static.test.js` | No broken script/CSS/import paths; no secret keys shipped; each app shell (`admin`, `restaurant`, `delivery` `index.html`) loads `vendor/supabase.js` before its module, loads `components.css` and has `#app-header` + `#view` (page tests build their own DOM, so only this catches a broken shell) |
 | Schema contract | `tests/schema.test.js` | Every `.from()` table, selected column, embed (needs a foreign key), filter / order column, write payload key and `.rpc()` name + argument names in `web/js` exists in the live database, per the snapshot `tests/fixtures/live-schema.json`. The fake backend accepts any name, so this is the only test that catches "Could not find the table / relationship …" before the browser does |
 | AppAtlas | `tests/appatlas.test.js` | The knowledge engine: YAML subset, SQL / web / test scanners, graph reach, migration status (applied / by hand / not applied / live only), every route has a valid annotation, every rpc api.js calls is defined in a migration, a new migration makes the right reviewed features stale (and only those), the site renders every view with data escaped, and the build is deterministic |
-| Database security | `supabase/tests/security_test.sql` | 416 role / RLS / inventory / state-machine / permission / scope / audit / pricing / catalogue / procurement / fulfilment / orders+ / launch / payments / notifications & support / reports / customer organisation checks (run in the SQL editor; it rolls back and leaves no data) |
+| Database security | `supabase/tests/security_test.sql` | 428 role / RLS / inventory / state-machine / permission / scope / audit / pricing / catalogue / procurement / fulfilment / orders+ / launch / payments / notifications & support / reports / customer organisation checks (run in the SQL editor; it rolls back and leaves no data) |
 
 The fake backend lives in `tests/helpers/fake-supabase.js`. These tests do **not** replace trying the
 real app in a browser.
@@ -102,6 +102,31 @@ The alert is serious and names both; removing your own keeps its own alert. Five
 row and only when that person has it; the dialog removes nothing until confirmed; a refusal is shown in the
 dialog; **a database one update behind** shows no button and the rest of the row works; someone who is not a super
 admin is never asked or told. `tests/unit.test.js`: the change log's wording for two-step events.
+
+## The delivery code and the network address (migration 044)
+T91 a–i: a code is six digits from the strong random source, made in one place nobody signed in can call; a wrong
+code is answered and counted, not raised, and the order stays out for delivery; the fifth locks the delivery, after
+which the right code is refused with the same answer as a wrong one; the old `complete_delivery()` answers the same
+for a right code, a wrong one and none; another driver and a customer are turned away before the code is looked at;
+only office staff who may edit orders or deliveries can unlock, and the code stays the same; the right code then
+finishes the delivery; the log's lines name the order and the person and never a code; a lock raises a serious
+alert, and six wrong codes by one person another; the table takes six digits and nothing else. T74c, which was
+meant to keep codes out of the log, checked nothing (see ADR 0043) and now asks outright.
+
+T92 a–c: forwarded headers a caller can send are ignored and only `cf-connecting-ip` is believed; five wrong
+passwords from one address bring the wait whatever forwarded address is sent along; when sign-ins arrive with no
+address, an alert says so.
+
+Fifteen deliberate faults in the new database code and nine in the screens were each caught by a test.
+
+`tests/pages.test.js`: the driver's sheet takes four to six digits and names no length; a wrong code is never
+shown as a delivery, clears the box and shows the tries left; a locked delivery disables the sheet; **a database
+one update behind** is finished through `complete_delivery`; the office sees the count of wrong tries, a locked
+order offers **Unlock** only to those who may edit, and asks first.
+
+A third test was made steady on 28 December 2026: T89a failed in the first five minutes of every hour (two test
+alerts are dated a few minutes past the hour, and pushed the one it looked for out of the summary's list of
+fifteen). It now checks that a serious alert is listed, not which. Not a fault in the app.
 
 Two tests were made steady on 25 December 2026. T83c failed when run between 11 pm and 6 am India time (the
 exports it creates also counted as "outside working hours"); it now sets the hours it needs. T84b failed about

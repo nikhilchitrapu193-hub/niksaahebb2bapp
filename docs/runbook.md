@@ -160,7 +160,7 @@ Admin → **Fulfilment** (needs `fulfilment:view`; the `dispatcher` role has it)
    day's confirmed orders, plus a **Expiring soon** panel — **Write off expired** posts the wastage in one click
    (needs `inventory:edit`). Receiving with an expiry date (Procurement / Inventory → Receive) is what fills this.
 2. **Trips**: **New trip** → pick the day, slot, driver and vehicle, tick the confirmed/packed orders, create.
-   Open a draft and **Dispatch**: every packed order goes out for delivery under that driver, each with a 4-digit
+   Open a draft and **Dispatch**: every packed order goes out for delivery under that driver, each with a 6-digit
    delivery code. **Close** the trip once everything is delivered. (Vehicles are added from the trip form's list;
    manage them in the database or a later screen.)
 3. **Driver cash**: for each driver, COD cash collected vs settled. **Settle** records cash handed back
@@ -186,6 +186,25 @@ five within an hour by one person raises a serious alert. Needs Orders: View for
 
 "Not recorded: the database is one update behind" under the code means the pages were released before migration
 039 was applied to the database. The code is right; apply the migration so that look-ups are recorded.
+
+## When a delivery is locked (Orders)
+Five wrong delivery codes lock a delivery (migration 044). The driver's screen says so and takes no more codes;
+the dashboard shows a serious alert, *A delivery was locked after wrong delivery codes*, with the order and the
+person who entered the last one.
+
+1. **Speak to the customer first**, on a call that you make. Did they receive the goods? What code do they see?
+2. Open the order under **Orders**. It says **Locked**, and below that how it got there.
+3. Press **Unlock delivery** and confirm. The code stays the same; the driver gets five more tries.
+4. If the customer has the goods and the driver still cannot get the code right, an office user with Orders: Edit
+   can mark the order delivered with the status button. That is recorded with their name.
+
+Unlocking needs Orders: Edit or Fulfilment: Edit for that city or warehouse. A driver cannot unlock. Each wrong try,
+the lock and the unlock are in Audit log → Changes → *Delivery codes: wrong tries and locks*, with names and never
+the code. One wrong code now and then is a muddle. A lock on several orders of one driver is a pattern: a second
+alert, *Many wrong delivery codes by one person*, appears at six wrong codes within an hour.
+
+A driver who sees "This page is out of date. Close it, open the delivery app again…" has the app open from
+before the update. Closing and reopening it is the whole fix.
 
 ## Delivery slots (Settings → Delivery slots)
 Set a **cut-off hour** (when a slot stops taking orders) and an optional **capacity** per city and slot. No row =
@@ -406,6 +425,9 @@ is itself logged with their name.
 | A password was set for someone · A login email was changed | Done from Team by a super admin | Confirm you meant it |
 | Two-step login was removed from an account | Someone removed their own, with their own code | Confirm; re-enrol |
 | A super admin removed someone else's two-step login | Done from Team → **Remove two-step**, for a lost phone. The alert names both people. That account opens with a password alone until it is set up again | If the two of you agreed it: have them set it up again today. If not: treat **both** accounts as taken over — new passwords, End session on every device, then read Audit log → Changes for both |
+| A delivery was locked after wrong delivery codes | Five wrong codes were entered for one order (migration 044). The alert names the order and who entered the last one. The driver cannot finish it until someone unlocks it | Speak to the customer, then Orders → the order → **Unlock delivery**. See "When a delivery is locked" |
+| Many wrong delivery codes by one person | Six or more wrong codes by one person within an hour. Five lock one order, so this is more than one order | Ask them what happened. If it is a driver, look at their other deliveries of the day before unlocking anything |
+| Sign-ins are arriving without a network address | The database trusts one header for a caller's address (`cf-connecting-ip`, migration 044) and it is missing from recent sign-ins. The wait after wrong passwords is not working while this shows | Tell the developer. Two-step login still protects super admins |
 | Wrong two-step codes entered | Three or more rejected codes in an hour | Usually a phone with the wrong time. If not, someone has the password |
 | A price was cut by more than 30% | One change, one product | A typo (₹320 → ₹32) or deliberate |
 | An order was changed after it left | Office staff altered lines after dispatch. A driver recording a doorstep return is normal and not flagged | Ask why |
@@ -601,7 +623,7 @@ and the first 72 hours of a breach: `docs/data-protection.md`.
 | "You do not have permission to publish prices" | The team role lacks `pricing:approve`; tick it under Settings → Roles & permissions. |
 | "Packed … is more than 10 % away from the ordered …" | The weighed quantity is outside the product's tolerance: raise it under Products → Edit, or split the difference with the customer. |
 | Customer says the cart price differs from the catalogue | Both come from `my_price_list()`; reload the page — a price list changed while they were browsing. |
-| Driver's screen asks for a delivery code and the customer does not have it | Every order gets a 4-digit code the moment it goes *Out for delivery*, however it got there (trip dispatch, the status button, or the driver starting it; migration 030). The customer sees it in their app: My orders → the order (card and detail). It is also sent by SMS once an SMS provider is set (Settings → Notifications). The driver's app never receives the code (migration 029): the driver types what the customer says, and cannot finish a delivery without it. If the customer cannot find it, staff with Orders: View open the order and press **Show delivery code** (recorded with their name, migration 039), then read it out to the customer, never to the driver. |
+| Driver's screen asks for a delivery code and the customer does not have it | Every order gets a 6-digit code the moment it goes *Out for delivery*, however it got there (trip dispatch, the status button, or the driver starting it; migration 030). The customer sees it in their app: My orders → the order (card and detail). It is also sent by SMS once an SMS provider is set (Settings → Notifications). The driver's app never receives the code (migration 029): the driver types what the customer says, and cannot finish a delivery without it. If the customer cannot find it, staff with Orders: View open the order and press **Show delivery code** (recorded with their name, migration 039), then read it out to the customer, never to the driver. |
 | A picker or dispatcher sees no drivers in the dropdown, or no dropdown | The role lacks **Fulfilment → Assign drivers** (Settings → Roles). The list no longer depends on the Team screen. |
 | "Choose a team role" when turning a customer login into staff | On Team, pick *admin* in the App column, then a team role in the next column, then Save. |
 | An invited person never gets the email, or typed the wrong address | Team → **Change email** (super admin) sets a working address without any email; then Customers → Access (customers) or a fresh invite. Gmail rejecting everything from the sending domain is a domain-reputation problem: see deployment.md, section 2. |
@@ -725,7 +747,7 @@ before real customers; the database then refuses the reset itself, not just the 
 Run before every push, or any time you want reassurance:
 
     npm run check:all        # everything below, in order
-    npm test                 # 306 tests: every screen, every page, the security policy, the fake backend
+    npm test                 # 313 tests: every screen, every page, the security policy, the fake backend
     npm run atlas:check      # the Knowledge Base matches the code, and the policy allows its script
     npm run check:security   # row security, privileged functions, snapshot freshness, personal data
     npm run check:deps       # known vulnerabilities in dependencies

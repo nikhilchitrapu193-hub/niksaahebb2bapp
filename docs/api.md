@@ -133,7 +133,7 @@ From the browser: `listSupplierProducts`, `saveSupplierProduct`, `deleteSupplier
 
 Pick list, stock batches / expiry, vehicles, trip sheets, proof of delivery, doorstep returns and driver cash
 are described in [modules/fulfilment.md](modules/fulfilment.md). Key functions: `pick_list`, `expiring_batches`,
-`write_off_expired`, `create_trip` / `update_trip` / `dispatch_trip` / `set_trip_status`, `complete_delivery`,
+`write_off_expired`, `create_trip` / `update_trip` / `dispatch_trip` / `set_trip_status`, `finish_delivery`,
 `settle_driver_cash`, `driver_cash_summary`, `delivery_fee_for`. Browser wrappers are in `web/js/core/api.js`,
 section "Fulfilment & delivery".
 
@@ -212,7 +212,7 @@ payments, debit_notes, payment_allocations, notification_settings, support_ticke
 | `listTwoStepUsers()` | `two_step_users()` → `[user_id, …]` | super admin | Whose account has two-step login set up, for the Team screen. `null` on a database without migration 043 |
 | `removeTwoStepFor(userId)` | `remove_two_step_for(p_user_id)` → `{ name, sessions_ended }` | super admin **signed in with their own two-step code** | For a lost phone (ADR 0042). Refused with a password alone, for an account with no authenticator of its own, on an ended session, on yourself, and after five in an hour. Deletes the person's factors and every session of theirs; one change-log line (`two_step`, `removed`, `by_other`); raises a serious alert |
 | — | `security_guard()` → rows of `(check_name, object, detail)` | database owner only | Every safeguard that is **not** in place. No rows = fine. Read by `security_alerts()`, test T81 and the nightly GitHub job. The exception lists are at the top of the function |
-| — | `request_ip()`, `rate_limit_ok(bucket, max, seconds)`, `write_audit_event(table, row_id, action, changes)` | other functions only | Helpers. The address is `cf-connecting-ip`, then `x-real-ip`, then the first `x-forwarded-for` |
+| — | `request_ip()`, `rate_limit_ok(bucket, max, seconds)`, `write_audit_event(table, row_id, action, changes)` | other functions only | Helpers. The address is `cf-connecting-ip` and nothing else (migration 044): the forwarded headers a caller can send are ignored. `null` when it is missing |
 
 `company_settings.work_start_hour` / `work_end_hour` (India time) decide what "outside working hours" means.
 
@@ -266,6 +266,10 @@ The previous functions are `place_order_v8_legacy` and `edit_order_v1_legacy`, c
 | Call | Database | Who | Notes |
 |---|---|---|---|
 | `revealDeliveryCode(order)` → `{ code, recorded }` | `reveal_delivery_code(p_order_id)` → text | `orders:view`, in scope | Only while the order is out for delivery. Every call writes `access_log` (subject `delivery-code`, the order number). The table `order_delivery_codes` now answers the customer only. `recorded: false` = the function does not exist yet (database before 039) and the code came from the order row |
+| `completeDelivery(orderId, { otp, photoPath, note, returns })` → `{ total_amount, returned, cash_collected }` | `finish_delivery(p_order_id, p_code, p_photo_path, p_note, p_returns)` → jsonb | the assigned driver, or `fulfilment:edit` in scope | Migration 044. **A wrong code is answered, never raised:** `{ ok: false, reason: 'wrong_code' \| 'locked', message, tries_left }`, so that the count of wrong tries is kept (a raise would undo it). The wrapper throws it as an `Error` with `reason` and `triesLeft`. Five wrong codes lock the delivery. On a database without `finish_delivery` the wrapper calls `complete_delivery(…, p_otp, …)` |
+| — | `complete_delivery(…)` | anyone signed in | Since migration 044 it only raises "This page is out of date…", whatever it is given. Kept so a page loaded before the update is told what to do |
+| `deliveryCodeState(orderId)` → `{ has_code, wrong_tries, tries_left, locked, locked_at }` | `delivery_code_state(p_order_id)` → jsonb | `orders:view`, in scope | Never the code. `null` on a database without migration 044 |
+| `unlockDeliveryCode(orderId)` → `{ order_number, tries_cleared }` | `unlock_delivery_code(p_order_id)` → jsonb | `orders:edit` or `fulfilment:edit`, in scope | Only a locked delivery. The code stays the same. One change-log line (`delivery_code`, `unlocked`) |
 | `deliveryContact(order, channel)` → `{ phone, order_number, recorded }` | `delivery_contact(p_order_id, p_channel)` → jsonb | the assigned driver | `channel` call / whatsapp. Only while out for delivery; 60 an hour; each call writes `access_log` (subject `contact-call` / `contact-whatsapp`). Same fallback as above |
 | — | policy `orders_select` | — | A driver reads an assigned order until 24 hours after it was delivered or cancelled |
 | `retentionPreview(kind, before)` | `retention_preview(p_kind, p_before)` → `{ records, …, kind, before, min_days }` | super admin | `kind` tickets / messages / documents / logs. `before` is a date; refused if younger than `min_days` (365 for every kind) |
