@@ -183,19 +183,18 @@ runner cannot reach Supabase; page tests use the fake client.
 - **Site**: `https://www.freshsupply.dpdns.org` (Cloudflare Pages, build output `dist`, Pages Function guarding `/appatlas/`)
 
 ### Migrations vs live (snapshot taken 2026-12-24 from the live database — see the Repo vs live page)
-43 files in `supabase/migrations/`. The live migration log has 42 rows:
-* **043 (`20261225000001_two_step_recovery`) is NOT live yet** (written and tested 25 Dec 2026; the apply was not
-  approved in that session). Until it is, the Team screen shows no **Remove two-step** button and nothing else
-  changes (rule 33). To apply: the comment-stripped file in one `apply_migration` call, then compare the function
-  fingerprint with a from-scratch build (expected `3962d35f9aa91b125ebdf6888e484382`, 227 functions), then refresh
-  `appatlas/live-state.json` and this section.
+43 files in `supabase/migrations/`. The live migration log has 43 rows:
+* **043 went live on 25 Dec 2026 at 01:51 India time**, recorded in the live log as `20261224202123
+  two_step_recovery` (the log's clock is UTC). Checked straight after against a from-scratch build: functions,
+  policy rules, columns and grants identical; 72 tables, 227 functions; `security_guard()` returns nothing. Nobody
+  has used **Remove two-step** yet: only one account has two-step login, so there is nothing for it to remove.
 * **039 to 042 went live on 24 Dec 2026 in one approved run**, recorded in the live log as
   `20261224000001 delivery_code_and_contact_log`, `20261224000002 retention_tool`,
   `20261224000003 site_addresses_and_stored_keys` and `20261224181416 daily_summary_and_alerts` (the last row holds
   the SQL of all four). Checked straight after against a from-scratch build: functions, policy rules, columns and
   grants identical; 72 tables, 225 functions; `security_guard()` returns nothing. The front end still falls back
   for a database without them (rule 33): keep that for staging and for the next update.
-* 41 files are recorded in the live log (live version numbers differ from the file names; matched by name).
+* 42 files are recorded in the live log (live version numbers differ from the file names; matched by name).
 * `20261030000002_super_admin_reset.sql` was **applied by hand** (no log row); its function was replaced by
   `20261214000002_ops_fixes.sql`, which is logged. To tidy the log: `supabase migration repair --status applied 20261030000002`.
 * The live log has `20261028000001_customer_organisation_v2`: an empty marker row with no SQL, so nothing is missing from the repo.
@@ -208,7 +207,7 @@ runner cannot reach Supabase; page tests use the fake client.
   same fingerprint as a database built from this repository; `security_guard()` reports nothing; pg_net is on; the
   scheduler is configured (`configure_scheduler` was run for this project) and its first call to the worker was
   answered 200. Alert emails, the daily summary, automatic sending and the 180-day photo rule are all at their defaults (off / 180); the list of the site's own addresses holds its six defaults and no tripwire is stored yet.
-* Live (24 Dec 2026): 72 tables + 2 views (RLS on every table), 225 functions (every SECURITY DEFINER one with `search_path` set),
+* Live (25 Dec 2026): 72 tables + 2 views (RLS on every table), 227 functions (every SECURITY DEFINER one with `search_path` set),
   97 triggers, cron jobs `publish-due-prices`, `tidy-housekeeping`, `notifications-tick`, `files-tick`. No email or
   SMS service is connected (`EMAIL_PROVIDER` and `SMS_PROVIDER` unset), so every message is logged as skipped.
   `tests/fixtures/live-schema.json` describes that schema.
@@ -260,7 +259,7 @@ runner cannot reach Supabase; page tests use the fake client.
 | 20261224000002_retention_tool.sql | Applied live 24 Dec 2026. `retention_preview()`, `retention_delete()` (super admin, two-step, nothing younger than 365 days), `restaurants.docs_removal_paths`; the file worker also removes queued customer documents; ticket subjects no longer copied into the change log (ADR 0039) |
 | 20261224000003_site_addresses_and_stored_keys.sql | Applied live 24 Dec 2026. `company_settings.site_hosts`, `site_addresses`, `note_site_address()`; `service_credentials` and its three functions; `security_guard()` learns the new names; repairs the nine website pages saved with `\n` as text and adds "Ownership and copying" to Terms (ADR 0040) |
 | 20261224000004_daily_summary_and_alerts.sql | Applied live 24 Dec 2026. `daily_summary_enabled` / `daily_summary_hour`, `queue_daily_summary()`, `daily_summary_preview()`, `send_daily_summary_now()`; five new alerts in `security_alerts_all()` (ADR 0041) |
-| 20261225000001_two_step_recovery.sql | **NOT live yet.** `two_step_users()`, `remove_two_step_for()` (a super admin removes another person's authenticator; needs the helper's own two-step session, a factor of their own and a live session; five an hour); the removal alert in `security_alerts_all()` names both people (ADR 0042) |
+| 20261225000001_two_step_recovery.sql | Applied live 25 Dec 2026. `two_step_users()`, `remove_two_step_for()` (a super admin removes another person's authenticator; needs the helper's own two-step session, a factor of their own and a live session; five an hour); the removal alert in `security_alerts_all()` names both people (ADR 0042) |
 
 ### Key DB function signatures (call these exactly)
 ```sql
@@ -353,9 +352,8 @@ Deploy with `supabase functions deploy razorpay-order` and `supabase functions d
 - Warehouse management page (`warehouse.js`) — deleted in Fleetbase cleanup
 
 ### Critical patterns that are easy to get wrong
-0. **Migrations 001 to 042 are live** (24 Dec 2026), with version 2 of `send-notifications`. **043 is in the
-   repository and not live** (25 Dec 2026). A migration is not live until it is applied and
-   `appatlas/live-state.json` is refreshed: `npm run check:security` says so.
+0. **All 43 migrations are live** (25 Dec 2026), with version 2 of `send-notifications`. A migration added after
+   that is not live until it is applied and `appatlas/live-state.json` is refreshed: `npm run check:security` says so.
 1. `write_audit_log()` is a **trigger**, not a callable function — never call it directly
 2. `has_permission` takes **2 args** (module, action) — no uid arg
 3. SECURITY DEFINER functions must have `SET search_path = ''` to prevent search_path injection

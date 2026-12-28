@@ -1,5 +1,5 @@
 {
-  "_comment": "Schema snapshot for tests/schema.test.js: a database built from the repository's migrations 001-043. Migration 043 (25 Dec 2026, two_step_users and remove_two_step_for) was NOT yet applied to the live database when this was written; the live one matches this file up to 042. Regenerate with supabase/tests/schema_snapshot.sql after the next migration.",
+  "_comment": "Schema snapshot for tests/schema.test.js: a database built from the repository's migrations 001-043. The live database matches this file: migration 043 was applied on 25 Dec 2026 and compared by fingerprint. Regenerate with supabase/tests/schema_snapshot.sql after the next migration.",
   "generated": "2026-12-25",
   "tables": {
     "access_log": ["id","user_id","user_name","user_role","kind","subject","subject_id","row_count","ip","created_at"],

@@ -10,7 +10,9 @@
 -- Row counts are estimates from pg_class (no table scan), good enough for "is it empty?".
 -- =============================================================================
 select jsonb_pretty(jsonb_build_object(
-  'generated', to_char(now(), 'YYYY-MM-DD'),
+  -- India date, like the dates in the migration file names: the database's own clock is UTC, and a snapshot taken
+  -- between midnight and 5:30 am India time would otherwise carry yesterday's date and be reported as stale.
+  'generated', to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM-DD'),
   'postgres', current_setting('server_version'),
   -- every migration the live database has recorded, in order
   'migrations', (select jsonb_agg(jsonb_build_object('version', version, 'name', name) order by version)
